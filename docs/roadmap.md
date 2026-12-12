@@ -7,11 +7,11 @@ Version 0.1, 12 December 2026
 Agentic offensive frameworks (AOFs) let one operator run long, parallel, tool-using attacks from a single install. The defensive counterpart has no shared name. Several open-source projects built during 2026 fit the description, each with its own scheme for what agents may do, and none has published a test against an AOF. This work, by the Adaptive Systems Research Institute, names the category, specifies it, builds what is missing and measures the result:
 
 1. **A category.** "Agentic defensive framework" (ADF) names a system of coordinated agents that keeps declared security properties true on an estate, under authority the organization granted in advance.
-2. **A reference specification.** [An open document](../spec/adf-spec.md) that says what an ADF must do, centered on what an agent may do without asking. A 2024 paper commissioned by the UK NCSC named "some permissions specification" for autonomous defensive agents as a vital enabler and an open area of research. The existing projects each define their own.
-3. **A working system.** Homefield, a reference implementation that installs with one command and starts read-only. It reuses existing open work wherever that already meets the specification.
+2. **A reference specification.** [An open document](https://github.com/adaptive-systems-research-institute/agentic-defensive-framework) that says what an ADF must do, centered on what an agent may do without asking. A 2024 paper commissioned by the UK NCSC named "some permissions specification" for autonomous defensive agents as a vital enabler and an open area of research. The existing projects each define their own.
+3. **A working system.** Homefield, an implementation that installs with one command and starts read-only. It reuses existing open work wherever that already meets the specification.
 4. **Evidence.** A range, a catalog of AOF behaviors and paired tests that show whether the system holds.
 
-Four gaps in what exists today define the work. [Existing systems](existing-systems.md) gives the reading of source behind them.
+Four gaps in what exists today define the work. [Existing systems](https://github.com/adaptive-systems-research-institute/agentic-defensive-framework/blob/main/docs/existing-systems.md) gives the reading of source behind them.
 
 1. **No shared authority format.** Each project has its own schema: Python contracts, TOML keys, a Rego program, a stored row, a JSON object. Nothing is portable between them. The five agree on eight design points and differ on whether the highest class of action can ever be automatic, which the specification leaves to each organization through locks.
 2. **Two halves that do not meet.** No project joins the vulnerability loop (mapping the estate, finding and fixing weaknesses) with the operations loop (detecting, isolating, evicting, restoring) under one authority model.
@@ -29,7 +29,7 @@ The usual picture casts the attacker as the small, patient side that picks its m
 - control of identities and credentials;
 - the right to change the terrain and make the intruder's knowledge stale.
 
-An ADF is the system that turns those advantages into routine work. [The thesis](thesis.md) develops the argument and its sources.
+An ADF is the system that turns those advantages into routine work. [The thesis](https://github.com/adaptive-systems-research-institute/agentic-defensive-framework/blob/main/docs/thesis.md) develops the argument and its sources.
 
 ## Profiles
 
@@ -42,9 +42,9 @@ The implementation follows the specification's profiles in order, and each profi
 | Hold | Take low-regret actions under the defaults and grants, within leases and rate limits | Bounded by the defaults, the grants and the rate limits |
 | Respond | Take higher-regret actions under named grants or with approval; evict and restore | Bounded by grants and approvals |
 
-The specification separates a core from eleven later additions, among them earned autonomy and decoys. The core is built first, and each addition follows as a step of its own.
+The specification separates a core from twelve later additions, among them earned autonomy and decoys. The core is built first, and each addition follows as a step of its own.
 
-Four choices keep the build within reach of a small team. [The implementation brief](implementation-brief.md) has the detail.
+Four choices keep the build within reach of a small team. [The implementation brief](implementation/implementation-brief.md) has the detail.
 
 - **One binary.** The gate, the document formats, the ledger, the estate map and the property verifier are Rust code in one binary. The gate's policy engine is Cedar, and the signed policy documents stay the canonical form.
 - **Build on agent harnesses that exist.** A coding-agent harness already supplies the agent loop, subagents, skills, permission rules and logs. Homefield's agents are prompts and skills on such a harness, and they reach the system through an MCP server in the binary.
@@ -64,7 +64,7 @@ Versions of the specification follow the evidence: 0.1 is a design, 0.2 follows 
 
 ## Open design questions
 
-Section 17 of the specification states each of these in full.
+Section 16 of the specification's core states each of these in full.
 
 - **On-failure behavior.** Whether a safe general default exists for holding or releasing an action when the ADF stops.
 - **Finding strength.** How to calibrate the strength of a finding that an agent reports.

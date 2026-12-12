@@ -2,7 +2,7 @@
 
 Version 0.1, 2 December 2026
 
-The specification says how an agentic defensive framework (ADF) should behave. This program produces the evidence: what agentic offensive frameworks (AOFs) do when they run, and whether an ADF holds an estate against them. It has three parts: a range, a catalog of AOF behaviors, and an evaluation of ADFs in three layers.
+[The specification](https://github.com/adaptive-systems-research-institute/agentic-defensive-framework) says how an agentic defensive framework (ADF) should behave. This program produces the evidence: what agentic offensive frameworks (AOFs) do when they run, and whether an ADF holds an estate against them. It has three parts: a range, a catalog of AOF behaviors, and an evaluation of ADFs in three layers.
 
 ## Rules of conduct
 
