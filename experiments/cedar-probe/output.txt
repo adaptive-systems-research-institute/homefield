@@ -8,7 +8,7 @@ isolate a domain controller (protected target)             A1 by ["default-moder
 isolate a workstation with the budget spent                A1 by ["default-moderate-strong"]
 rebuild a host: high band, one source                      A0 by []
 rebuild a lab host under a signed grant, no lock           A3 by ["grant-rebuild-lab"] lease 4h
-rebuild a lab host under the same grant, band locked       A1 by ["grant-rebuild-lab", "default-high"] lease 4h
+rebuild a lab host under the same grant, band locked       A1 by ["default-high", "grant-rebuild-lab"] lease 4h
 
 -- a fact the estate map could not read
 with the schema: entity data rejected before any decision: entity does not conform to the schema

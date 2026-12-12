@@ -30,7 +30,7 @@ permit(principal, action, resource) when { context.band == 2 && context.strength
 @id("default-high")
 permit(principal, action, resource) when { context.band == 3 && context.strength >= 2 && context.level <= 1 };
 @id("protected-critical")
-forbid(principal, action, resource) when { resource.criticality == 4 && context.level > 1 };
+forbid(principal, action, resource) when { resource.criticality == 3 && context.level > 1 };
 @id("budget-spent")
 forbid(principal, action, resource) when { context.budget_left <= 0 && context.level > 1 };
 "#;
@@ -52,7 +52,7 @@ const ENTITIES: &str = r#"[
  {"uid":{"type":"Agent","id":"planner-1"},"attrs":{"origin":"unattended_agent"},"parents":[]},
  {"uid":{"type":"Asset","id":"edge-fw"},"attrs":{"kind":"firewall","criticality":2,"tags":[]},"parents":[]},
  {"uid":{"type":"Asset","id":"ws-0412"},"attrs":{"kind":"workstation","criticality":1,"tags":[]},"parents":[]},
- {"uid":{"type":"Asset","id":"dc-01"},"attrs":{"kind":"server","criticality":4,"tags":["domain-controller"]},"parents":[]},
+ {"uid":{"type":"Asset","id":"dc-01"},"attrs":{"kind":"server","criticality":3,"tags":["domain-controller"]},"parents":[]},
  {"uid":{"type":"Asset","id":"lab-07"},"attrs":{"kind":"lab","criticality":1,"tags":[]},"parents":[]}
 ]"#;
 
@@ -89,7 +89,8 @@ fn ask(ps: &PolicySet, es: &Entities, schema: Option<&Schema>, action: &str, ass
         let resp = Authorizer::new().is_authorized(&req, ps, es);
         errors.extend(resp.diagnostics().errors().map(|e| e.to_string()));
         if resp.decision() == Decision::Allow {
-            let by = resp.diagnostics().reason().map(|id| id.to_string()).collect();
+            let mut by: Vec<String> = resp.diagnostics().reason().map(|id| id.to_string()).collect();
+            by.sort(); // Cedar returns the ids in no fixed order
             return Ok(Outcome { level, by, errors });
         }
     }
