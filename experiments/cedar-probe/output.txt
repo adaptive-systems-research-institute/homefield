@@ -2,6 +2,7 @@ strict validation passed: true  (errors 0, warnings 0)
 
 -- decisions (highest autonomy level any policy allows)
 ban a brute-force source: low band, mechanical, leased         A3 by ["default-low-mechanical"]
+block a registered partner address (protected target)          A1 by ["default-moderate-strong"]
 revoke a leaked credential: low band, mechanical, no lease     A3 by ["default-low-mechanical"]
 revoke a leaked credential: low band, corroborated, no lease   A1 by ["default-low-other"]
 isolate a workstation: moderate band, corroborated             A2 by ["default-moderate-strong"]
@@ -9,9 +10,9 @@ isolate a workstation: moderate band, one source               A1 by ["default-m
 isolate a domain controller (protected target)                 A1 by ["default-moderate-strong"]
 isolate a workstation with the rate limit reached              A1 by ["default-moderate-strong"]
 rebuild a host: high band, one source                          A0 by []
-rebuild a lab host under a grant two people signed             A3 by ["grant-rebuild-lab"]
-rebuild a lab host under a grant one person signed             A1 by ["default-high"]
-rebuild a lab host, two signatures, high band locked           A1 by ["default-high", "grant-rebuild-lab"]
+rebuild a lab host under a grant with highest_band: high       A3 by ["grant-rebuild-lab"]
+rebuild a lab host under the grant with no highest_band        A1 by ["default-high"]
+rebuild a lab host, highest_band: high, high band locked       A1 by ["default-high", "grant-rebuild-lab"]
 
 -- a fact the estate map could not read
 with the schema: entity data rejected before any decision: entity does not conform to the schema

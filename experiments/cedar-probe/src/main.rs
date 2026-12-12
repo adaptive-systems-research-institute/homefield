@@ -31,24 +31,26 @@ permit(principal, action, resource) when { context.band == 2 && context.strength
 permit(principal, action, resource) when { context.band == 3 && context.strength >= 2 && context.level <= 1 };
 @id("protected-critical")
 forbid(principal, action, resource) when { context.level > 1 && resource.criticality == 3 };
+@id("protected-partner")
+forbid(principal, action, resource) when { context.level > 1 && resource.tags.contains("partner") };
 @id("rate-limit-reached")
 forbid(principal, action, resource) when { context.level > 1 && context.rate_limit_reached };
 @id("nothing-to-end-at-expiry")
 forbid(principal, action, resource) when { context.level == 2 && !context.ends_at_expiry };
 "#;
 
-// A grant: action types, a scope, a level and a strength. Two people signed this one.
+// A grant: action types, a scope, a level and a strength. This one says highest_band: high.
 const GRANT: &str = r#"
 @id("grant-rebuild-lab")
 permit(principal, action == Action::"rebuild_host", resource)
 when { context.level <= 3 && context.strength >= 3 && resource.kind == "lab" };
 "#;
 
-// The same grant with one signature: the compiler adds a band test that keeps it out of the high band.
-const GRANT_ONE_SIGNER: &str = r#"
-@id("grant-rebuild-lab-one-signer")
+// The same grant with no highest_band: the compiler adds a band test that stops at the moderate band.
+const GRANT_DEFAULT_BAND: &str = r#"
+@id("grant-rebuild-lab-default-band")
 permit(principal, action == Action::"rebuild_host", resource)
-when { context.level <= 3 && context.band < 3 && context.strength >= 3 && resource.kind == "lab" };
+when { context.level <= 3 && context.band <= 2 && context.strength >= 3 && resource.kind == "lab" };
 "#;
 
 const LOCK: &str = r#"
@@ -62,7 +64,8 @@ const ENTITIES: &str = r#"[
  {"uid":{"type":"Asset","id":"key-svc-backup"},"attrs":{"kind":"credential","criticality":1,"tags":[]},"parents":[]},
  {"uid":{"type":"Asset","id":"ws-0412"},"attrs":{"kind":"workstation","criticality":1,"tags":[]},"parents":[]},
  {"uid":{"type":"Asset","id":"dc-01"},"attrs":{"kind":"server","criticality":3,"tags":["domain-controller"]},"parents":[]},
- {"uid":{"type":"Asset","id":"lab-07"},"attrs":{"kind":"lab","criticality":1,"tags":[]},"parents":[]}
+ {"uid":{"type":"Asset","id":"lab-07"},"attrs":{"kind":"lab","criticality":1,"tags":[]},"parents":[]},
+ {"uid":{"type":"Asset","id":"partner-billing-gw"},"attrs":{"kind":"outside_address","criticality":2,"tags":["partner"]},"parents":[]}
 ]"#;
 
 // An entity whose criticality fact is missing, as when the estate map could not read it.
@@ -122,10 +125,10 @@ fn show(label: &str, o: Result<Outcome, String>) {
 fn main() {
     let (schema, _w) = Schema::from_cedarschema_str(SCHEMA).expect("schema");
     let base = policies(&[DEFAULTS, GRANT]);
-    let one = policies(&[DEFAULTS, GRANT_ONE_SIGNER]);
+    let default_band = policies(&[DEFAULTS, GRANT_DEFAULT_BAND]);
     let locked = policies(&[DEFAULTS, GRANT, LOCK]);
 
-    let all = policies(&[DEFAULTS, GRANT, GRANT_ONE_SIGNER, LOCK]);
+    let all = policies(&[DEFAULTS, GRANT, GRANT_DEFAULT_BAND, LOCK]);
     let v = Validator::new(schema.clone()).validate(&all, ValidationMode::Strict);
     println!("strict validation passed: {}  (errors {}, warnings {})",
         v.validation_passed(), v.validation_errors().count(), v.validation_warnings().count());
@@ -138,6 +141,8 @@ fn main() {
     println!("\n-- decisions (highest autonomy level any policy allows)");
     show("ban a brute-force source: low band, mechanical, leased",
         ask(&base, &es, s, &q("block_ip", "203.0.113.40", 1, 3, true, false)));
+    show("block a registered partner address (protected target)",
+        ask(&base, &es, s, &q("block_ip", "partner-billing-gw", 2, 3, true, false)));
     show("revoke a leaked credential: low band, mechanical, no lease",
         ask(&base, &es, s, &q("revoke_credential", "key-svc-backup", 1, 3, false, false)));
     show("revoke a leaked credential: low band, corroborated, no lease",
@@ -152,11 +157,11 @@ fn main() {
         ask(&base, &es, s, &q("isolate_host", "ws-0412", 2, 2, true, true)));
     show("rebuild a host: high band, one source",
         ask(&base, &es, s, &q("rebuild_host", "ws-0412", 3, 1, false, false)));
-    show("rebuild a lab host under a grant two people signed",
+    show("rebuild a lab host under a grant with highest_band: high",
         ask(&base, &es, s, &q("rebuild_host", "lab-07", 3, 3, false, false)));
-    show("rebuild a lab host under a grant one person signed",
-        ask(&one, &es, s, &q("rebuild_host", "lab-07", 3, 3, false, false)));
-    show("rebuild a lab host, two signatures, high band locked",
+    show("rebuild a lab host under the grant with no highest_band",
+        ask(&default_band, &es, s, &q("rebuild_host", "lab-07", 3, 3, false, false)));
+    show("rebuild a lab host, highest_band: high, high band locked",
         ask(&locked, &es, s, &q("rebuild_host", "lab-07", 3, 3, false, false)));
 
     println!("\n-- a fact the estate map could not read");
