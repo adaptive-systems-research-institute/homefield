@@ -1,0 +1,16 @@
+strict validation passed: true  (errors 0, warnings 0)
+
+-- decisions (highest autonomy level any policy allows)
+ban a brute-force source: low band, mechanical             A3 by ["default-low-mechanical"]
+isolate a workstation: moderate band, corroborated         A2 by ["default-moderate-strong"]
+isolate a workstation: moderate band, one source           A1 by ["default-moderate-single"]
+isolate a domain controller (protected target)             A1 by ["default-moderate-strong"]
+isolate a workstation with the budget spent                A1 by ["default-moderate-strong"]
+rebuild a host: high band, one source                      A0 by []
+rebuild a lab host under a signed grant, no lock           A3 by ["grant-rebuild-lab"] lease 4h
+rebuild a lab host under the same grant, band locked       A1 by ["grant-rebuild-lab", "default-high"] lease 4h
+
+-- a fact the estate map could not read
+with the schema: entity data rejected before any decision: entity does not conform to the schema
+without the schema: isolate the domain controller          A2 by ["default-moderate-strong"]  POLICY ERRORS: 2
+                                                             first error: error while evaluating policy `protected-critical`: `Asset::"dc-01"` does not have the attribute `criticality`
