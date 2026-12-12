@@ -791,7 +791,7 @@ Five points describe the encoding.
 
 1. **Allow or deny.** Cedar answers allow or deny for one request. The gate puts an autonomy level in the request context and asks about A3, A2 and A1 in turn. The first allow is the level, and three denials mean A0. A forbid overrides every permit, which is what makes a lock a ceiling.
 2. **State stays in gate code.** The gate keeps budgets, holds, leases at expiry and approvals. Their state enters each request as context: whether a budget covering the request is spent, whether a hold applies, whether someone is on call.
-3. **Conditions pass through.** A condition from a signed document is placed in the compiled policy unchanged. A call such as `resource.address.isInRange(ip("10.0.0.0/8"))` tests an address block.
+3. **Conditions pass through.** A condition from a signed document is placed in the compiled policy unchanged. The compiler wraps it in a test for the facts it reads, so that a missing fact makes a lowering rule apply and a grant not match (Appendix B.1). A call such as `resource.address.isInRange(ip("10.0.0.0/8"))` tests an address block.
 4. **Errors.** Cedar skips a policy whose evaluation raises an error, and it skips a forbid like any other. In a probe of this encoding, a protection on a domain controller was skipped when the asset's criticality was missing and no schema was applied, and the isolation was allowed at A2. The reference gate therefore loads entities and builds every request against the schema, always, and treats any error in the engine's diagnostics as the stricter outcome of Appendix B.6.
 5. **Digest.** Every decision records a SHA-256 digest of the compiled set beside the digest of the signed documents (A.4), so a reviewer can tell which rules the engine evaluated.
 
