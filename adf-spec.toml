@@ -1,0 +1,7 @@
+# The version of the ADF specification that Homefield implements.
+# scripts/fetch-spec.sh reads this file and puts that version in .adf-spec/.
+# Moving the pin is one commit: this file changes, and the gate passes the new version's vectors.
+
+repository = "https://github.com/adaptive-systems-research-institute/agentic-defensive-framework"
+version = "0.1.0-draft"
+commit = "72ed08adb667dcbe6361a50e8163c978239f488945f9eb60f7510628a467ab23"
