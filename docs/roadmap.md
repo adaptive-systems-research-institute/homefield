@@ -39,8 +39,10 @@ The implementation follows the specification's profiles in order, and each profi
 |---|---|---|
 | Map | Build the estate map and verify declared properties | None. Read-only |
 | Harden | Prepare tested fixes for a person to approve | None until a person merges |
-| Hold | Take low-regret actions under the defaults and grants, each with a lease and a budget | Bounded by the grants |
-| Respond | Take higher-regret actions under named grants or with approval; run decoys; evict and restore | Bounded by grants and approvals |
+| Hold | Take low-regret actions under the defaults and grants, within leases and rate limits | Bounded by the defaults, the grants and the rate limits |
+| Respond | Take higher-regret actions under named grants or with approval; evict and restore | Bounded by grants and approvals |
+
+The specification separates a core from eleven later additions, among them earned autonomy and decoys. The core is built first, and each addition follows as a step of its own.
 
 Four choices keep the build within reach of a small team. [The implementation brief](implementation-brief.md) has the detail.
 
@@ -55,8 +57,8 @@ Four choices keep the build within reach of a small team. [The implementation br
 |---|---|---|
 | 0. Foundations | The thesis, the threat model, specification v0.1 and a probe of the gate's policy engine | The draft specification and its companion documents are public |
 | 1. Map | The formats, the gate, the ledger and the estate map; the range as code; existing open ADFs installed in the range and checked against the specification; the Map profile on the range; a first recorded AOF run | At least two existing ADFs assessed. The system maps the range and verifies about ten properties. One AOF run has complete telemetry |
-| 2. Hold | Grants, leases and budgets in force; low-regret actions in the range; shadow mode on the institute's own systems; the first stage of the behavior catalog; the paired baseline | The paired baseline and the first catalog stage are reported. Shadow mode has run for a month with its proposals reviewed |
-| 3. Respond | Actions with approval; decoys; the rotating range; one pilot on an estate the institute does not own | The pilot is complete. Specification v0.2 records what building and running the system changed |
+| 2. Hold | Grants, leases and rate limits in force; low-regret actions in the range; shadow mode on the institute's own systems; the first stage of the behavior catalog; the paired baseline | The paired baseline and the first catalog stage are reported. Shadow mode has run for a month with its proposals reviewed |
+| 3. Respond | Actions with approval; the specification's later additions; the rotating range; one pilot on an estate the institute does not own | The pilot is complete. Specification v0.2 records what building and running the system changed |
 
 Versions of the specification follow the evidence: 0.1 is a design, 0.2 follows the first implementation in the range, and 1.0 waits for a deployment on a real estate.
 
@@ -72,7 +74,5 @@ Section 17 of the specification states each of these in full.
 - **Decoys and the organization's own agents.** What stops agents that do not consult the estate map from taking the bait.
 - **Approval load.** How to cap or batch approval requests so that people still read them.
 - **Cost.** The cheapest mix of scripts, rules and agents for each function.
-- **Terms inside a broader grant.** Grants only raise, so a narrower grant cannot shorten a lease, name other approvers or set a smaller budget inside a broader grant's scope.
-- **Which fallback runs** when several rules require approval and each names its own.
 
 Two questions belong to the range: which attack framework runs first, and what hardware the range runs on.

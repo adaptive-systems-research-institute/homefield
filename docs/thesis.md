@@ -149,4 +149,4 @@ The specification treats both as one design problem. It follows a principle stat
 
 **Deception is old.** Honeypots are decades old, and the reader has changed. An intruding agent takes in text and acts on it, and the defender controls the text. The lab results above are large, and they come with a limit: attackers running models with no guardrails, or agents told to ignore optional bait, lose less.
 
-**Automation will hurt the defender more than the attacker does.** It can. That risk is the reason for regret bands, leases, budgets and a first installation that changes nothing.
+**Automation will hurt the defender more than the attacker does.** It can. That risk is the reason for regret bands, leases, rate limits and a first installation that changes nothing.

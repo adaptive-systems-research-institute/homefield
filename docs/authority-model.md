@@ -46,7 +46,7 @@ Tooling changes the profile too. Shirudo, the open-source Linux runtime OpenAI a
 | Reach | How many assets and people does the action touch, counting dependents? | The estate map |
 | Criticality | How much does the organization depend on what it touches? | The estate map |
 | Value destroyed | Is the thing being removed worth anything? A leaked key and a known-malicious file are worth nothing | The action type and the finding |
-| Position | Where is the intruder: outside, holding a foothold, or established? | The finding |
+| Position | Where is the intruder: outside, holding a foothold, or established? | The finding class, where the position addition is in use (specification, section 15.6) |
 | Waiting cost | What does the intruder gain in the time a person takes to answer? | The finding class and measured approval times |
 
 Preconditions lower the chance of being wrong, and they are cheap. IACD's method checks an indicator against an allow list of resources the organization uses, and against whether anything in the organization has ever contacted it, before blocking. In its pilots up to 99% of incoming indicators that were not false positives then qualified for automatic blocking. The failures on record are the ones that skipped such checks: in 2010 a McAfee signature update identified a Windows system file as malware and took machines out of service.
@@ -60,7 +60,7 @@ Whether it matters that an action reveals detection depends on where the intrude
 
 Two findings narrow even that. GTIG observes that current attack frameworks give up stealth for speed, which suits operations where being detected costs the attacker little; against such an attacker the defender loses little by showing its hand, and speed matters more. And in the Tularosa study of professional red teamers, telling attackers that deception was present made the decoys more effective.
 
-The specification therefore asks each action type to declare whether an intruder can see it, and asks each grant to say at which positions that matters.
+The core of the specification leaves position out of the gate's decision for that reason. An addition (section 15.6) lets an action type declare whether an intruder can see it, lets a grant name the positions it covers, and lets a lock hold visible actions for a person until the intruder's access is mapped.
 
 ## Prefer the least regret that does the job
 
@@ -68,7 +68,7 @@ When two actions achieve the same effect, the ADF takes the one with less regret
 
 ## How the decision is made
 
-People weigh regret when they write grants, in advance. The gate applies their answer mechanically. It computes a regret band for each request from the inputs above and looks up what the grants allow for that band and that strength of finding.
+People weigh regret when they write grants, in advance. The gate applies their answer mechanically. It computes a regret band for each request from the inputs above, looks up the default for that band and that strength of finding, and applies any grant that raises it.
 
 | Regret band | What puts an action here | Examples |
 |---|---|---|
@@ -86,7 +86,7 @@ Starter defaults, which an organization raises by signing a grant that states it
 | Moderate | Act on a lease | Act on a lease | Prepare for approval |
 | High | Prepare for approval, or act under a grant that names the action and the scope | Prepare for approval | Recommend |
 
-No band is closed to automation, and the specification ships with none locked. A high-regret action can be granted to agents when the owners decide that waiting costs more, and the grant has to say what is lost, why that is acceptable, and what evidence the finding needs. The burden rises with the band.
+No band is closed to automation, and the specification ships with none locked. A high-regret action can be granted to agents when the owners decide that waiting costs more. Two people have to sign that grant, and the review that activates it records what is lost and why that is acceptable. The burden rises with the band.
 
 ## The cautious position, and how the model holds it
 

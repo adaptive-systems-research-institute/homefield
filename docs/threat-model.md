@@ -69,7 +69,7 @@ A collective that coordinates through the environment coordinates on the defende
 1. **Findings rest on behavior.** A finding never depends on inferring hostile intent, because the source may have none.
 2. **Shared writable stores are watched.** Package proxies, object stores, repositories and datasets that more than one automated workload can write to are named in the estate map and monitored for content that agents write for other agents.
 3. **A property for agent identity.** No two agent workloads share a credential that can write to a shared store.
-4. **Eviction expects re-formation.** Removing a channel or a foothold is followed by a check for its return, and the budget for the incident allows for a second round.
+4. **Eviction expects re-formation.** Removing a channel or a foothold is followed by a check for its return, and the rate limits leave room for a second round.
 5. **The organization's own agents are in scope.** The estate map lists them, and the properties cover their identities, privileges and network access. Runtimes that confine agent workloads on a host are one control: Shirudo's documentation lists sandboxes for LLM agents among its uses.
 6. **The ADF's own agents do not coordinate through a store an intruder can write.**
 7. **Response includes the other party.** When the source is someone else's agents, contacting their operator is part of containment. A notice sent outside the organization is a high-regret action and a person sends it.

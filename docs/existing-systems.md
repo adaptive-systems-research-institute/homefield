@@ -57,7 +57,7 @@ Only in aegis, where a request can carry a time after which the action reverts u
 
 ### Other differences
 
-- **Budgets.** kodeblue caps actions per hour on each server and per rule. Wazuh-Autopilot caps each action type per hour. Vigil caps unattended releases per hour. AiSOC and aegis have no cap at the point of dispatch.
+- **Rate limits.** kodeblue caps actions per hour on each server and per rule. Wazuh-Autopilot caps each action type per hour. Vigil caps unattended releases per hour. AiSOC and aegis have no cap at the point of dispatch.
 - **The finding as an input.** Only kodeblue's containment rules key on which detection fired. The others key on the action, the target, and in two cases a confidence number.
 - **Reversibility vocabulary.** AiSOC uses five values and argues for them: "'Reversible' is not one thing, and collapsing it into a boolean forces wrong answers." The other four use a yes-or-no.
 
@@ -87,21 +87,22 @@ The bands are computed for each request from reach, criticality, the reversibili
 | In the specification | Seen in |
 |---|---|
 | A lock that no grant can raise (section 8.3) | AiSOC's contract floors; Wazuh-Autopilot's risk veto |
-| Different authority to tighten and to loosen, and layers that only tighten (section 8.6) | Vigil, kodeblue, AiSOC |
+| Different authority to tighten and to loosen, and layers that only tighten (sections 8.6 and 15.7) | Vigil, kodeblue, AiSOC |
 | Approvals bound to a hash of the request and consumed once; asker and approver differ (section 8.7) | kodeblue, Vigil, aegis, AiSOC |
 | The decision checked again at execution (section 8.7) | aegis |
-| Earned grants with recorded evidence and automatic demotion, including on a change of model (section 8.8) | AiSOC, Vigil |
+| Earned autonomy with recorded evidence and automatic demotion, including on a change of model (section 15.1) | AiSOC, Vigil |
 | An undo that is its own action with its own grading (section 7.2) | AiSOC, where re-enabling a user is graded more strictly than disabling one; aegis |
-| An expiry undo that does not override a person's later change, and a hold after a person reverses an action (section 8.4) | aegis: "An automatic revert must not replace a decision of an administrator"; Vigil's seven-day hold |
+| An expiry undo that does not override a person's later change, and a hold after a person reverses an action (sections 8.4 and 15.2) | aegis: "An automatic revert must not replace a decision of an administrator"; Vigil's seven-day hold |
 | Persistence as part of reversibility (section 7.2) | AiSOC's "self-healing" reversal |
-| Dispositions as governed actions with expiry (section 8.10) | Vigil, kodeblue, AiSOC |
-| Conditions of time on a grant: working hours, someone on call, no change freeze (section 8.1) | AiSOC's response schedule; Wazuh-Autopilot's business hours |
-| The origin of a request as a condition (section 8.1) | aegis, which lets a policy give a model's draft less authority than an operator's playbook; Vigil; kodeblue |
-| Agents may propose a grant and must cite earlier findings (section 8.1) | kodeblue's containment rules, which need two prior incidents |
+| Dispositions as governed actions with expiry (section 15.9) | Vigil, kodeblue, AiSOC |
+| Conditions of time on a grant: working hours, someone on call, no change freeze (section 15.3) | AiSOC's response schedule; Wazuh-Autopilot's business hours |
+| The origin of a request as a condition (section 15.4) | aegis, which lets a policy give a model's draft less authority than an operator's playbook; Vigil; kodeblue |
+| Agents may propose a grant and must cite earlier findings (section 15.8) | kodeblue's containment rules, which need two prior incidents |
 | A stated reason when an action cannot be verified (section 7.1) | AiSOC's verification gap |
-| Pinned tool definitions (section 10) | Vigil |
+| Pinned tool definitions (section 15.10) | Vigil |
 | A digest of the policy in each record (section 9) | aegis |
 | Lifting a pause does not release held actions (section 8.5) | Vigil |
+| One rate limit for each action type, counted per hour (section 8.5) | Wazuh-Autopilot |
 
 ## What none of the five has
 
@@ -115,37 +116,45 @@ The bands are computed for each request from reach, criticality, the reversibili
 
 - **A program.** aegis policies are Rego and can compute anything. A grant is a declaration. The shipped aegis policies translate, and an arbitrary one does not.
 - **Checks on live host state as policy.** kodeblue protects whatever is the gateway, a resolver or a live SSH session at that moment. In the specification these are preconditions of an action type, which works only if the estate map knows the same facts.
-- **Two gates for one call.** Vigil treats a run a person started differently from an unattended one at the same door. The origin condition on a grant covers the common case and not Vigil's full logic.
+- **Two gates for one call.** Vigil treats a run a person started differently from an unattended one at the same door. The origin condition (section 15.4) covers the common case and not Vigil's full logic.
+- **Which detection fired.** kodeblue's containment rules key on the detection that fired. A grant names action types and a scope, so a translated rule keeps the action and loses the trigger.
+- **A cap per server or per rule.** kodeblue counts actions per hour on each server and for each rule. The specification keeps one rate limit per action type.
 
 ## Three translations
 
-A kodeblue containment rule becomes a grant almost field for field:
+A kodeblue containment rule becomes a grant, with its duration and its cap on the action type:
 
 ```yaml
 kind: grant
 id: cr-block-ssh-bruteforce
 state: active
-content_hash: sha256:4e0a...9c1b      # kodeblue binds approval to this
+signatures: [cr-block-ssh-bruteforce.sig]   # kodeblue binds a person's approval to a hash of the rule
 expires: 2027-03-08                   # kodeblue: days, 1 to 90
 scope: resource.address.isInRange(ip("0.0.0.0/0"))   # kodeblue: scope.cidr
-narrows:
-  finding_classes: [auth.bruteforce]  # kodeblue: when.rule
-rules:
-  - action_types: [block_ip]
-    autonomy: A3                      # kodeblue sets no duration on a block
-budget: {window: 1h, targets: 6}      # kodeblue: max_per_hour
+action_types: [block_ip]
+level: A3
 ```
 
-A Wazuh-Autopilot action rule becomes one rule in a grant:
+```yaml
+kind: action_type
+id: block_ip
+lease: none                           # kodeblue sets no duration on a block
+rate_limit: 6                         # kodeblue: max_per_hour, which it counts for each rule
+```
+
+A Wazuh-Autopilot action rule lands on the action type and in the approval terms of the defaults. Its `min_confidence` is a confidence floor, which the specification carries as an optional field on a grant (section 15.5).
 
 ```yaml
-rules:
-  - action_types: [isolate_host]
-    autonomy: A1                      # "supervised": a person approves, the platform executes
-    approval: {approvers: [analyst], needed: 1, deadline: 60m}   # approval_expiry_minutes
-narrows:
-  minimum_confidence: 0.9             # min_confidence
-budget: {window: 1h, targets: 3}      # max_per_hour
+kind: action_type
+id: isolate_host
+lock: A1                              # "supervised": a person approves, the platform executes
+rate_limit: 3                         # max_per_hour
+```
+
+```yaml
+kind: defaults
+approval:
+  moderate: {approvers: [analyst], needed: 1, deadline: 60m}   # approval_expiry_minutes
 ```
 
 An AiSOC contract becomes an action type, and its floor becomes a lock:
@@ -168,7 +177,7 @@ Shirudo, announced by OpenAI and Cisco on 23 November 2026, is an open-source ru
 | Question | Shirudo, from the pages read | What an ADF adds |
 |---|---|---|
 | Who may deploy a mitigation? | Whoever holds a trusted signing key; no target holds one | Grants: which agents may request which mitigations, on what findings |
-| On how many systems? | Selectors by kernel, architecture and node label. "An entry without a selector applies everywhere." | Reach computed from the estate map, staged rollout, budgets |
+| On how many systems? | Selectors by kernel, architecture and node label. "An entry without a selector applies everywhere." | Reach computed from the estate map, staged rollout, rate limits |
 | For how long? | Until unloaded or the system reboots | Leases |
 | How is it undone? | A signed unload directive built with the mitigation | The undo's own grading |
 | What is recorded? | Each load and unload, in a TPM-backed register verified offline | The finding, the grant and the reasoning behind the load |
