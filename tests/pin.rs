@@ -1,10 +1,14 @@
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::{Path, PathBuf},
 };
 
-use serde::{Deserialize, de::DeserializeOwned};
+use serde::{
+    Deserialize,
+    de::{DeserializeOwned, IgnoredAny},
+};
+use serde_yaml_ng::Value;
 
 const RECOVERY: &str =
     "Run `env -u ADF_SPEC_SOURCE -u ADF_SPEC_COMMIT scripts/fetch-spec.sh` from the checkout root.";
@@ -21,6 +25,8 @@ struct Vector {
     kind: String,
     spec: String,
     uses: String,
+    #[serde(flatten)]
+    sections: BTreeMap<String, IgnoredAny>,
 }
 
 #[derive(Deserialize)]
@@ -34,6 +40,7 @@ struct HashAnswers {
 struct HashAnswer {
     name: String,
     of: HashKind,
+    input: Value,
     canonical: String,
     hash: String,
 }
@@ -94,6 +101,26 @@ fn check_core_vectors(core: &Path) -> Result<(), String> {
                 path.display()
             ));
         }
+        for section in [
+            "title",
+            "note",
+            "catalog",
+            "finding_classes",
+            "defaults",
+            "grants",
+            "estate",
+            "findings",
+            "state",
+            "request",
+            "expected",
+        ] {
+            if !vector.sections.contains_key(section) {
+                return Err(format!(
+                    "{}: missing vector field {section}",
+                    path.display()
+                ));
+            }
+        }
         if vector.id.is_empty() || !ids.insert(vector.id) {
             return Err(format!("{}: empty or duplicate vector ID", path.display()));
         }
@@ -122,12 +149,29 @@ fn check_hash_answers(path: &Path) -> Result<(), String> {
                 path.display()
             ));
         }
-        let valid_hash = answer.hash.strip_prefix("sha256:").is_some_and(|digest| {
-            digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
-        });
-        if answer.canonical.is_empty() || !valid_hash {
+        if !matches!(answer.input, Value::Mapping(_) | Value::Sequence(_)) {
             return Err(format!(
-                "{}: incomplete answer {}",
+                "{}: input for answer {} must be a map or list",
+                path.display(),
+                answer.name
+            ));
+        }
+        let valid_hash = answer.hash.strip_prefix("sha256:").is_some_and(|digest| {
+            digest.len() == 64
+                && digest
+                    .bytes()
+                    .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+        });
+        if !valid_hash {
+            return Err(format!(
+                "{}: hash for answer {} must be sha256: followed by 64 lowercase hexadecimal digits",
+                path.display(),
+                answer.name
+            ));
+        }
+        if answer.canonical.is_empty() {
+            return Err(format!(
+                "{}: empty canonical form for answer {}",
                 path.display(),
                 answer.name
             ));
@@ -181,5 +225,94 @@ fn mismatched_version_has_recovery_instruction() {
     fs::write(cache.path().join("VERSION"), "0.1.0\n").expect("write trial VERSION");
     let error = check_cache(cache.path(), "0.1.1").expect_err("trial cache passed");
     assert!(error.contains("expected VERSION 0.1.1"), "{error}");
+    assert!(error.contains(RECOVERY), "{error}");
+}
+
+fn copy_pinned_cache() -> tempfile::TempDir {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join(".adf-spec");
+    let cache = tempfile::tempdir().expect("create disposable cache");
+    let conformance = Path::new("spec/conformance");
+    let core = conformance.join("core");
+    let target_core = cache.path().join(&core);
+    fs::create_dir_all(&target_core).expect("create disposable vector directory");
+    fs::copy(source.join("VERSION"), cache.path().join("VERSION")).expect("copy VERSION");
+    fs::copy(
+        source.join(conformance).join("hashes.yaml"),
+        cache.path().join(conformance).join("hashes.yaml"),
+    )
+    .expect("copy known answers");
+    for path in yaml_paths(&source.join(core)).expect("list published vectors") {
+        let name = path.file_name().expect("vector file name");
+        fs::copy(&path, target_core.join(name)).expect("copy vector");
+    }
+    cache
+}
+
+#[test]
+fn truncated_core_vector_has_recovery_instruction() {
+    let cache = copy_pinned_cache();
+    let core = cache.path().join("spec/conformance/core");
+    let name = "defaults-unreadable-while-paused.yaml";
+    let path = core.join(name);
+    let complete = read_text(&path).expect("read copied vector");
+    assert_eq!(yaml_paths(&core).expect("list copied vectors").len(), 49);
+
+    for section in ["request", "expected"] {
+        let (truncated, _) = complete
+            .split_once(&format!("\n{section}:"))
+            .expect("find top-level section");
+        fs::write(&path, truncated).expect("truncate only the copied vector");
+        let error = check_cache(cache.path(), "0.1.1").expect_err("truncated vector passed");
+        assert!(error.contains(name), "{error}");
+        assert!(error.contains(section), "{error}");
+        assert!(error.contains(RECOVERY), "{error}");
+    }
+}
+
+#[test]
+fn known_answer_requires_input() {
+    let cache = copy_pinned_cache();
+    let path = cache.path().join("spec/conformance/hashes.yaml");
+    let mut fixture: Value = read_yaml(&path).expect("read copied answers");
+    let grant = fixture["answers"][0]
+        .as_mapping_mut()
+        .expect("grant answer is a map");
+    assert_eq!(grant["name"], "grant");
+    assert!(grant.remove("input").is_some(), "grant input exists");
+    fs::write(&path, serde_yaml_ng::to_string(&fixture).unwrap()).expect("write missing input");
+
+    let error = check_cache(cache.path(), "0.1.1").expect_err("missing input passed");
+    assert!(error.contains("hashes.yaml"), "{error}");
+    assert!(error.contains("input"), "{error}");
+    assert!(error.contains(RECOVERY), "{error}");
+
+    fixture["answers"][0]["input"] = Value::Null;
+    fs::write(&path, serde_yaml_ng::to_string(&fixture).unwrap()).expect("write null input");
+    let error = check_cache(cache.path(), "0.1.1").expect_err("null input passed");
+    assert!(error.contains("input"), "{error}");
+}
+
+#[test]
+fn known_answer_rejects_mixed_case_digest() {
+    let cache = copy_pinned_cache();
+    let path = cache.path().join("spec/conformance/hashes.yaml");
+    let mut fixture: Value = read_yaml(&path).expect("read copied answers");
+    let hash = &mut fixture["answers"][0]["hash"];
+    let published = hash.as_str().expect("published hash string");
+    let offset = published
+        .strip_prefix("sha256:")
+        .expect("published hash prefix")
+        .find(|digit| matches!(digit, 'a'..='f'))
+        .expect("a lowercase hex letter")
+        + "sha256:".len();
+    let mut mixed_case = published.to_owned();
+    mixed_case[offset..=offset].make_ascii_uppercase();
+    *hash = Value::String(mixed_case);
+    fs::write(&path, serde_yaml_ng::to_string(&fixture).unwrap()).expect("write mixed-case hash");
+
+    let error = check_cache(cache.path(), "0.1.1").expect_err("mixed-case hash passed");
+    assert!(error.contains("hashes.yaml"), "{error}");
+    assert!(error.contains("grant"), "{error}");
+    assert!(error.contains("lowercase hexadecimal"), "{error}");
     assert!(error.contains(RECOVERY), "{error}");
 }
