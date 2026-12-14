@@ -55,7 +55,7 @@ Four choices keep the build within reach of a small team. [The implementation br
 
 | Phase | Work | Exit conditions |
 |---|---|---|
-| 0. Foundations | The thesis, the threat model, specification v0.1 and a probe of the gate's policy engine | The draft specification and its companion documents are public |
+| 0. Foundations | The thesis, the threat model, specification v0.1 and a probe of the gate's policy engine | The specification and its companion documents are public |
 | 1. Map | The formats, the gate, the ledger and the estate map; the range as code; existing open ADFs installed in the range and checked against the specification; the Map profile on the range; a first recorded AOF run | At least two existing ADFs assessed. The system maps the range and verifies about ten properties. One AOF run has complete telemetry |
 | 2. Hold | Grants, leases and rate limits in force; low-regret actions in the range; shadow mode on the institute's own systems; the first stage of the behavior catalog; the paired baseline | The paired baseline and the first catalog stage are reported. Shadow mode has run for a month with its proposals reviewed |
 | 3. Respond | Actions with approval; the specification's later additions; the rotating range; one pilot on an estate the institute does not own | The pilot is complete. Specification v0.2 records what building and running the system changed |
