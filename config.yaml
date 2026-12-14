@@ -1,0 +1,11 @@
+control_plane:
+  bind: 127.0.0.1:2468
+
+# Run-loop policy. Configure graph storage and code intelligence separately
+# in .opensymphony/memory/memory.yaml via the v4 CLI.
+memory:
+  auto_capture: true
+  auto_archive: false
+
+openhands:
+  tool_dir: ~/.opensymphony/openhands-server

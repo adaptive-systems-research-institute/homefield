@@ -1,3 +1,9 @@
 target/
 .DS_Store
 .adf-spec/
+.opensymphony*
+!.opensymphony/
+.opensymphony/*
+!.opensymphony/memory/
+.opensymphony/memory/*
+!.opensymphony/memory/memory.yaml
