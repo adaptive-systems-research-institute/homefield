@@ -6,7 +6,7 @@ The name comes from the thesis behind the specification. Attack frameworks give 
 
 ## Status
 
-Homefield is in planning. The [implementation milestones](docs/tasks/milestones.md) cover the full specification in one wave for the OpenSymphony 4.0 pilot. The [Cedar probe](experiments/cedar-probe/) is the only runnable experiment. The product binary and conformance runner are planned.
+The Rust workspace builds a `homefield` executable that prints its version. The [implementation milestones](docs/tasks/milestones.md) cover the gate and conformance runner.
 
 Homefield implements specification version 0.1.1. [`adf-spec.toml`](adf-spec.toml) pins the version and the commit, and this repository holds no copy of the specification. To read the pinned version locally, run the script below. It puts the files in `.adf-spec/`, which git ignores.
 
@@ -14,7 +14,36 @@ Homefield implements specification version 0.1.1. [`adf-spec.toml`](adf-spec.tom
 scripts/fetch-spec.sh
 ```
 
-The implementation is planned as one Rust binary, `homefield`. Its gate compiles signed policy documents to Cedar and has no model in it. Agents run as prompts and skills on existing harnesses and reach the system through an MCP server in the binary. An installation starts read-only and acts only as its owner grants it authority.
+The gate will compile signed policy documents to Cedar and run without a model. Agents will run as prompts and skills on existing harnesses and reach the system through an MCP server in the binary. An installation starts read-only and acts only as its owner grants it authority.
+
+## Contributor quick start
+
+Install [rustup](https://rustup.rs/) and run these commands from the checkout root. Rustup selects the toolchain and components in [rust-toolchain.toml](rust-toolchain.toml).
+
+```sh
+cargo fetch --locked
+env -u ADF_SPEC_SOURCE -u ADF_SPEC_COMMIT scripts/fetch-spec.sh
+
+cargo metadata --offline --locked --format-version 1
+cargo fmt --all -- --check
+cargo clippy --offline --workspace --all-targets --locked --no-default-features -- -D warnings
+cargo test --offline --workspace --locked --no-default-features
+```
+
+If the cache is missing or holds another VERSION, rerun the fetch command above. Keep `.adf-spec/` read-only. The tests read 49 core vectors and 12 known answers, including the L10 tool-definition answer. CI verifies the pin by fetching the commit in `adf-spec.toml` with both fetch overrides cleared. A trial cache is for local tests.
+
+Install and run the executable after preparing dependencies.
+
+```sh
+cargo install --offline --path . --locked --no-default-features
+homefield
+```
+
+The [Cedar probe](experiments/cedar-probe/) has its own manifest and lockfile.
+
+```sh
+cargo run --locked --manifest-path experiments/cedar-probe/Cargo.toml
+```
 
 ## Reading order
 
