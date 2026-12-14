@@ -38,9 +38,9 @@ The implementation follows the specification's profiles in order, and each profi
 | Profile | The system can | Risk to the estate |
 |---|---|---|
 | Map | Build the estate map and verify declared properties | None. Read-only |
-| Harden | Prepare tested fixes for a person to approve | None until a person merges |
-| Hold | Take low-regret actions under the defaults and grants, within leases and rate limits | Bounded by the defaults, the grants and the rate limits |
-| Respond | Take higher-regret actions under named grants or with approval; evict and restore | Bounded by grants and approvals |
+| Harden | Prepare tested fixes, and carry out an action once a person approves it | Nothing runs without a person |
+| Hold | Carry out holding actions at the level the gate decides, within leases and rate limits | Bounded by the defaults, the grants and the rate limits |
+| Respond | Evict and restore, at the level the gate decides | Bounded by the defaults, the grants and approvals |
 
 The specification separates a core from twelve later additions, among them earned autonomy and decoys. The core is built first, and each addition follows as a step of its own.
 

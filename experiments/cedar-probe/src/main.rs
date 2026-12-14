@@ -145,8 +145,8 @@ fn main() {
         ask(&base, &es, s, &q("block_ip", "partner-billing-gw", 2, 3, true, false)));
     show("revoke a leaked credential: low band, mechanical, no lease",
         ask(&base, &es, s, &q("revoke_credential", "key-svc-backup", 1, 3, false, false)));
-    show("revoke a leaked credential: low band, corroborated, no lease",
-        ask(&base, &es, s, &q("revoke_credential", "key-svc-backup", 1, 2, false, false)));
+    show("revoke a leaked credential: moderate band, corroborated, no lease",
+        ask(&base, &es, s, &q("revoke_credential", "key-svc-backup", 2, 2, false, false)));
     show("isolate a workstation: moderate band, corroborated",
         ask(&base, &es, s, &q("isolate_host", "ws-0412", 2, 2, true, false)));
     show("isolate a workstation: moderate band, one source",

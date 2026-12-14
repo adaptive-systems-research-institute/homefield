@@ -42,7 +42,7 @@ All twelve decisions matched the specification.
 ## What the gate has to do because of the last point
 
 1. Load entities and build every request against the schema, always.
-2. Treat any policy error in the response's diagnostics as a refusal.
+2. Read every policy error in the response's diagnostics and apply the specification's rule for the policy that failed: a forbid counts as applying, a permit counts as absent, and an error that cannot be tied to one policy refuses the request (core, section 8.7).
 
 ## What the probe did not test
 

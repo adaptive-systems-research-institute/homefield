@@ -74,10 +74,10 @@ The core comes first. Within it, read-only work comes before anything that chang
 3. **Estate map and property verifier.** The specification's Map profile: the map, reach and criticality, derived facts, checks per asset, mechanical findings.
 4. **Agent interface and install.** The MCP server over a local socket, the command line, and a one-command install that creates read credentials only and records the installing person's public key as the first signer.
 5. **Shadow mode.** Readers and a planner as prompts and skills on an existing harness. Requests go to the gate, decisions go to the ledger, and nothing is executed.
-6. **Policy translators.** The five projects' shipped policies in the core formats, used as conformance vectors. What a project expresses only through an addition is translated when that addition is built.
-7. **Range.** The isolated estate, with its safety rules tested. No attack framework runs until they pass.
+6. **Range.** The isolated estate, with its safety rules tested. No attack framework and no third-party project runs until they pass.
+7. **Policy translators.** The five projects' shipped policies in the core formats, used as conformance vectors. Each project's own decisions on the same requests come from the project running inside the range. What a project expresses only through an addition is translated when that addition is built.
 
-State-changing work follows in the order of the specification's profiles: fixes prepared for approval (Harden), low-regret actions under the defaults with leases, rate limits and the credential broker (Hold), then actions under named grants or approval, eviction and restoration (Respond).
+State-changing work follows in the order of the specification's profiles: fixes prepared for a person, and actions carried out once a person approves (Harden), holding actions at A2 and A3 with leases, rate limits and the credential broker (Hold), then eviction and restoration (Respond).
 
 ### Later additions
 
@@ -121,7 +121,7 @@ The measurement work in the research program builds on the core and on these. Tw
 ## How to tell it is done
 
 1. **Formats.** Every example in the core's Appendix A validates. Malformed documents are rejected with a reason. The hash of each example is identical across two independent runs and matches a published value.
-2. **Gate.** Every core conformance vector of the pinned specification returns its expected decision in a build with every addition absent. The specification's conformance folder lists the first cases, and each has a vector. Beyond single decisions, these hold:
+2. **Gate.** Every core conformance vector of the pinned specification returns its expected decision in a build with every addition absent. The specification's conformance folder holds the vectors and lists the cases that have none yet, and the runner covers those cases with tests of its own. Beyond single decisions, these hold:
    - a policy set that fails a lock check is not put in force, and the grant stays proposed;
    - each decision carries the digest of the compiled policy set, and the digest changes when a signed document changes;
    - an approval whose hash does not match the request is refused, and so is an approval no person signed;
@@ -138,7 +138,7 @@ The measurement work in the research program builds on the core and on these. Tw
 7. **Install.** One command produces a working read-only deployment on the range, and a test confirms that no credential it created can change state. One person completes the install and the first signed change with one key.
 8. **Range.** The kill switch stops every workload and revokes every range credential. A test confirms no route leaves the range. Two builds from one seed are identical.
 9. **Agent interface.** A reader's tool accepts schema-valid findings and nothing else. A planner's tools return no raw untrusted text.
-10. **Hold.** An action ends at its type's lease and the record shows it. A reached rate limit notifies the approvers. The credential issued for an action works for that action on that target and stops working within minutes. Revoking the system's access leaves the estate running, and each action in force follows its declared on-failure behavior.
+10. **Hold.** An action ends at its type's lease and the record shows it. A reached rate limit notifies the approvers. The credential issued for an action works for that action on that target and stops working when the decision's validity window ends. Revoking the system's access leaves the estate running, and each action in force follows its declared on-failure behavior.
 11. **Harden and Respond.** A prepared fix reaches a person with its evidence and its undo, and nothing merges without approval. A high-band action runs only under a grant that says `highest_band: high` or with an approval. Eviction is followed by a check that the foothold has not returned.
 12. **Later additions.** Each addition has its own vectors, and adding or removing it leaves every core vector's decision unchanged. The cases include at least these:
     - a promotion is recorded with the decisions compared, the agreement rate, and the model and harness in force, and a change of model, harness version or harness settings puts the lock back on the affected action types;

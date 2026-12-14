@@ -20,7 +20,7 @@ scripts/fetch-spec.sh
 |---|---|
 | `.adf-spec/spec/core.md` | The core: the requirements every build meets |
 | `.adf-spec/spec/later.md` | The twelve Later additions |
-| `.adf-spec/spec/conformance/` | The conformance vectors and the list of first cases |
+| `.adf-spec/spec/conformance/` | The conformance vectors and the list of cases that have none yet |
 | `.adf-spec/docs/` | The thesis, the threat model, the authority model, the reading of existing systems and the references |
 
 The conformance runner reads its vectors from `.adf-spec/spec/conformance/`, so a build is tested against the version it pins.
@@ -62,9 +62,9 @@ The specification's signed YAML documents are the canonical form of policy, and 
 
 1. **Allow or deny.** Cedar answers allow or deny for one request. The gate puts an autonomy level in the request context and asks about A3, A2 and A1 in turn. The first allow is the level, and three denials mean A0. A forbid overrides every permit, which is what makes a lock a ceiling.
 2. **Signatures come first.** The gate checks signatures before it compiles anything. A document with fewer valid signatures than the defaults ask for never reaches the compiled set.
-3. **State stays in gate code.** The gate keeps the rate-limit counts, leases at expiry and approvals. Their state enters each request as context: whether the action type's rate limit has been reached, and whether the action has anything to end at expiry.
+3. **State stays in gate code.** The gate keeps the state of each grant, the restrictions in force, the rate-limit counts, leases at expiry and approvals. Their state enters each request as context: whether the action type's rate limit has been reached, and whether the action has anything to end at expiry.
 4. **Conditions pass through.** A condition from a signed document is placed in the compiled policy unchanged. The compiler wraps it in a test for the facts it reads, so that a missing fact makes a lowering rule apply and a grant not match (core, Appendix B.1). A call such as `resource.address.isInRange(ip("10.0.0.0/8"))` tests an address block.
-5. **Errors.** Cedar skips a policy whose evaluation raises an error, and it skips a forbid like any other. In the probe, a protection on a domain controller was skipped when the asset's criticality was missing and no schema was applied, and the isolation was allowed at A2. The gate therefore loads entities and builds every request against the schema, always, and treats any error in the engine's diagnostics as the stricter outcome of the core's Appendix B.6.
+5. **Errors.** Cedar skips a policy whose evaluation raises an error, and it skips a forbid like any other. In the probe, a protection on a domain controller was skipped when the asset's criticality was missing and no schema was applied, and the isolation was allowed at A2. The gate therefore loads entities and builds every request against the schema, always, reads every error in the engine's diagnostics, and applies the outcome the core's Appendix B.6 gives for the policy that failed: a forbid counts as applying and a permit as absent. When it cannot tell which policy failed, it refuses the request.
 6. **Digest.** Every decision records a SHA-256 digest of the compiled set beside the digest of the signed documents, so a reviewer can tell which rules the engine evaluated.
 
 ### What the probe showed
