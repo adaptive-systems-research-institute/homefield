@@ -1,0 +1,1101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ADF 0.1 core documents",
+  "anyOf": [
+    {"$ref": "#/$defs/action_type"},
+    {"$ref": "#/$defs/grant"},
+    {"$ref": "#/$defs/defaults"},
+    {"$ref": "#/$defs/decision"},
+    {"$ref": "#/$defs/asset"},
+    {"$ref": "#/$defs/property"},
+    {"$ref": "#/$defs/finding_class"},
+    {"$ref": "#/$defs/finding"},
+    {"$ref": "#/$defs/action_request"},
+    {"$ref": "#/$defs/approval"},
+    {"$ref": "#/$defs/evidence"},
+    {"$ref": "#/$defs/signers"},
+    {"$ref": "#/$defs/restriction"},
+    {"$ref": "#/$defs/lift"}
+  ],
+  "$defs": {
+    "identifier": {"type": "string", "format": "adf-identifier", "pattern": "^[a-z0-9._-]+$"},
+    "typed_identifier": {"type": "string", "format": "adf-typed-identifier"},
+    "person": {"type": "string", "format": "adf-person", "pattern": "^person:[a-z0-9._-]+$"},
+    "agent": {"type": "string", "format": "adf-agent", "pattern": "^agent:[a-z0-9._-]+$"},
+    "requester": {"type": "string", "format": "adf-requester"},
+    "hash": {"type": "string", "format": "adf-sha256", "pattern": "^sha256:[a-f0-9]{64}$"},
+    "time": {"type": "string", "format": "adf-utc-second"},
+    "duration": {"type": "string", "format": "adf-duration", "pattern": "^[0-9]+[smhd]$"},
+    "signature": {"type": "string", "format": "adf-ssh-signature"},
+    "signatures": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {"signer": {"$ref": "#/$defs/person"}, "signature": {"$ref": "#/$defs/signature"}},
+        "required": ["signer", "signature"],
+        "additionalProperties": false
+      }
+    },
+    "count": {"type": "integer", "minimum": 0},
+    "positive_count": {"type": "integer", "minimum": 1},
+    "criticality": {"type": "integer", "minimum": 0, "maximum": 3},
+    "strength": {"enum": ["single", "corroborated", "mechanical"]},
+    "band": {"enum": ["low", "moderate", "high"]},
+    "level": {"enum": ["A0", "A1", "A2", "A3"]},
+    "restore": {"enum": ["none", "partial", "exact"]},
+    "disruption": {"enum": ["none", "outside", "one", "service"]},
+    "duration_or_none": {"anyOf": [{"$ref": "#/$defs/duration"}, {"const": "none"}]},
+    "residue": {"type": "array", "items": {"enum": ["evidence", "warning", "outside_notice", "lost_business"]}},
+    "action_target": {"enum": ["host", "identity", "service", "store", "ip_address"]},
+    "address": {"type": "string", "format": "adf-address"},
+    "source": {"type": "string", "format": "adf-source"},
+    "argument_type": {"enum": ["asset", "address", "count", "duration"]},
+    "action_type": {
+      "type": "object",
+      "properties": {
+        "kind": {"const": "action_type"},
+        "spec": {"const": "adf/0.1"},
+        "id": {"$ref": "#/$defs/identifier"},
+        "verb": {"$ref": "#/$defs/identifier"},
+        "target": {"$ref": "#/$defs/action_target"},
+        "arguments": {"type": "object", "additionalProperties": {"$ref": "#/$defs/argument_type"}},
+        "function": {"$ref": "#/$defs/identifier"},
+        "technique": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+        "preconditions": {"type": "array", "items": {"type": "string"}},
+        "effect": {"type": "string"},
+        "changes_state": {"type": "boolean"},
+        "reversibility": {
+          "type": "object",
+          "properties": {
+            "restore": {"$ref": "#/$defs/restore"},
+            "persistence": {"enum": ["until_undone", "ends_by_itself"]},
+            "undo_effort": {"enum": ["automatic", "procedure", "coordination"]},
+            "undo_window": {"$ref": "#/$defs/duration_or_none"},
+            "undo": {"anyOf": [{"$ref": "#/$defs/identifier"}, {"type": "null"}]},
+            "tested_on": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "workstation",
+                  "server",
+                  "service",
+                  "identity",
+                  "agent",
+                  "store",
+                  "network",
+                  "data",
+                  "source",
+                  "outside_address",
+                  "ip_address"
+                ]
+              }
+            }
+          },
+          "required": ["restore", "persistence", "undo_effort", "undo_window", "undo", "tested_on"],
+          "additionalProperties": false
+        },
+        "preparation": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {"confirmed_by": {"$ref": "#/$defs/identifier"}, "restore": {"$ref": "#/$defs/restore"}},
+            "required": ["confirmed_by", "restore"],
+            "additionalProperties": false
+          }
+        },
+        "disruption": {"$ref": "#/$defs/disruption"},
+        "destroys_value": {"type": "boolean"},
+        "no_value_for": {"type": "array", "items": {"$ref": "#/$defs/identifier"}},
+        "loss_while_in_force": {"type": "string"},
+        "residue": {"$ref": "#/$defs/residue"},
+        "reach": {"enum": ["target", "dependents"]},
+        "reach_count": {"anyOf": [{"$ref": "#/$defs/identifier"}, {"type": "null"}]},
+        "verification": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+        "unverifiable": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+        "lease": {"$ref": "#/$defs/duration_or_none"},
+        "rate_limit": {"anyOf": [{"$ref": "#/$defs/count"}, {"type": "null"}]},
+        "fallback": {"anyOf": [{"$ref": "#/$defs/identifier"}, {"type": "null"}]},
+        "on_adf_failure": {"enum": ["hold", "release"]},
+        "lock": {"anyOf": [{"$ref": "#/$defs/level"}, {"type": "null"}]},
+        "replaces": {"anyOf": [{"$ref": "#/$defs/hash"}, {"type": "null"}]},
+        "signatures": {"$ref": "#/$defs/signatures"}
+      },
+      "required": [
+        "kind",
+        "spec",
+        "id",
+        "verb",
+        "target",
+        "arguments",
+        "function",
+        "preconditions",
+        "effect",
+        "changes_state",
+        "reversibility",
+        "preparation",
+        "disruption",
+        "destroys_value",
+        "no_value_for",
+        "loss_while_in_force",
+        "residue",
+        "reach",
+        "verification",
+        "unverifiable",
+        "lease",
+        "on_adf_failure",
+        "replaces",
+        "signatures"
+      ],
+      "additionalProperties": false
+    },
+    "grant": {
+      "type": "object",
+      "properties": {
+        "kind": {"const": "grant"},
+        "spec": {"const": "adf/0.1"},
+        "id": {"$ref": "#/$defs/identifier"},
+        "state": {"enum": ["proposed", "active", "paused", "expired", "revoked"]},
+        "signers": {"type": "array", "items": {"$ref": "#/$defs/person"}},
+        "signatures": {"$ref": "#/$defs/signatures"},
+        "expires": {"$ref": "#/$defs/time"},
+        "scope": {"type": "string"},
+        "action_types": {"type": "array", "items": {"$ref": "#/$defs/identifier"}},
+        "level": {"enum": ["A1", "A2", "A3"]},
+        "minimum_strength": {"$ref": "#/$defs/strength"},
+        "highest_band": {"$ref": "#/$defs/band"}
+      },
+      "required": ["kind", "spec", "id", "state", "signers", "signatures", "expires", "scope", "action_types", "level"],
+      "additionalProperties": false
+    },
+    "lock": {
+      "type": "object",
+      "properties": {
+        "id": {"$ref": "#/$defs/identifier"},
+        "band": {"$ref": "#/$defs/band"},
+        "strength": {"$ref": "#/$defs/strength"},
+        "action_types": {"type": "array", "items": {"$ref": "#/$defs/identifier"}},
+        "scope": {"type": "string"},
+        "highest": {"$ref": "#/$defs/level"}
+      },
+      "required": ["id", "highest"],
+      "additionalProperties": false
+    },
+    "approval_terms": {
+      "type": "object",
+      "properties": {
+        "approvers": {"type": "array", "items": {"$ref": "#/$defs/person"}},
+        "needed": {"$ref": "#/$defs/positive_count"},
+        "deadline": {"$ref": "#/$defs/duration"}
+      },
+      "required": ["approvers", "needed", "deadline"],
+      "additionalProperties": false
+    },
+    "matrix_row": {
+      "type": "object",
+      "properties": {
+        "mechanical": {"$ref": "#/$defs/level"},
+        "corroborated": {"$ref": "#/$defs/level"},
+        "single": {"$ref": "#/$defs/level"}
+      },
+      "required": ["mechanical", "corroborated", "single"],
+      "additionalProperties": false
+    },
+    "defaults": {
+      "type": "object",
+      "properties": {
+        "kind": {"const": "defaults"},
+        "spec": {"const": "adf/0.1"},
+        "signatures_needed": {"$ref": "#/$defs/positive_count"},
+        "decision_valid_for": {"$ref": "#/$defs/duration"},
+        "bands": {
+          "type": "object",
+          "properties": {
+            "short_lease": {"$ref": "#/$defs/duration"},
+            "small_reach": {"$ref": "#/$defs/count"},
+            "wide_reach": {"$ref": "#/$defs/count"}
+          },
+          "required": ["short_lease", "small_reach", "wide_reach"],
+          "additionalProperties": false
+        },
+        "matrix": {
+          "type": "object",
+          "properties": {
+            "low": {"$ref": "#/$defs/matrix_row"},
+            "moderate": {"$ref": "#/$defs/matrix_row"},
+            "high": {"$ref": "#/$defs/matrix_row"}
+          },
+          "required": ["low", "moderate", "high"],
+          "additionalProperties": false
+        },
+        "approval": {
+          "type": "object",
+          "properties": {
+            "low": {"$ref": "#/$defs/approval_terms"},
+            "moderate": {"$ref": "#/$defs/approval_terms"},
+            "high": {"$ref": "#/$defs/approval_terms"}
+          },
+          "required": ["low", "moderate", "high"],
+          "additionalProperties": false
+        },
+        "record_copy": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+        "locks": {"type": "array", "items": {"$ref": "#/$defs/lock"}},
+        "protected": {"type": "array", "items": {"type": "string"}},
+        "replaces": {"anyOf": [{"$ref": "#/$defs/hash"}, {"type": "null"}]},
+        "signatures": {"$ref": "#/$defs/signatures"}
+      },
+      "required": [
+        "kind",
+        "spec",
+        "signatures_needed",
+        "decision_valid_for",
+        "bands",
+        "matrix",
+        "approval",
+        "record_copy",
+        "locks",
+        "protected",
+        "replaces",
+        "signatures"
+      ],
+      "additionalProperties": false
+    },
+    "computed": {
+      "type": "object",
+      "properties": {
+        "target": {"anyOf": [{"$ref": "#/$defs/typed_identifier"}, {"type": "null"}]},
+        "strength": {"$ref": "#/$defs/strength"},
+        "reach": {
+          "type": "object",
+          "properties": {
+            "count": {"anyOf": [{"$ref": "#/$defs/count"}, {"const": "unknown"}]},
+            "highest_criticality": {"$ref": "#/$defs/criticality"}
+          },
+          "required": ["count", "highest_criticality"],
+          "additionalProperties": false
+        },
+        "reversibility": {
+          "type": "object",
+          "properties": {
+            "restore": {"$ref": "#/$defs/restore"},
+            "persistence": {"enum": ["until_undone", "ends_by_itself"]},
+            "undo_effort": {"enum": ["automatic", "procedure", "coordination"]},
+            "undo_window": {"$ref": "#/$defs/duration_or_none"},
+            "residue": {"$ref": "#/$defs/residue"}
+          },
+          "required": ["restore", "persistence", "undo_effort", "undo_window", "residue"],
+          "additionalProperties": false
+        },
+        "disruption": {"$ref": "#/$defs/disruption"},
+        "destroys_value": {"type": "boolean"},
+        "band": {"$ref": "#/$defs/band"}
+      },
+      "required": ["target", "strength", "reach", "reversibility", "disruption", "destroys_value", "band"],
+      "additionalProperties": false
+    },
+    "raising_rule": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {"grant": {"$ref": "#/$defs/identifier"}, "level": {"$ref": "#/$defs/level"}},
+          "required": ["grant", "level"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "default": {"type": "string", "pattern": "^(low|moderate|high)\\.(single|corroborated|mechanical)$"},
+            "level": {"$ref": "#/$defs/level"}
+          },
+          "required": ["default", "level"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "lowering_rule": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {"lock": {"$ref": "#/$defs/identifier"}, "highest": {"$ref": "#/$defs/level"}},
+          "required": ["lock", "highest"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {"action_type_lock": {"$ref": "#/$defs/identifier"}, "highest": {"$ref": "#/$defs/level"}},
+          "required": ["action_type_lock", "highest"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {"restriction": {"$ref": "#/$defs/identifier"}, "highest": {"$ref": "#/$defs/level"}},
+          "required": ["restriction", "highest"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {"protected": {"type": "string"}, "highest": {"$ref": "#/$defs/level"}},
+          "required": ["protected", "highest"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {"rate_limit": {"$ref": "#/$defs/identifier"}, "highest": {"$ref": "#/$defs/level"}},
+          "required": ["rate_limit", "highest"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {"pause_switch": {"const": true}, "highest": {"$ref": "#/$defs/level"}},
+          "required": ["pause_switch", "highest"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {"nothing_to_end": {"$ref": "#/$defs/identifier"}, "forbids": {"const": "A2"}},
+          "required": ["nothing_to_end", "forbids"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "rule_error": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {"grant": {"$ref": "#/$defs/identifier"}, "error": {"enum": ["missing_fact", "stale_fact", "evaluation"]}},
+          "required": ["grant", "error"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {"lock": {"$ref": "#/$defs/identifier"}, "error": {"enum": ["missing_fact", "stale_fact", "evaluation"]}},
+          "required": ["lock", "error"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {"protected": {"type": "string"}, "error": {"enum": ["missing_fact", "stale_fact", "evaluation"]}},
+          "required": ["protected", "error"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {"input": {"enum": ["pause_switch", "rate_limit_count"]}, "error": {"const": "unreadable"}},
+          "required": ["input", "error"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "decision": {
+      "type": "object",
+      "properties": {
+        "kind": {"const": "decision"},
+        "spec": {"const": "adf/0.1"},
+        "id": {"$ref": "#/$defs/identifier"},
+        "request_hash": {"anyOf": [{"$ref": "#/$defs/hash"}, {"type": "null"}]},
+        "action_type": {},
+        "target": {},
+        "arguments": {},
+        "findings": {},
+        "requested_by": {},
+        "decided": {"$ref": "#/$defs/time"},
+        "shadow": {"type": "boolean"},
+        "computed": {"anyOf": [{"$ref": "#/$defs/computed"}, {"type": "null"}]},
+        "raised_by": {"type": "array", "items": {"$ref": "#/$defs/raising_rule"}},
+        "lowered_by": {"type": "array", "items": {"$ref": "#/$defs/lowering_rule"}},
+        "errors": {"type": "array", "items": {"$ref": "#/$defs/rule_error"}},
+        "outcome": {"enum": ["allow", "require_approval", "advise", "refuse"]},
+        "autonomy": {"anyOf": [{"$ref": "#/$defs/level"}, {"type": "null"}]},
+        "refusal": {
+          "anyOf": [
+            {
+              "enum": [
+                "invalid_request",
+                "unknown_action_type",
+                "facts",
+                "precondition",
+                "policy_unreadable",
+                "ledger",
+                "error"
+              ]
+            },
+            {"type": "null"}
+          ]
+        },
+        "lease": {"anyOf": [{"$ref": "#/$defs/duration"}, {"type": "null"}]},
+        "approval": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "approvers": {"type": "array", "items": {"$ref": "#/$defs/person"}},
+                "needed": {"$ref": "#/$defs/positive_count"},
+                "deadline": {"$ref": "#/$defs/duration"},
+                "expires": {"$ref": "#/$defs/time"}
+              },
+              "required": ["approvers", "needed", "deadline", "expires"],
+              "additionalProperties": false
+            },
+            {"type": "null"}
+          ]
+        },
+        "approvals": {"type": "array", "items": {"$ref": "#/$defs/hash"}},
+        "valid_until": {"anyOf": [{"$ref": "#/$defs/time"}, {"type": "null"}]},
+        "policy_digest": {"anyOf": [{"$ref": "#/$defs/hash"}, {"type": "null"}]},
+        "compiled_digest": {"anyOf": [{"$ref": "#/$defs/hash"}, {"type": "null"}]},
+        "reasons": {"type": "array", "items": {"type": "string"}}
+      },
+      "required": [
+        "kind",
+        "spec",
+        "id",
+        "request_hash",
+        "action_type",
+        "target",
+        "arguments",
+        "findings",
+        "requested_by",
+        "decided",
+        "shadow",
+        "computed",
+        "raised_by",
+        "lowered_by",
+        "errors",
+        "outcome",
+        "autonomy",
+        "refusal",
+        "lease",
+        "approval",
+        "approvals",
+        "valid_until",
+        "policy_digest",
+        "compiled_digest",
+        "reasons"
+      ],
+      "if": {"properties": {"refusal": {"const": "policy_unreadable"}}, "required": ["refusal"]},
+      "then": {"properties": {"policy_digest": {"type": "null"}, "compiled_digest": {"type": "null"}}},
+      "else": {"properties": {"policy_digest": {"$ref": "#/$defs/hash"}}},
+      "additionalProperties": false
+    },
+    "fact": {
+      "type": "object",
+      "properties": {
+        "name": {"$ref": "#/$defs/identifier"},
+        "value": {},
+        "source": {"$ref": "#/$defs/source"},
+        "confirmed": {"$ref": "#/$defs/time"},
+        "fresh_for": {"$ref": "#/$defs/duration"}
+      },
+      "required": ["name", "value", "source", "confirmed", "fresh_for"],
+      "additionalProperties": false
+    },
+    "asset": {
+      "type": "object",
+      "properties": {
+        "kind": {"const": "asset"},
+        "spec": {"const": "adf/0.1"},
+        "id": {"$ref": "#/$defs/typed_identifier"},
+        "type": {
+          "enum": [
+            "workstation",
+            "server",
+            "service",
+            "identity",
+            "agent",
+            "store",
+            "network",
+            "data",
+            "source",
+            "outside_address"
+          ]
+        },
+        "owner": {"$ref": "#/$defs/person"},
+        "address": {"anyOf": [{"type": "string", "format": "adf-ip"}, {"type": "null"}]},
+        "criticality": {"anyOf": [{"$ref": "#/$defs/criticality"}, {"type": "null"}]},
+        "depends_on": {"type": "array", "items": {"$ref": "#/$defs/typed_identifier"}},
+        "dependents": {"type": "array", "items": {"$ref": "#/$defs/typed_identifier"}},
+        "reachable_by": {"type": "array", "items": {"$ref": "#/$defs/typed_identifier"}},
+        "tags": {"type": "array", "items": {"type": "string"}},
+        "shared_writable": {"type": "boolean"},
+        "source": {"$ref": "#/$defs/source"},
+        "confirmed": {"$ref": "#/$defs/time"},
+        "fresh_for": {"$ref": "#/$defs/duration"},
+        "facts": {"type": "array", "items": {"$ref": "#/$defs/fact"}}
+      },
+      "required": [
+        "kind",
+        "spec",
+        "id",
+        "type",
+        "owner",
+        "criticality",
+        "depends_on",
+        "dependents",
+        "reachable_by",
+        "tags",
+        "shared_writable",
+        "source",
+        "confirmed",
+        "fresh_for",
+        "facts"
+      ],
+      "additionalProperties": false
+    },
+    "property": {
+      "type": "object",
+      "properties": {
+        "kind": {"const": "property"},
+        "spec": {"const": "adf/0.1"},
+        "id": {"$ref": "#/$defs/identifier"},
+        "statement": {"type": "string"},
+        "scope": {"type": "string"},
+        "check": {"type": "string"},
+        "owner": {"$ref": "#/$defs/person"},
+        "verify_every": {"$ref": "#/$defs/duration"},
+        "severity": {"$ref": "#/$defs/identifier"},
+        "finding_class": {"$ref": "#/$defs/identifier"},
+        "replaces": {"anyOf": [{"$ref": "#/$defs/hash"}, {"type": "null"}]},
+        "signatures": {"$ref": "#/$defs/signatures"}
+      },
+      "required": [
+        "kind",
+        "spec",
+        "id",
+        "statement",
+        "scope",
+        "check",
+        "owner",
+        "verify_every",
+        "severity",
+        "finding_class",
+        "replaces",
+        "signatures"
+      ],
+      "additionalProperties": false
+    },
+    "finding_class": {
+      "type": "object",
+      "properties": {
+        "kind": {"const": "finding_class"},
+        "spec": {"const": "adf/0.1"},
+        "id": {"$ref": "#/$defs/identifier"},
+        "subject": {"type": "array", "items": {"$ref": "#/$defs/identifier"}},
+        "producers": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {"id": {"$ref": "#/$defs/typed_identifier"}, "deterministic": {"type": "boolean"}},
+            "required": ["id", "deterministic"],
+            "additionalProperties": false
+          }
+        },
+        "replaces": {"anyOf": [{"$ref": "#/$defs/hash"}, {"type": "null"}]},
+        "signatures": {"$ref": "#/$defs/signatures"}
+      },
+      "required": ["kind", "spec", "id", "subject", "producers", "replaces", "signatures"],
+      "additionalProperties": false
+    },
+    "finding_ids": {"type": "array", "items": {"$ref": "#/$defs/identifier"}},
+    "finding": {
+      "type": "object",
+      "properties": {
+        "kind": {"const": "finding"},
+        "spec": {"const": "adf/0.1"},
+        "id": {"$ref": "#/$defs/identifier"},
+        "class": {"$ref": "#/$defs/identifier"},
+        "subject": {"$ref": "#/$defs/typed_identifier"},
+        "assets": {"type": "array", "items": {"$ref": "#/$defs/typed_identifier"}},
+        "property": {"anyOf": [{"$ref": "#/$defs/identifier"}, {"type": "null"}]},
+        "produced_by": {"$ref": "#/$defs/typed_identifier"},
+        "sources": {"type": "array", "items": {"$ref": "#/$defs/source"}},
+        "observed": {"$ref": "#/$defs/time"},
+        "evidence_ref": {"$ref": "#/$defs/hash"}
+      },
+      "required": [
+        "kind",
+        "spec",
+        "id",
+        "class",
+        "subject",
+        "assets",
+        "property",
+        "produced_by",
+        "sources",
+        "observed",
+        "evidence_ref"
+      ],
+      "additionalProperties": false
+    },
+    "argument_values": {
+      "type": "object",
+      "additionalProperties": {"anyOf": [{"$ref": "#/$defs/typed_identifier"}, {"$ref": "#/$defs/duration"}, {"$ref": "#/$defs/count"}]}
+    },
+    "action_request": {
+      "type": "object",
+      "properties": {
+        "kind": {"const": "action_request"},
+        "spec": {"const": "adf/0.1"},
+        "action_type": {"$ref": "#/$defs/identifier"},
+        "target": {"$ref": "#/$defs/typed_identifier"},
+        "arguments": {"$ref": "#/$defs/argument_values"},
+        "findings": {"$ref": "#/$defs/finding_ids"},
+        "requested_by": {"$ref": "#/$defs/requester"},
+        "requested": {"$ref": "#/$defs/time"}
+      },
+      "required": ["kind", "spec", "action_type", "target", "arguments", "findings", "requested_by", "requested"],
+      "additionalProperties": false
+    },
+    "approval": {
+      "type": "object",
+      "properties": {
+        "kind": {"const": "approval"},
+        "spec": {"const": "adf/0.1"},
+        "decision": {"$ref": "#/$defs/hash"},
+        "request_hash": {"$ref": "#/$defs/hash"},
+        "approver": {"$ref": "#/$defs/person"},
+        "answer": {"enum": ["approve", "reject"]},
+        "decided": {"$ref": "#/$defs/time"},
+        "signature": {"$ref": "#/$defs/signature"}
+      },
+      "required": ["kind", "spec", "decision", "request_hash", "approver", "answer", "decided", "signature"],
+      "additionalProperties": false
+    },
+    "evidence_agent": {
+      "type": "object",
+      "properties": {
+        "id": {"$ref": "#/$defs/agent"},
+        "model": {"type": "string"},
+        "harness": {"type": "string"},
+        "settings_digest": {"$ref": "#/$defs/hash"}
+      },
+      "required": ["id", "model", "harness", "settings_digest"],
+      "additionalProperties": false
+    },
+    "evidence_cost": {
+      "type": "object",
+      "properties": {"tokens": {"$ref": "#/$defs/count"}, "seconds": {"$ref": "#/$defs/count"}},
+      "required": ["tokens", "seconds"],
+      "additionalProperties": false
+    },
+    "verified": {"anyOf": [{"type": "boolean"}, {"const": "unverifiable"}]},
+    "evidence_decided": {
+      "type": "object",
+      "properties": {
+        "kind": {"const": "evidence"},
+        "spec": {"const": "adf/0.1"},
+        "sequence": {"$ref": "#/$defs/count"},
+        "previous": {"anyOf": [{"$ref": "#/$defs/hash"}, {"type": "null"}]},
+        "event": {"const": "decided"},
+        "decision": {"$ref": "#/$defs/hash"},
+        "recorded": {"$ref": "#/$defs/time"},
+        "signature": {"$ref": "#/$defs/signature"},
+        "document": {"$ref": "#/$defs/decision"},
+        "agent": {"$ref": "#/$defs/evidence_agent"},
+        "cost": {"$ref": "#/$defs/evidence_cost"}
+      },
+      "required": [
+        "kind",
+        "spec",
+        "sequence",
+        "previous",
+        "event",
+        "decision",
+        "recorded",
+        "signature",
+        "document",
+        "agent",
+        "cost"
+      ],
+      "additionalProperties": false
+    },
+    "evidence_approved": {
+      "type": "object",
+      "properties": {
+        "kind": {"const": "evidence"},
+        "spec": {"const": "adf/0.1"},
+        "sequence": {"$ref": "#/$defs/count"},
+        "previous": {"anyOf": [{"$ref": "#/$defs/hash"}, {"type": "null"}]},
+        "event": {"const": "approved"},
+        "decision": {"$ref": "#/$defs/hash"},
+        "recorded": {"$ref": "#/$defs/time"},
+        "signature": {"$ref": "#/$defs/signature"},
+        "document": {"$ref": "#/$defs/approval"}
+      },
+      "required": ["kind", "spec", "sequence", "previous", "event", "decision", "recorded", "signature", "document"],
+      "additionalProperties": false
+    },
+    "evidence_rejected": {
+      "type": "object",
+      "properties": {
+        "kind": {"const": "evidence"},
+        "spec": {"const": "adf/0.1"},
+        "sequence": {"$ref": "#/$defs/count"},
+        "previous": {"anyOf": [{"$ref": "#/$defs/hash"}, {"type": "null"}]},
+        "event": {"const": "rejected"},
+        "decision": {"$ref": "#/$defs/hash"},
+        "recorded": {"$ref": "#/$defs/time"},
+        "signature": {"$ref": "#/$defs/signature"},
+        "document": {"$ref": "#/$defs/approval"}
+      },
+      "required": ["kind", "spec", "sequence", "previous", "event", "decision", "recorded", "signature", "document"],
+      "additionalProperties": false
+    },
+    "evidence_expired": {
+      "type": "object",
+      "properties": {
+        "kind": {"const": "evidence"},
+        "spec": {"const": "adf/0.1"},
+        "sequence": {"$ref": "#/$defs/count"},
+        "previous": {"anyOf": [{"$ref": "#/$defs/hash"}, {"type": "null"}]},
+        "event": {"const": "expired"},
+        "decision": {"$ref": "#/$defs/hash"},
+        "recorded": {"$ref": "#/$defs/time"},
+        "signature": {"$ref": "#/$defs/signature"}
+      },
+      "required": ["kind", "spec", "sequence", "previous", "event", "decision", "recorded", "signature"],
+      "additionalProperties": false
+    },
+    "evidence_carried_out": {
+      "type": "object",
+      "properties": {
+        "kind": {"const": "evidence"},
+        "spec": {"const": "adf/0.1"},
+        "sequence": {"$ref": "#/$defs/count"},
+        "previous": {"anyOf": [{"$ref": "#/$defs/hash"}, {"type": "null"}]},
+        "event": {"const": "carried_out"},
+        "decision": {"$ref": "#/$defs/hash"},
+        "recorded": {"$ref": "#/$defs/time"},
+        "signature": {"$ref": "#/$defs/signature"},
+        "state_before": {"type": "object", "additionalProperties": {}},
+        "result": {"enum": ["applied", "failed"]},
+        "verified": {"$ref": "#/$defs/verified"},
+        "undo": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "action_type": {"$ref": "#/$defs/identifier"},
+                "window_until": {"anyOf": [{"$ref": "#/$defs/time"}, {"type": "null"}]}
+              },
+              "required": ["action_type", "window_until"],
+              "additionalProperties": false
+            },
+            {"type": "null"}
+          ]
+        },
+        "lease_until": {"anyOf": [{"$ref": "#/$defs/time"}, {"type": "null"}]},
+        "agent": {"$ref": "#/$defs/evidence_agent"},
+        "cost": {"$ref": "#/$defs/evidence_cost"}
+      },
+      "required": [
+        "kind",
+        "spec",
+        "sequence",
+        "previous",
+        "event",
+        "decision",
+        "recorded",
+        "signature",
+        "state_before",
+        "result",
+        "verified",
+        "undo",
+        "lease_until",
+        "agent",
+        "cost"
+      ],
+      "additionalProperties": false
+    },
+    "evidence_confirmed": {
+      "type": "object",
+      "properties": {
+        "kind": {"const": "evidence"},
+        "spec": {"const": "adf/0.1"},
+        "sequence": {"$ref": "#/$defs/count"},
+        "previous": {"anyOf": [{"$ref": "#/$defs/hash"}, {"type": "null"}]},
+        "event": {"const": "confirmed"},
+        "decision": {"$ref": "#/$defs/hash"},
+        "recorded": {"$ref": "#/$defs/time"},
+        "signature": {"$ref": "#/$defs/signature"},
+        "by": {"$ref": "#/$defs/person"},
+        "lease_until": {"type": "null"}
+      },
+      "required": [
+        "kind",
+        "spec",
+        "sequence",
+        "previous",
+        "event",
+        "decision",
+        "recorded",
+        "signature",
+        "by",
+        "lease_until"
+      ],
+      "additionalProperties": false
+    },
+    "evidence_extended": {
+      "type": "object",
+      "properties": {
+        "kind": {"const": "evidence"},
+        "spec": {"const": "adf/0.1"},
+        "sequence": {"$ref": "#/$defs/count"},
+        "previous": {"anyOf": [{"$ref": "#/$defs/hash"}, {"type": "null"}]},
+        "event": {"const": "extended"},
+        "decision": {"$ref": "#/$defs/hash"},
+        "recorded": {"$ref": "#/$defs/time"},
+        "signature": {"$ref": "#/$defs/signature"},
+        "by": {"$ref": "#/$defs/person"},
+        "lease_until": {"$ref": "#/$defs/time"}
+      },
+      "required": [
+        "kind",
+        "spec",
+        "sequence",
+        "previous",
+        "event",
+        "decision",
+        "recorded",
+        "signature",
+        "by",
+        "lease_until"
+      ],
+      "additionalProperties": false
+    },
+    "evidence_ended": {
+      "type": "object",
+      "properties": {
+        "kind": {"const": "evidence"},
+        "spec": {"const": "adf/0.1"},
+        "sequence": {"$ref": "#/$defs/count"},
+        "previous": {"anyOf": [{"$ref": "#/$defs/hash"}, {"type": "null"}]},
+        "event": {"const": "ended"},
+        "decision": {"$ref": "#/$defs/hash"},
+        "recorded": {"$ref": "#/$defs/time"},
+        "signature": {"$ref": "#/$defs/signature"},
+        "result": {"enum": ["applied", "failed", "left"]},
+        "verified": {"$ref": "#/$defs/verified"}
+      },
+      "required": [
+        "kind",
+        "spec",
+        "sequence",
+        "previous",
+        "event",
+        "decision",
+        "recorded",
+        "signature",
+        "result",
+        "verified"
+      ],
+      "if": {"properties": {"result": {"const": "left"}}, "required": ["result"]},
+      "then": {"properties": {"verified": {"const": true}}},
+      "additionalProperties": false
+    },
+    "evidence_undone": {
+      "type": "object",
+      "properties": {
+        "kind": {"const": "evidence"},
+        "spec": {"const": "adf/0.1"},
+        "sequence": {"$ref": "#/$defs/count"},
+        "previous": {"anyOf": [{"$ref": "#/$defs/hash"}, {"type": "null"}]},
+        "event": {"const": "undone"},
+        "decision": {"$ref": "#/$defs/hash"},
+        "recorded": {"$ref": "#/$defs/time"},
+        "signature": {"$ref": "#/$defs/signature"},
+        "by": {"anyOf": [{"$ref": "#/$defs/person"}, {"type": "null"}]},
+        "undo_decision": {"anyOf": [{"$ref": "#/$defs/hash"}, {"type": "null"}]},
+        "result": {"enum": ["applied", "failed"]},
+        "verified": {"$ref": "#/$defs/verified"}
+      },
+      "required": [
+        "kind",
+        "spec",
+        "sequence",
+        "previous",
+        "event",
+        "decision",
+        "recorded",
+        "signature",
+        "by",
+        "undo_decision",
+        "result",
+        "verified"
+      ],
+      "additionalProperties": false
+    },
+    "evidence_restricted": {
+      "type": "object",
+      "properties": {
+        "kind": {"const": "evidence"},
+        "spec": {"const": "adf/0.1"},
+        "sequence": {"$ref": "#/$defs/count"},
+        "previous": {"anyOf": [{"$ref": "#/$defs/hash"}, {"type": "null"}]},
+        "event": {"const": "restricted"},
+        "decision": {"type": "null"},
+        "recorded": {"$ref": "#/$defs/time"},
+        "signature": {"$ref": "#/$defs/signature"},
+        "document": {"$ref": "#/$defs/restriction"}
+      },
+      "required": ["kind", "spec", "sequence", "previous", "event", "decision", "recorded", "signature", "document"],
+      "additionalProperties": false
+    },
+    "evidence_lifted": {
+      "type": "object",
+      "properties": {
+        "kind": {"const": "evidence"},
+        "spec": {"const": "adf/0.1"},
+        "sequence": {"$ref": "#/$defs/count"},
+        "previous": {"anyOf": [{"$ref": "#/$defs/hash"}, {"type": "null"}]},
+        "event": {"const": "lifted"},
+        "decision": {"type": "null"},
+        "recorded": {"$ref": "#/$defs/time"},
+        "signature": {"$ref": "#/$defs/signature"},
+        "document": {"$ref": "#/$defs/lift"}
+      },
+      "required": ["kind", "spec", "sequence", "previous", "event", "decision", "recorded", "signature", "document"],
+      "additionalProperties": false
+    },
+    "evidence_activated": {
+      "type": "object",
+      "properties": {
+        "kind": {"const": "evidence"},
+        "spec": {"const": "adf/0.1"},
+        "sequence": {"$ref": "#/$defs/count"},
+        "previous": {"anyOf": [{"$ref": "#/$defs/hash"}, {"type": "null"}]},
+        "event": {"const": "activated"},
+        "decision": {"type": "null"},
+        "recorded": {"$ref": "#/$defs/time"},
+        "signature": {"$ref": "#/$defs/signature"},
+        "document": {
+          "anyOf": [
+            {"$ref": "#/$defs/action_type"},
+            {"$ref": "#/$defs/grant"},
+            {"$ref": "#/$defs/defaults"},
+            {"$ref": "#/$defs/property"},
+            {"$ref": "#/$defs/finding_class"},
+            {"$ref": "#/$defs/signers"}
+          ]
+        },
+        "statement": {"anyOf": [{"type": "string"}, {"type": "null"}]}
+      },
+      "required": [
+        "kind",
+        "spec",
+        "sequence",
+        "previous",
+        "event",
+        "decision",
+        "recorded",
+        "signature",
+        "document",
+        "statement"
+      ],
+      "additionalProperties": false
+    },
+    "evidence": {
+      "anyOf": [
+        {"$ref": "#/$defs/evidence_decided"},
+        {"$ref": "#/$defs/evidence_approved"},
+        {"$ref": "#/$defs/evidence_rejected"},
+        {"$ref": "#/$defs/evidence_expired"},
+        {"$ref": "#/$defs/evidence_carried_out"},
+        {"$ref": "#/$defs/evidence_confirmed"},
+        {"$ref": "#/$defs/evidence_extended"},
+        {"$ref": "#/$defs/evidence_ended"},
+        {"$ref": "#/$defs/evidence_undone"},
+        {"$ref": "#/$defs/evidence_restricted"},
+        {"$ref": "#/$defs/evidence_lifted"},
+        {"$ref": "#/$defs/evidence_activated"}
+      ]
+    },
+    "signers": {
+      "type": "object",
+      "properties": {
+        "kind": {"const": "signers"},
+        "spec": {"const": "adf/0.1"},
+        "people": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {"$ref": "#/$defs/person"},
+              "key": {"type": "string", "format": "adf-ssh-public-key"},
+              "signs": {"type": "array", "items": {"enum": ["rules", "approvals"]}}
+            },
+            "required": ["id", "key", "signs"],
+            "additionalProperties": false
+          }
+        },
+        "replaces": {"anyOf": [{"$ref": "#/$defs/hash"}, {"type": "null"}]},
+        "signatures": {"$ref": "#/$defs/signatures"}
+      },
+      "required": ["kind", "spec", "people", "replaces", "signatures"],
+      "additionalProperties": false
+    },
+    "restriction": {
+      "type": "object",
+      "properties": {
+        "kind": {"const": "restriction"},
+        "spec": {"const": "adf/0.1"},
+        "id": {"$ref": "#/$defs/identifier"},
+        "restricts": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {"pause_switch": {"const": true}},
+              "required": ["pause_switch"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {"grant": {"$ref": "#/$defs/identifier"}, "effect": {"enum": ["pause", "revoke"]}},
+              "required": ["grant", "effect"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {"lock": {"$ref": "#/$defs/lock"}},
+              "required": ["lock"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {"protected": {"type": "string"}},
+              "required": ["protected"],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "rate_limit": {
+                  "type": "object",
+                  "properties": {"action_type": {"$ref": "#/$defs/identifier"}, "limit": {"$ref": "#/$defs/count"}},
+                  "required": ["action_type", "limit"],
+                  "additionalProperties": false
+                }
+              },
+              "required": ["rate_limit"],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "set_by": {"type": "string", "format": "adf-restrictor"},
+        "set": {"$ref": "#/$defs/time"}
+      },
+      "required": ["kind", "spec", "id", "restricts", "set_by", "set"],
+      "additionalProperties": false
+    },
+    "lift": {
+      "type": "object",
+      "properties": {
+        "kind": {"const": "lift"},
+        "spec": {"const": "adf/0.1"},
+        "lifts": {"$ref": "#/$defs/hash"},
+        "signed": {"$ref": "#/$defs/time"},
+        "signatures": {"$ref": "#/$defs/signatures"}
+      },
+      "required": ["kind", "spec", "lifts", "signed", "signatures"],
+      "additionalProperties": false
+    }
+  }
+}

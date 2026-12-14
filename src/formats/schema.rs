@@ -1,0 +1,545 @@
+use std::{collections::BTreeSet, sync::LazyLock};
+
+use regex::Regex;
+use serde_json::Map;
+
+use super::{FormatError, Kind, Problem, Value, child, scalars};
+
+static SCHEMA: LazyLock<Value> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../schemas/core/documents.schema.json"))
+        .expect("built-in Appendix A schema")
+});
+
+#[derive(Clone, Copy)]
+pub(super) enum Mode {
+    Operational,
+    #[cfg(test)]
+    Illustration,
+}
+
+impl Mode {
+    pub(super) fn allows_abbreviations(self) -> bool {
+        match self {
+            Self::Operational => false,
+            #[cfg(test)]
+            Self::Illustration => true,
+        }
+    }
+}
+
+pub(super) fn validate_document(
+    value: &Value,
+    expected: Option<Kind>,
+    path: &str,
+    mode: Mode,
+) -> Result<Kind, FormatError> {
+    if !value.is_object() {
+        return Err(FormatError::new(
+            expected,
+            path,
+            Problem::Invalid,
+            "expected a document map",
+        ));
+    }
+    let kind_path = child(path, "kind");
+    let name = value.get("kind").ok_or_else(|| {
+        FormatError::new(
+            expected,
+            &kind_path,
+            Problem::Missing,
+            "required document kind",
+        )
+    })?;
+    let kind: Kind = name
+        .as_str()
+        .and_then(|name| name.parse().ok())
+        .ok_or_else(|| {
+            FormatError::new(
+                expected,
+                &kind_path,
+                Problem::Unsupported,
+                "expected an Appendix A kind",
+            )
+        })?;
+    if let Some(expected) = expected
+        && expected != kind
+    {
+        return Err(FormatError::invalid(
+            expected,
+            &kind_path,
+            format!("expected {expected}, found {kind}"),
+        ));
+    }
+    validate(def(kind.as_str()), value, kind, path, mode)?;
+    Ok(kind)
+}
+
+pub(super) fn validate_argument(name: &str, value: &Value, path: &str) -> Result<(), FormatError> {
+    let definition = match name {
+        "asset" => "typed_identifier",
+        "address" => "address",
+        "count" => "count",
+        "duration" => "duration",
+        _ => unreachable!("validated argument type"),
+    };
+    validate(
+        def(definition),
+        value,
+        Kind::ActionRequest,
+        path,
+        Mode::Operational,
+    )
+}
+
+fn def(name: &str) -> &'static Value {
+    SCHEMA["$defs"]
+        .get(name)
+        .expect("built-in schema definition")
+}
+
+fn resolve(schema: &Value) -> &Value {
+    if let Some(reference) = schema["$ref"].as_str() {
+        def(reference
+            .strip_prefix("#/$defs/")
+            .expect("local schema reference"))
+    } else {
+        schema
+    }
+}
+
+fn validate(
+    schema: &Value,
+    value: &Value,
+    kind: Kind,
+    path: &str,
+    mode: Mode,
+) -> Result<(), FormatError> {
+    let schema = resolve(schema);
+    if let Some(alternatives) = schema["anyOf"].as_array() {
+        return validate_alternatives(alternatives, value, kind, path, mode);
+    }
+    let invalid = |message: &str| FormatError::invalid(kind, path, message);
+    if let Some(expected) = schema["type"].as_str()
+        && !matches_type(expected, value)
+    {
+        return Err(FormatError::invalid(
+            kind,
+            path,
+            format!("expected {expected}"),
+        ));
+    }
+    if let Some(expected) = schema.get("const")
+        && expected != value
+    {
+        return Err(FormatError::invalid(
+            kind,
+            path,
+            format!("expected {expected}"),
+        ));
+    }
+    if let Some(choices) = schema["enum"].as_array()
+        && !choices.contains(value)
+    {
+        return Err(FormatError::invalid(
+            kind,
+            path,
+            format!("expected one of {}", schema["enum"]),
+        ));
+    }
+    if let Some(format) = schema["format"].as_str() {
+        let text = value.as_str().expect("schema-checked string");
+        if !scalars::matches(format, text, mode) {
+            return Err(FormatError::invalid(
+                kind,
+                path,
+                format!("expected {format}"),
+            ));
+        }
+    } else if let Some(pattern) = schema["pattern"].as_str() {
+        let re = Regex::new(pattern).expect("built-in schema pattern");
+        if !re.is_match(value.as_str().expect("schema-checked string")) {
+            return Err(invalid("invalid string format"));
+        }
+    }
+    if let Some(minimum) = schema["minimum"].as_u64() {
+        let number = value.as_number().expect("schema-checked integer");
+        // Large positive integers are kept exactly and exceed these schema minima.
+        if number.to_string().starts_with('-') || number.as_u64().is_some_and(|n| n < minimum) {
+            return Err(FormatError::invalid(
+                kind,
+                path,
+                format!("expected integer at least {minimum}"),
+            ));
+        }
+    }
+    if let Some(maximum) = schema["maximum"].as_u64()
+        && !value.as_u64().is_some_and(|n| n <= maximum)
+    {
+        return Err(FormatError::invalid(
+            kind,
+            path,
+            format!("expected integer at most {maximum}"),
+        ));
+    }
+    if let Some(items) = schema.get("items") {
+        for (index, item) in value
+            .as_array()
+            .expect("schema-checked list")
+            .iter()
+            .enumerate()
+        {
+            validate(items, item, kind, &format!("{path}/{index}"), mode)?;
+        }
+    }
+    if let Some(object) = value.as_object() {
+        validate_fields(schema, value, object, kind, path, mode)?;
+    }
+    Ok(())
+}
+
+fn matches_type(expected: &str, value: &Value) -> bool {
+    match expected {
+        "object" => value.is_object(),
+        "array" => value.is_array(),
+        "string" => value.is_string(),
+        "boolean" => value.is_boolean(),
+        "null" => value.is_null(),
+        // All numbers at the YAML boundary are integers.
+        "integer" => value.is_number(),
+        _ => unreachable!("unknown built-in schema type {expected}"),
+    }
+}
+
+fn validate_alternatives(
+    alternatives: &[Value],
+    value: &Value,
+    kind: Kind,
+    path: &str,
+    mode: Mode,
+) -> Result<(), FormatError> {
+    // An evidence event has one exact payload. Select it before checking fields
+    // so the diagnostic cannot come from a different event with similar fields.
+    let event_alternatives = alternatives.iter().filter_map(|alternative| {
+        let shape = resolve(alternative);
+        Some((shape["properties"]["event"]["const"].as_str()?, shape))
+    });
+    let mut has_events = false;
+    for (event, shape) in event_alternatives {
+        has_events = true;
+        if value["event"] == event {
+            return validate(shape, value, kind, path, mode);
+        }
+    }
+    if has_events {
+        let (problem, message) = if value.get("event").is_some() {
+            (Problem::Invalid, "unknown A.9 event")
+        } else {
+            (Problem::Missing, "required field")
+        };
+        return Err(FormatError::new(
+            Some(kind),
+            &child(path, "event"),
+            problem,
+            message,
+        ));
+    }
+
+    // For discriminated nested documents, report errors from their own kind.
+    if let Some(name) = value["kind"].as_str()
+        && let Some(shape) = alternatives
+            .iter()
+            .map(resolve)
+            .find(|shape| shape["properties"]["kind"]["const"] == name)
+    {
+        return validate(shape, value, kind, path, mode);
+    }
+    let mut best = None;
+    for alternative in alternatives {
+        let shape = resolve(alternative);
+        let Err(err) = validate(shape, value, kind, path, mode) else {
+            return Ok(());
+        };
+        let type_matches = shape["type"]
+            .as_str()
+            .is_some_and(|expected| matches_type(expected, value));
+        let fields_present = shape["properties"].as_object().map_or(0, |fields| {
+            fields
+                .keys()
+                .filter(|name| value.get(name.as_str()).is_some())
+                .count()
+        });
+        let score = (type_matches, fields_present);
+        if best.as_ref().is_none_or(|(previous, _)| score > *previous) {
+            best = Some((score, err));
+        }
+    }
+    Err(best.expect("nonempty built-in alternatives").1)
+}
+
+fn validate_fields(
+    schema: &Value,
+    value: &Value,
+    object: &Map<String, Value>,
+    parent_kind: Kind,
+    path: &str,
+    mode: Mode,
+) -> Result<(), FormatError> {
+    let properties = schema["properties"].as_object();
+    let doc_kind = properties
+        .and_then(|properties| properties.get("kind"))
+        .and_then(|schema| schema["const"].as_str())
+        .and_then(|name| name.parse::<Kind>().ok());
+    let kind = doc_kind
+        .filter(|kind| object.get("kind").is_some_and(|name| name == kind.as_str()))
+        .unwrap_or(parent_kind);
+    if doc_kind.is_some() {
+        for name in ["kind", "spec"] {
+            let field = child(path, name);
+            let value = object.get(name).ok_or_else(|| {
+                FormatError::new(Some(kind), &field, Problem::Missing, "required field")
+            })?;
+            validate(&schema["properties"][name], value, kind, &field, mode)?;
+        }
+    }
+    if let Some(required) = schema["required"].as_array() {
+        for name in required {
+            let name = name.as_str().expect("built-in field name");
+            if !object.contains_key(name) {
+                return Err(FormatError::new(
+                    Some(kind),
+                    &child(path, name),
+                    Problem::Missing,
+                    "required field",
+                ));
+            }
+        }
+    }
+    for (name, value) in object {
+        let field = child(path, name);
+        if let Some(rule) = properties.and_then(|fields| fields.get(name)) {
+            validate(rule, value, kind, &field, mode)?;
+        } else if schema["additionalProperties"] == false {
+            return Err(FormatError::new(
+                Some(kind),
+                &field,
+                Problem::Unsupported,
+                "unsupported field",
+            ));
+        } else if let Some(rule) = schema
+            .get("additionalProperties")
+            .filter(|rule| rule.is_object())
+        {
+            validate(rule, value, kind, &field, mode)?;
+        }
+    }
+    if let Some(kind) = doc_kind {
+        validate_relationships(kind, object, path, mode)?;
+    }
+    if let Some(condition) = schema.get("if") {
+        let branch = if validate(condition, value, kind, path, mode).is_ok() {
+            "then"
+        } else {
+            "else"
+        };
+        if let Some(rule) = schema.get(branch) {
+            validate(rule, value, kind, path, mode)?;
+        }
+    }
+    Ok(())
+}
+
+fn validate_relationships(
+    kind: Kind,
+    object: &Map<String, Value>,
+    path: &str,
+    mode: Mode,
+) -> Result<(), FormatError> {
+    let invalid = |field, message| FormatError::invalid(kind, &child(path, field), message);
+    match kind {
+        Kind::ActionType => {
+            if let Some(count) = object.get("reach_count").and_then(Value::as_str)
+                && object["arguments"][count] != "count"
+            {
+                return Err(invalid(
+                    "reach_count",
+                    "must name a declared count argument",
+                ));
+            }
+            if object["changes_state"] == true
+                && object.get("rate_limit").is_none_or(Value::is_null)
+            {
+                return Err(invalid(
+                    "rate_limit",
+                    "required for actions that change state",
+                ));
+            }
+            if object["reversibility"]["restore"] == "none" && object["lease"] != "none" {
+                return Err(invalid(
+                    "lease",
+                    "an action with restore none declares lease none",
+                ));
+            }
+            if object["verification"].is_null() == object["unverifiable"].is_null() {
+                return Err(invalid(
+                    "verification",
+                    "supply either a verification condition or a reason",
+                ));
+            }
+        }
+        Kind::Asset => {
+            let fields = def("asset")["properties"]
+                .as_object()
+                .expect("asset fields");
+            let mut names = BTreeSet::new();
+            for (index, fact) in object["facts"]
+                .as_array()
+                .expect("validated facts")
+                .iter()
+                .enumerate()
+            {
+                let name = fact["name"].as_str().expect("validated fact name");
+                if fields.contains_key(name) || !names.insert(name) {
+                    let field = format!("{path}/facts/{index}/name");
+                    return Err(FormatError::invalid(
+                        kind,
+                        &field,
+                        "fact name matches an asset field or another fact",
+                    ));
+                }
+            }
+        }
+        Kind::Finding => {
+            if let Some(property) = object["subject"]
+                .as_str()
+                .and_then(|subject| subject.strip_prefix("property:"))
+            {
+                if object["property"] != property {
+                    return Err(invalid("property", "must name the property in subject"));
+                }
+                if object["assets"]
+                    .as_array()
+                    .is_some_and(|assets| !assets.is_empty())
+                {
+                    return Err(invalid("assets", "must be empty for a property subject"));
+                }
+            }
+        }
+        Kind::Decision => validate_decision(object, path, mode)?,
+        Kind::Evidence => match object["event"].as_str().expect("validated event") {
+            "approved" if object["document"]["answer"] != "approve" => {
+                return Err(FormatError::invalid(
+                    kind,
+                    &format!("{path}/document/answer"),
+                    "expected approve",
+                ));
+            }
+            "rejected" if object["document"]["answer"] != "reject" => {
+                return Err(FormatError::invalid(
+                    kind,
+                    &format!("{path}/document/answer"),
+                    "expected reject",
+                ));
+            }
+            // Section 8.3 recommends a statement for high-band grants.
+            // A.9 carries null when the signer gave no statement.
+            "activated"
+                if !object["statement"].is_null()
+                    && object["document"]["highest_band"] != "high" =>
+            {
+                return Err(invalid(
+                    "statement",
+                    "only a grant reaching the high band carries a statement",
+                ));
+            }
+            _ => {}
+        },
+        _ => {}
+    }
+    Ok(())
+}
+
+fn validate_decision(
+    object: &Map<String, Value>,
+    path: &str,
+    mode: Mode,
+) -> Result<(), FormatError> {
+    let kind = Kind::Decision;
+    let invalid = |field, message| FormatError::invalid(kind, &child(path, field), message);
+    let refused = object["outcome"] == "refuse";
+    let allowed = object["outcome"] == "allow";
+    let asking = object["outcome"] == "require_approval";
+    if !refused {
+        let autonomy = object["autonomy"].as_str();
+        let valid_level = match object["outcome"].as_str() {
+            Some("allow") => matches!(autonomy, Some("A1" | "A2" | "A3")),
+            Some("require_approval") => autonomy == Some("A1"),
+            Some("advise") => autonomy == Some("A0"),
+            _ => unreachable!("validated decision outcome"),
+        };
+        if !valid_level {
+            return Err(invalid(
+                "autonomy",
+                "level must agree with the decision outcome",
+            ));
+        }
+        if (allowed || asking) && object["computed"].is_null() {
+            return Err(invalid(
+                "computed",
+                "required for allow and require_approval",
+            ));
+        }
+        for (field, definition) in [
+            ("action_type", "identifier"),
+            ("target", "typed_identifier"),
+            ("arguments", "argument_values"),
+            ("findings", "finding_ids"),
+            ("requested_by", "requester"),
+            ("request_hash", "hash"),
+        ] {
+            validate(
+                def(definition),
+                &object[field],
+                kind,
+                &child(path, field),
+                mode,
+            )?;
+        }
+    } else {
+        for field in ["computed", "autonomy"] {
+            if !object[field].is_null() {
+                return Err(invalid(field, "must be null on a refusal"));
+            }
+        }
+        for field in ["raised_by", "lowered_by"] {
+            if object[field]
+                .as_array()
+                .is_some_and(|rules| !rules.is_empty())
+            {
+                return Err(invalid(field, "must be empty on a refusal"));
+            }
+        }
+    }
+    for (field, required_value) in [
+        ("refusal", refused),
+        ("approval", asking),
+        ("valid_until", allowed),
+    ] {
+        if object[field].is_null() == required_value {
+            return Err(invalid(field, "value must agree with the decision outcome"));
+        }
+    }
+    if !(allowed || asking || object["lease"].is_null()) {
+        return Err(invalid(
+            "lease",
+            "only allow and require_approval carry a lease",
+        ));
+    }
+    let counted = object["approvals"].as_array().expect("validated approvals");
+    if counted.is_empty() == (allowed && object["autonomy"] == "A1") {
+        return Err(invalid(
+            "approvals",
+            "counted approvals are required for an allow at A1 and empty otherwise",
+        ));
+    }
+    Ok(())
+}
