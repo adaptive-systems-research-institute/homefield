@@ -51,7 +51,7 @@ The implementation is one Rust binary, `homefield`, together with what is built 
 | Language | Rust for the gate, the formats, the ledger, the estate map, the verifier and the command line. The crate and the binary are named `homefield` |
 | Policy engine | Cedar (`cedar-policy` 4.15). The signed YAML documents stay the canonical form, and the gate compiles them to Cedar policies ([architecture](architecture.md)). The [Cedar probe](../../experiments/cedar-probe/) holds the evidence and a working encoding |
 | Agent interface | An MCP server built into the binary with the `rmcp` crate. Agents are prompts and skills on existing harnesses |
-| Python | None in the shipped system. Python is allowed for development-time tools such as the policy translators |
+| Development tools | Use Rust for the conformance runner, policy translators, range tooling and evaluation. No Python |
 | Interfaces in the early milestones | A local socket and the command line. No HTTP API and no SDK |
 | Core | New code. The gate, the map and the formats exist in no project in a reusable form, and the largest existing project is AGPL-licensed |
 | License | Apache-2.0 for everything in the repository |

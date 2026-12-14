@@ -1,7 +1,8 @@
 ---
 tracker:
   kind: linear
-  project_slug: "homefield-c40b2dd72f18"
+  project_id: "1304b595-584e-4b0a-bfac-6a5d6b6cebc3"
+  project_slug: "c40b2dd72f18"
   # tracker.api_key is optional here; the loader falls back to LINEAR_API_KEY.
   active_states:
     - Todo
@@ -19,14 +20,20 @@ tracker:
 polling:
   interval_ms: 5000
 
+routing:
+  harness: codex_app_server
+  model: gpt-6.2-sol
+  # Keep model overrides local to Homefield.
+  model_env: HOMEFIELD_MODEL
+
 workspace:
   # `~` and exact $VAR/${VAR} tokens are expanded during config resolution.
   # Any non-absolute path here is resolved relative to the repository's WORKFLOW.md.
-  root: ~/.opensymphony/workspaces
+  root: ~/.opensymphony/workspaces-homefield
 
 hooks:
   after_create: |
-    git clone --depth 1 'git@github.com:adaptive-systems-research-institute/homefield.git' .
+    git clone --depth 1 --branch develop 'git@github.com:adaptive-systems-research-institute/homefield.git' .
   before_run: |
     git status --short
   after_run: |

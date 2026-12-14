@@ -6,7 +6,7 @@ The name comes from the thesis behind the specification. Attack frameworks give 
 
 ## Status
 
-Nothing is implemented. The repository holds the implementation's design documents, the roadmap, the research program and one experiment that tested the planned policy engine.
+Homefield is in planning. The [implementation milestones](docs/tasks/milestones.md) cover the full specification in one wave for the OpenSymphony 4.0 pilot. The [Cedar probe](experiments/cedar-probe/) is the only runnable experiment. The product binary and conformance runner are planned.
 
 Homefield implements specification version 0.1.1. [`adf-spec.toml`](adf-spec.toml) pins the version and the commit, and this repository holds no copy of the specification. To read the pinned version locally, run the script below. It puts the files in `.adf-spec/`, which git ignores.
 
@@ -26,7 +26,11 @@ The implementation is planned as one Rust binary, `homefield`. Its gate compiles
 | 4 | [docs/roadmap.md](docs/roadmap.md) | The profiles, the phases and the open design questions |
 | 5 | [docs/research-program.md](docs/research-program.md) | Rules of conduct for the range, the catalog of attack-framework behaviors, the evaluation and its measures |
 
-[experiments/cedar-probe](experiments/cedar-probe/) holds the probe that tested whether Cedar can carry the gate's decision rules, with its output.
+## Reviewing the plan
+
+Start with the [architecture overview](docs/architecture.md) and [milestones](docs/tasks/milestones.md). The [task manifest](docs/tasks/task-package.yaml) lists each issue file. The [acceptance map](docs/tasks/coverage.md) traces the tests to the pinned release. The [research questions](docs/tasks/spec-questions.md) cover the studies in §16.
+
+The first acceptance point is a read-only installation. Harden prepares fixes for review, Hold applies bounded controls and Respond verifies recovery. One owner with one key must be able to use the whole core. The twelve optional additions each follow core qualification.
 
 ## Contact
 

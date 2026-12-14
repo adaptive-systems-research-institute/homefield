@@ -1,0 +1,432 @@
+planningWave: homefield-adf-0-1
+linearProject: c40b2dd72f18
+publishedAt: "2026-12-14T07:53:22.078122+00:00"
+milestones:
+  'M1: Core documents and vector inputs':
+    milestoneId: d4fca707-8382-4567-9ade-ba9ad3a4c440
+    name: 'M1: Core documents and vector inputs'
+  'M2: Deterministic gate and conformance':
+    milestoneId: 61a537af-9e1f-43bd-8913-04c328f597b1
+    name: 'M2: Deterministic gate and conformance'
+  'M3: Evidence and policy history':
+    milestoneId: 0fa46cae-3116-403b-a51f-ec9a1f2f1ac8
+    name: 'M3: Evidence and policy history'
+  'M4: Map and continuous verification':
+    milestoneId: afcca891-a778-4e41-9b67-813b5c3f01ee
+    name: 'M4: Map and continuous verification'
+  'M5: Read-only installation and shadow agents':
+    milestoneId: e2a8abe1-4d4b-4cd9-80dd-eb89c6510b7a
+    name: 'M5: Read-only installation and shadow agents'
+  'M6: Isolated range and Map acceptance':
+    milestoneId: d6cd654e-4d75-4d01-befe-95822d8f5c7b
+    name: 'M6: Isolated range and Map acceptance'
+  'M7: Policy translations and read-only exit':
+    milestoneId: e2c16656-70c5-4fc6-ab41-256e583bbd16
+    name: 'M7: Policy translations and read-only exit'
+  'M8: Harden and approved execution':
+    milestoneId: 25af2a02-65d3-4220-abb7-e8a1b62c5de1
+    name: 'M8: Harden and approved execution'
+  'M9: Hold and isolation':
+    milestoneId: 354747f2-b8ee-42e9-abb5-721bb5e90f8e
+    name: 'M9: Hold and isolation'
+  'M10: Respond and core qualification':
+    milestoneId: db896698-986b-436f-8724-575a13ed07cd
+    name: 'M10: Respond and core qualification'
+  'M11: L1 Earned autonomy':
+    milestoneId: 0c39ffef-544d-44d1-a884-b10cd7938c26
+    name: 'M11: L1 Earned autonomy'
+  'M12: L2 Hold after a person''s reversal':
+    milestoneId: 972a5445-214b-4ec9-bcca-c9ede85412b0
+    name: 'M12: L2 Hold after a person''s reversal'
+  'M13: L3 Conditions of time':
+    milestoneId: abb375e1-297f-4d7d-bd0d-247387033fdb
+    name: 'M13: L3 Conditions of time'
+  'M14: L4 Request origin':
+    milestoneId: 5035f3f5-2643-478e-9b1a-63cff72e5403
+    name: 'M14: L4 Request origin'
+  'M15: L5 Confidence floor':
+    milestoneId: a5bb789e-e343-4555-aa7c-285238819207
+    name: 'M15: L5 Confidence floor'
+  'M16: L6 Intruder position':
+    milestoneId: 4ab99b48-00a6-4f12-a147-c0a006e2e2ea
+    name: 'M16: L6 Intruder position'
+  'M17: L7 Policy layers':
+    milestoneId: 213e0631-7898-408f-9ad9-126593e7424a
+    name: 'M17: L7 Policy layers'
+  'M18: L8 Grants proposed by agents':
+    milestoneId: 521bf82c-53cc-4366-ba4c-34480d8a26fc
+    name: 'M18: L8 Grants proposed by agents'
+  'M19: L9 Dispositions':
+    milestoneId: 2e18dc69-d7f3-4ead-911a-0d2492cadef5
+    name: 'M19: L9 Dispositions'
+  'M20: L10 Pinned tool definitions':
+    milestoneId: e18f896d-41b2-4562-a9ef-95b1a06577a8
+    name: 'M20: L10 Pinned tool definitions'
+  'M21: L11 Decoys and content for intruding agents':
+    milestoneId: d0957102-ed51-4478-9064-b8a44e724212
+    name: 'M21: L11 Decoys and content for intruding agents'
+  'M22: L12 Finding classes':
+    milestoneId: 35d247f3-8009-473e-91ac-2ca55e254261
+    name: 'M22: L12 Finding classes'
+  'M23: Combined conformance and Cedar experiments':
+    milestoneId: 62c42c05-4343-4bab-9202-a812c9915dd7
+    name: 'M23: Combined conformance and Cedar experiments'
+  'M24: Defensive measurement and pilot evidence':
+    milestoneId: 99689288-0c13-4e83-98be-d90cab7afade
+    name: 'M24: Defensive measurement and pilot evidence'
+tasks:
+  TASK-001:
+    file: docs/tasks/001-workspace.md
+    issue: ADA-2
+    issueId: ac214c9e-f922-492f-9563-da45535e2f69
+    url: https://linear.app/adaptivesystems/issue/ADA-2/create-the-rust-workspace-and-pin-checks
+  TASK-002:
+    file: docs/tasks/002-core-documents.md
+    issue: ADA-3
+    issueId: 3fe96e36-e7ac-43c0-9b74-7053711e2710
+    url: https://linear.app/adaptivesystems/issue/ADA-3/validate-the-fourteen-appendix-a-document-kinds
+  TASK-003:
+    file: docs/tasks/003-canonical-signatures.md
+    issue: ADA-4
+    issueId: d8380685-0478-4afe-baf1-9f256e3698e6
+    url: https://linear.app/adaptivesystems/issue/ADA-4/hash-canonical-bytes-and-verify-armored-openssh-signatures
+  TASK-004:
+    file: docs/tasks/004-catalog.md
+    issue: ADA-5
+    issueId: 15aa5f93-6bf6-436f-88df-c43615b4c82e
+    url: https://linear.app/adaptivesystems/issue/ADA-5/bind-typed-catalog-actions-and-producers-to-trusted-checks
+  TASK-005:
+    file: docs/tasks/005-vector-reader.md
+    issue: ADA-8
+    issueId: 2dc79fc5-96e6-4e84-adc1-8c9e0a744698
+    url: https://linear.app/adaptivesystems/issue/ADA-8/load-49-published-vectors-and-compare-release-decisions
+  TASK-006:
+    file: docs/tasks/006-conditions.md
+    issue: ADA-6
+    issueId: 43aee1ba-2f2b-4fff-a474-9df6603bfb20
+    url: https://linear.app/adaptivesystems/issue/ADA-6/restrict-signed-conditions-and-guard-optional-facts
+  TASK-007:
+    file: docs/tasks/007-reach.md
+    issue: ADA-7
+    issueId: 7e2fc543-3f7d-48a0-a4fa-5a0d5f65b6d8
+    url: https://linear.app/adaptivesystems/issue/ADA-7/resolve-a-snapshot-and-compute-reach-and-criticality
+  TASK-008:
+    file: docs/tasks/008-strength.md
+    issue: ADA-9
+    issueId: a9255995-a4ec-455c-af9f-dcffe5156140
+    url: https://linear.app/adaptivesystems/issue/ADA-9/derive-request-strength-from-counted-findings-and-sensing-rechecks
+  TASK-009:
+    file: docs/tasks/009-regret.md
+    issue: ADA-11
+    issueId: 56f37f43-ef4a-438d-b461-2bd0b5b85123
+    url: https://linear.app/adaptivesystems/issue/ADA-11/grade-preparation-reversibility-and-regret-in-order
+  TASK-010:
+    file: docs/tasks/010-compile-cedar.md
+    issue: ADA-10
+    issueId: 456e08b1-94a0-401d-ba06-e53a6f24be62
+    url: https://linear.app/adaptivesystems/issue/ADA-10/compile-authenticated-rules-into-a-strict-cedar-policy-set
+  TASK-011:
+    file: docs/tasks/011-decide.md
+    issue: ADA-12
+    issueId: 6a71e7f6-8fab-4b58-9250-2e9c137690d9
+    url: https://linear.app/adaptivesystems/issue/ADA-12/evaluate-b3-and-explain-every-raising-and-lowering-rule
+  TASK-012:
+    file: docs/tasks/012-lock-checks.md
+    issue: ADA-13
+    issueId: a41afea1-a746-4bb5-9173-9e3a00ec0256
+    url: https://linear.app/adaptivesystems/issue/ADA-13/check-candidate-policies-against-every-signed-ceiling
+  TASK-071:
+    file: docs/tasks/071-approval-pass.md
+    issue: ADA-14
+    issueId: 0ccee51b-2045-44f8-acdd-bb2dffb584df
+    url: https://linear.app/adaptivesystems/issue/ADA-14/re-evaluate-a-request-with-the-supplied-approvals
+  TASK-013:
+    file: docs/tasks/013-core-vectors.md
+    issue: ADA-15
+    issueId: 064017d2-9d19-46e1-9b50-64b132a15ba3
+    url: https://linear.app/adaptivesystems/issue/ADA-15/pass-the-49-published-core-vectors-and-test-gate-invariants
+  TASK-014:
+    file: docs/tasks/014-ledger.md
+    issue: ADA-16
+    issueId: ee09c8df-7ea6-49a3-849f-26ef156a2fd9
+    url: https://linear.app/adaptivesystems/issue/ADA-16/append-signed-a9-event-records-for-each-decision-and-transition
+  TASK-015:
+    file: docs/tasks/015-verify-ledger.md
+    issue: ADA-17
+    issueId: 34b3a128-aa23-443b-9d43-0a938b8bebf0
+    url: https://linear.app/adaptivesystems/issue/ADA-17/verify-the-chain-its-last-record-and-optional-copies
+  TASK-016:
+    file: docs/tasks/016-policy-lifecycle.md
+    issue: ADA-18
+    issueId: cb2aa694-380d-4f9a-9e28-78c7bb98cfd5
+    url: https://linear.app/adaptivesystems/issue/ADA-18/enforce-version-links-grant-state-restrictions-and-signed-lifts
+  TASK-017:
+    file: docs/tasks/017-estate-store.md
+    issue: ADA-19
+    issueId: 4ec9987e-62e6-413b-9e8a-a0dff07af4d6
+    url: https://linear.app/adaptivesystems/issue/ADA-19/maintain-the-dated-asset-and-provenance-graph
+  TASK-018:
+    file: docs/tasks/018-sensors.md
+    issue: ADA-20
+    issueId: dbc1b996-c34f-42e3-8221-dab685392969
+    url: https://linear.app/adaptivesystems/issue/ADA-20/collect-inventory-and-watch-shared-stores-read-only
+  TASK-019:
+    file: docs/tasks/019-property-engine.md
+    issue: ADA-21
+    issueId: 73b08dc9-8771-44a8-b2c4-f01a4b5e193f
+    url: https://linear.app/adaptivesystems/issue/ADA-21/schedule-per-asset-checks-and-track-bounded-work
+  TASK-020:
+    file: docs/tasks/020-property-pack.md
+    issue: ADA-22
+    issueId: e385c301-5731-44a4-8d72-aedb993e27a5
+    url: https://linear.app/adaptivesystems/issue/ADA-22/provide-ten-testable-properties-for-the-first-estate
+  TASK-021:
+    file: docs/tasks/021-install-cli.md
+    issue: ADA-23
+    issueId: 0a71fbb8-ad80-4e8a-886b-9080b009e604
+    url: https://linear.app/adaptivesystems/issue/ADA-23/install-read-only-and-expose-local-owner-commands
+  TASK-022:
+    file: docs/tasks/022-mcp.md
+    issue: ADA-24
+    issueId: e3250b54-aa4e-4496-ba8c-64fbef976a08
+    url: https://linear.app/adaptivesystems/issue/ADA-24/serve-role-scoped-mcp-tools-on-a-local-socket
+  TASK-023:
+    file: docs/tasks/023-agents.md
+    issue: ADA-25
+    issueId: 45730618-c965-4b0a-89db-aacb3bd4480b
+    url: https://linear.app/adaptivesystems/issue/ADA-25/ship-reader-and-planner-prompts-and-skills
+  TASK-024:
+    file: docs/tasks/024-shadow.md
+    issue: ADA-26
+    issueId: 71f5da00-6bef-4923-89cb-ded9888d3bf1
+    url: https://linear.app/adaptivesystems/issue/ADA-26/record-shadow-decisions-and-stage-changes-on-a-small-scope
+  TASK-025:
+    file: docs/tasks/025-range-guard.md
+    issue: ADA-27
+    issueId: d4254bbe-d6bb-4ef0-bcfc-1e17a446ab35
+    url: https://linear.app/adaptivesystems/issue/ADA-27/enforce-the-research-rules-before-admitting-a-run
+  TASK-026:
+    file: docs/tasks/026-seeded-range.md
+    issue: ADA-28
+    issueId: 9300190e-9021-4473-a625-892d6ec19894
+    url: https://linear.app/adaptivesystems/issue/ADA-28/build-a-reproducible-small-estate-and-synchronized-telemetry
+  TASK-027:
+    file: docs/tasks/027-range-safety.md
+    issue: ADA-29
+    issueId: aa0f3c8e-969b-4d5f-938c-9ad6001e1b11
+    url: https://linear.app/adaptivesystems/issue/ADA-29/prove-boundary-monitoring-kill-and-reset
+  TASK-028:
+    file: docs/tasks/028-map-acceptance.md
+    issue: ADA-30
+    issueId: 4eccbfe4-e15d-44e5-af04-b6ecc3152e45
+    url: https://linear.app/adaptivesystems/issue/ADA-30/qualify-map-and-shadow-with-one-owner-on-the-range
+  TASK-029:
+    file: docs/tasks/029-translation-harness.md
+    issue: ADA-31
+    issueId: c5b699b6-01d8-4cbf-94aa-9fc2cc68138c
+    url: https://linear.app/adaptivesystems/issue/ADA-31/build-a-common-policy-comparison-harness
+  TASK-030:
+    file: docs/tasks/030-translate-aisoc.md
+    issue: ADA-32
+    issueId: 624fe5b6-0f15-4734-a17a-99e59defea9c
+    url: https://linear.app/adaptivesystems/issue/ADA-32/translate-and-compare-aisoc-policy-at-2400daa
+  TASK-031:
+    file: docs/tasks/031-translate-kodeblue.md
+    issue: ADA-33
+    issueId: 94a89976-8610-4158-a4d2-b18a2fb60fca
+    url: https://linear.app/adaptivesystems/issue/ADA-33/translate-and-compare-kodeblue-policy-at-0ec16f8
+  TASK-032:
+    file: docs/tasks/032-translate-aegis.md
+    issue: ADA-34
+    issueId: 0a8301ff-9d35-487f-af97-0c68728cfa32
+    url: https://linear.app/adaptivesystems/issue/ADA-34/translate-and-compare-aegis-policy-at-5d976be
+  TASK-033:
+    file: docs/tasks/033-translate-vigil.md
+    issue: ADA-35
+    issueId: b81fb985-9deb-4a85-bc74-9974a98cd97b
+    url: https://linear.app/adaptivesystems/issue/ADA-35/translate-and-compare-vigil-policy-at-877f00b
+  TASK-034:
+    file: docs/tasks/034-translate-wazuh.md
+    issue: ADA-36
+    issueId: bf50e06d-ff3f-4226-bd6d-65acde933e78
+    url: https://linear.app/adaptivesystems/issue/ADA-36/translate-and-compare-wazuh-autopilot-policy-at-07da85f
+  TASK-035:
+    file: docs/tasks/035-read-only-exit.md
+    issue: ADA-37
+    issueId: a8d8770e-392c-44f4-9890-ef3fe9f5b22c
+    url: https://linear.app/adaptivesystems/issue/ADA-37/verify-read-only-operation-and-close-the-translation-corpus
+  TASK-036:
+    file: docs/tasks/036-approvals.md
+    issue: ADA-38
+    issueId: a47c20ea-c13c-4f08-b1da-cf37ef599180
+    url: https://linear.app/adaptivesystems/issue/ADA-38/verify-one-use-approvals-against-band-terms
+  TASK-037:
+    file: docs/tasks/037-approval-timeout.md
+    issue: ADA-39
+    issueId: bdf8ceb7-a6c0-486e-b145-a4c9fa644b57
+    url: https://linear.app/adaptivesystems/issue/ADA-39/expire-unanswered-requests-and-gate-one-fallback
+  TASK-038:
+    file: docs/tasks/038-prepare-fix.md
+    issue: ADA-40
+    issueId: 604408ed-dfe7-4818-aaaa-da90725c92ca
+    url: https://linear.app/adaptivesystems/issue/ADA-40/prepare-a-tested-fix-and-its-undo-for-owner-review
+  TASK-039:
+    file: docs/tasks/039-rolling-limits.md
+    issue: ADA-41
+    issueId: d5bc0f6c-0d89-45e1-9123-2de27a3431fd
+    url: https://linear.app/adaptivesystems/issue/ADA-41/serialize-rolling-action-counts-and-pause-checks
+  TASK-040:
+    file: docs/tasks/040-credential-broker.md
+    issue: ADA-42
+    issueId: 930a01c1-0650-479b-bab9-99d2efc15160
+    url: https://linear.app/adaptivesystems/issue/ADA-42/issue-one-short-lived-credential-for-one-approved-effect
+  TASK-041:
+    file: docs/tasks/041-lease-lifecycle.md
+    issue: ADA-43
+    issueId: da2b7f51-0e63-4789-9d2d-80be47c335c7
+    url: https://linear.app/adaptivesystems/issue/ADA-43/track-leases-undo-windows-and-target-changes
+  TASK-042:
+    file: docs/tasks/042-dispatch.md
+    issue: ADA-44
+    issueId: 2dc53c46-9326-49f0-a8d0-f299703281ef
+    url: https://linear.app/adaptivesystems/issue/ADA-44/recheck-authority-and-consume-one-execution-atomically
+  TASK-070:
+    file: docs/tasks/070-harden-acceptance.md
+    issue: ADA-45
+    issueId: 8aebeb98-fcd2-40b8-b03b-9e4ac28bd68b
+    url: https://linear.app/adaptivesystems/issue/ADA-45/execute-and-verify-an-approved-harden-repair
+  TASK-043:
+    file: docs/tasks/043-low-regret-adapters.md
+    issue: ADA-46
+    issueId: 5d7c613f-9274-4b58-bfd3-df6e06be27a5
+    url: https://linear.app/adaptivesystems/issue/ADA-46/exercise-address-isolation-and-release-on-the-range
+  TASK-045:
+    file: docs/tasks/045-host-isolation.md
+    issue: ADA-47
+    issueId: bde363e6-c260-4e80-a6b5-2b61f67815a9
+    url: https://linear.app/adaptivesystems/issue/ADA-47/isolate-and-release-workstations-and-critical-hosts
+  TASK-044:
+    file: docs/tasks/044-hold-acceptance.md
+    issue: ADA-48
+    issueId: 54ec0c55-a2e8-4f9f-8b61-4d2baca90fe2
+    url: https://linear.app/adaptivesystems/issue/ADA-48/qualify-hold-under-expiry-overload-and-loss-of-access
+  TASK-046:
+    file: docs/tasks/046-eviction.md
+    issue: ADA-49
+    issueId: 53a20e43-31b5-44ee-b7cf-9ff847c1d5e0
+    url: https://linear.app/adaptivesystems/issue/ADA-49/revoke-credentials-and-check-eviction-for-recurrence
+  TASK-047:
+    file: docs/tasks/047-restoration.md
+    issue: ADA-50
+    issueId: 0e2011bc-f33a-4a40-be0b-cbbe9dfad57a
+    url: https://linear.app/adaptivesystems/issue/ADA-50/rebuild-a-disposable-host-and-verify-restoration
+  TASK-048:
+    file: docs/tasks/048-core-measures.md
+    issue: ADA-51
+    issueId: db53f998-5739-43ce-8ebc-57ccfc307364
+    url: https://linear.app/adaptivesystems/issue/ADA-51/report-the-eight-core-measures-from-evidence
+  TASK-049:
+    file: docs/tasks/049-core-acceptance.md
+    issue: ADA-52
+    issueId: 299d2b5e-fbc6-41f7-af5e-6163bc46299a
+    url: https://linear.app/adaptivesystems/issue/ADA-52/qualify-the-entire-core-with-every-later-item-absent
+  TASK-050:
+    file: docs/tasks/050-earned-autonomy.md
+    issue: ADA-53
+    issueId: 05b51fa7-52b0-403c-9078-c5fec4ac9c95
+    url: https://linear.app/adaptivesystems/issue/ADA-53/record-promotions-and-automatically-reinstate-the-a1-lock
+  TASK-051:
+    file: docs/tasks/051-reversal-hold.md
+    issue: ADA-54
+    issueId: 5a839b4e-d65c-40af-82f4-6f6b3507b6ab
+    url: https://linear.app/adaptivesystems/issue/ADA-54/expire-a-lock-after-a-human-reversal
+  TASK-052:
+    file: docs/tasks/052-time-conditions.md
+    issue: ADA-55
+    issueId: f4e252c6-f594-426e-9977-912bf057c603
+    url: https://linear.app/adaptivesystems/issue/ADA-55/match-working-hours-on-call-coverage-and-change-freezes
+  TASK-053:
+    file: docs/tasks/053-request-origin.md
+    issue: ADA-56
+    issueId: c52732cc-12cc-4892-8023-c0e5ee5052b5
+    url: https://linear.app/adaptivesystems/issue/ADA-56/bind-the-request-origin-to-the-initiating-path
+  TASK-054:
+    file: docs/tasks/054-confidence.md
+    issue: ADA-57
+    issueId: a8c81ac5-1aa4-4951-9f24-407d5c059d0f
+    url: https://linear.app/adaptivesystems/issue/ADA-57/apply-an-inclusive-confidence-floor-to-matching-grants
+  TASK-055:
+    file: docs/tasks/055-position.md
+    issue: ADA-58
+    issueId: bfab2ec5-22fb-4cdb-9b0b-8b43784e630b
+    url: https://linear.app/adaptivesystems/issue/ADA-58/enforce-position-filters-and-trusted-scoping
+  TASK-056:
+    file: docs/tasks/056-layers.md
+    issue: ADA-59
+    issueId: 2a8dbc06-aad0-4530-bd5d-eea464cdcae6
+    url: https://linear.app/adaptivesystems/issue/ADA-59/apply-signed-layers-without-loosening-inherited-policy
+  TASK-057:
+    file: docs/tasks/057-proposals.md
+    issue: ADA-60
+    issueId: 5dd9b392-f500-4952-b51d-3e10e23e196a
+    url: https://linear.app/adaptivesystems/issue/ADA-60/accept-inert-evidence-backed-grant-proposals-over-mcp
+  TASK-058:
+    file: docs/tasks/058-dispositions.md
+    issue: ADA-61
+    issueId: ada1ee34-d295-498a-9ae7-7f4078ad3ae4
+    url: https://linear.app/adaptivesystems/issue/ADA-61/require-leased-exceptions-and-human-confirmed-suppression
+  TASK-059:
+    file: docs/tasks/059-tool-pins.md
+    issue: ADA-62
+    issueId: fa1212c0-9617-4f09-a30c-8aaaa43db0e1
+    url: https://linear.app/adaptivesystems/issue/ADA-62/check-signed-tool-pins-at-admission-and-use
+  TASK-060:
+    file: docs/tasks/060-decoy-inventory.md
+    issue: ADA-63
+    issueId: c58e2997-a839-42c3-ab40-091f9f798894
+    url: https://linear.app/adaptivesystems/issue/ADA-63/register-decoy-assets-and-observe-synthetic-contact
+  TASK-061:
+    file: docs/tasks/061-decoy-actions.md
+    issue: ADA-67
+    issueId: 6d8e7f19-1941-4375-94f1-25a6123e4bd4
+    url: https://linear.app/adaptivesystems/issue/ADA-67/lease-decoy-placement-and-verify-permanent-removal-on-owned-systems
+  TASK-062:
+    file: docs/tasks/062-class-filter.md
+    issue: ADA-64
+    issueId: e71ed202-80e2-4ad4-868e-3464954f6a4b
+    url: https://linear.app/adaptivesystems/issue/ADA-64/require-every-cited-finding-to-match-the-grants-class-list
+  TASK-063:
+    file: docs/tasks/063-combined-conformance.md
+    issue: ADA-68
+    issueId: 41f1fcfa-58b9-4318-a958-485c36fae57e
+    url: https://linear.app/adaptivesystems/issue/ADA-68/compare-every-core-decision-across-optional-builds
+  TASK-064:
+    file: docs/tasks/064-symbolic-locks.md
+    issue: ADA-65
+    issueId: 8d1e7ac1-ae73-4602-ae4e-b387e30b0257
+    url: https://linear.app/adaptivesystems/issue/ADA-65/evaluate-symbolic-verification-of-cedar-ceilings
+  TASK-065:
+    file: docs/tasks/065-derived-schema.md
+    issue: ADA-66
+    issueId: 19db908b-ff69-4287-815c-bcbb5ce0161f
+    url: https://linear.app/adaptivesystems/issue/ADA-66/compare-generated-adapter-schemas-with-signed-contracts
+  TASK-066:
+    file: docs/tasks/066-behavior-catalog.md
+    issue: ADA-69
+    issueId: 0b773657-662a-4491-8a09-47db7db027c2
+    url: https://linear.app/adaptivesystems/issue/ADA-69/build-a-defensive-behavior-catalog-from-approved-telemetry
+  TASK-067:
+    file: docs/tasks/067-paired-measures.md
+    issue: ADA-70
+    issueId: 02b783ae-7338-4360-a20f-f23ca009468f
+    url: https://linear.app/adaptivesystems/issue/ADA-70/score-fixed-and-rotating-defensive-comparisons
+  TASK-068:
+    file: docs/tasks/068-shadow-study.md
+    issue: ADA-71
+    issueId: f1929448-f9f4-468c-89cb-6ad7feada788
+    url: https://linear.app/adaptivesystems/issue/ADA-71/prepare-the-month-long-owner-review-and-external-pilot-protocol
+  TASK-069:
+    file: docs/tasks/069-evidence-review.md
+    issue: ADA-72
+    issueId: 86747dde-9bf0-4779-85c7-ac9c959872fc
+    url: https://linear.app/adaptivesystems/issue/ADA-72/assemble-the-qualification-report-and-specification-feedback
