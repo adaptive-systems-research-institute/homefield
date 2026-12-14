@@ -4,10 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use serde::{
-    Deserialize,
-    de::{DeserializeOwned, IgnoredAny},
-};
+use serde::{Deserialize, de::DeserializeOwned};
 use serde_yaml_ng::Value;
 
 const RECOVERY: &str =
@@ -26,7 +23,7 @@ struct Vector {
     spec: String,
     uses: String,
     #[serde(flatten)]
-    sections: BTreeMap<String, IgnoredAny>,
+    sections: BTreeMap<String, Value>,
 }
 
 #[derive(Deserialize)]
@@ -110,13 +107,23 @@ fn check_core_vectors(core: &Path) -> Result<(), String> {
             "grants",
             "estate",
             "findings",
-            "state",
-            "request",
-            "expected",
         ] {
             if !vector.sections.contains_key(section) {
                 return Err(format!(
                     "{}: missing vector field {section}",
+                    path.display()
+                ));
+            }
+        }
+        for section in ["state", "request", "expected"] {
+            let nonempty_map = vector
+                .sections
+                .get(section)
+                .and_then(Value::as_mapping)
+                .is_some_and(|mapping| !mapping.is_empty());
+            if !nonempty_map {
+                return Err(format!(
+                    "{}: vector field {section} must be a nonempty map",
                     path.display()
                 ));
             }
@@ -200,15 +207,15 @@ fn check_cache(cache: &Path, version: &str) -> Result<(), String> {
 
 #[test]
 fn pinned_corpus_is_available() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let pin_path = root.join("adf-spec.toml");
-    let pin: Pin = toml::from_str(&read_text(&pin_path).expect("read adf-spec.toml"))
+    // Cargo runs integration tests from the package root, even with shared build artifacts.
+    let pin_path = Path::new("adf-spec.toml");
+    let pin: Pin = toml::from_str(&read_text(pin_path).expect("read adf-spec.toml"))
         .expect("parse adf-spec.toml");
     assert!(
         pin.commit.len() == 64 && pin.commit.bytes().all(|byte| byte.is_ascii_hexdigit()),
         "adf-spec.toml must contain a full SHA-256 commit ID"
     );
-    check_cache(&root.join(".adf-spec"), &pin.version).unwrap_or_else(|error| panic!("{error}"));
+    check_cache(Path::new(".adf-spec"), &pin.version).unwrap_or_else(|error| panic!("{error}"));
 }
 
 #[test]
@@ -228,22 +235,27 @@ fn mismatched_version_has_recovery_instruction() {
     assert!(error.contains(RECOVERY), "{error}");
 }
 
+fn copy_fixture(source: &Path, destination: &Path) -> std::io::Result<()> {
+    // Scratch fixtures need to be writable even when the fetched files are read-only.
+    fs::write(destination, fs::read(source)?)
+}
+
 fn copy_pinned_cache() -> tempfile::TempDir {
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join(".adf-spec");
+    let source = Path::new(".adf-spec");
     let cache = tempfile::tempdir().expect("create disposable cache");
     let conformance = Path::new("spec/conformance");
     let core = conformance.join("core");
     let target_core = cache.path().join(&core);
     fs::create_dir_all(&target_core).expect("create disposable vector directory");
-    fs::copy(source.join("VERSION"), cache.path().join("VERSION")).expect("copy VERSION");
-    fs::copy(
-        source.join(conformance).join("hashes.yaml"),
-        cache.path().join(conformance).join("hashes.yaml"),
+    copy_fixture(&source.join("VERSION"), &cache.path().join("VERSION")).expect("copy VERSION");
+    copy_fixture(
+        &source.join(conformance).join("hashes.yaml"),
+        &cache.path().join(conformance).join("hashes.yaml"),
     )
     .expect("copy known answers");
     for path in yaml_paths(&source.join(core)).expect("list published vectors") {
         let name = path.file_name().expect("vector file name");
-        fs::copy(&path, target_core.join(name)).expect("copy vector");
+        copy_fixture(&path, &target_core.join(name)).expect("copy vector");
     }
     cache
 }
@@ -257,15 +269,19 @@ fn truncated_core_vector_has_recovery_instruction() {
     let complete = read_text(&path).expect("read copied vector");
     assert_eq!(yaml_paths(&core).expect("list copied vectors").len(), 49);
 
-    for section in ["request", "expected"] {
+    for section in ["state", "request", "expected"] {
+        let heading = format!("\n{section}:");
         let (truncated, _) = complete
-            .split_once(&format!("\n{section}:"))
+            .split_once(&heading)
             .expect("find top-level section");
-        fs::write(&path, truncated).expect("truncate only the copied vector");
-        let error = check_cache(cache.path(), "0.1.1").expect_err("truncated vector passed");
-        assert!(error.contains(name), "{error}");
-        assert!(error.contains(section), "{error}");
-        assert!(error.contains(RECOVERY), "{error}");
+        for ending in [String::new(), heading.clone(), format!("{heading} {{}}")] {
+            fs::write(&path, format!("{truncated}{ending}\n"))
+                .expect("truncate only the copied vector");
+            let error = check_cache(cache.path(), "0.1.1").expect_err("truncated vector passed");
+            assert!(error.contains(name), "{error}");
+            assert!(error.contains(section), "{error}");
+            assert!(error.contains(RECOVERY), "{error}");
+        }
     }
 }
 
