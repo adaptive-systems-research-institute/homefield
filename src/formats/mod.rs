@@ -1,0 +1,231 @@
+//! Appendix A intake. Callers retain format errors and apply the B.3/B.6
+//! rules in context, including the policy checks that precede request intake.
+
+mod scalars;
+mod schema;
+mod yaml;
+
+#[cfg(test)]
+mod tests;
+
+use std::{fmt, str::FromStr};
+
+pub use serde_json::Value;
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum Kind {
+    ActionType,
+    Grant,
+    Defaults,
+    Decision,
+    Asset,
+    Property,
+    FindingClass,
+    Finding,
+    ActionRequest,
+    Approval,
+    Evidence,
+    Signers,
+    Restriction,
+    Lift,
+}
+
+impl Kind {
+    pub const ALL: [Self; 14] = [
+        Self::ActionType,
+        Self::Grant,
+        Self::Defaults,
+        Self::Decision,
+        Self::Asset,
+        Self::Property,
+        Self::FindingClass,
+        Self::Finding,
+        Self::ActionRequest,
+        Self::Approval,
+        Self::Evidence,
+        Self::Signers,
+        Self::Restriction,
+        Self::Lift,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::ActionType => "action_type",
+            Self::Grant => "grant",
+            Self::Defaults => "defaults",
+            Self::Decision => "decision",
+            Self::Asset => "asset",
+            Self::Property => "property",
+            Self::FindingClass => "finding_class",
+            Self::Finding => "finding",
+            Self::ActionRequest => "action_request",
+            Self::Approval => "approval",
+            Self::Evidence => "evidence",
+            Self::Signers => "signers",
+            Self::Restriction => "restriction",
+            Self::Lift => "lift",
+        }
+    }
+}
+
+impl fmt::Display for Kind {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(self.as_str())
+    }
+}
+
+impl FromStr for Kind {
+    type Err = ();
+
+    fn from_str(name: &str) -> Result<Self, Self::Err> {
+        Self::ALL
+            .into_iter()
+            .find(|kind| kind.as_str() == name)
+            .ok_or(())
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FormatError {
+    /// The innermost recognized document kind. When loading a known input,
+    /// the expected kind is available even if the input has no readable header.
+    pub kind: Option<Kind>,
+    /// JSON Pointer. The empty pointer denotes the entire document.
+    pub field: String,
+    pub problem: Problem,
+    pub message: String,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Problem {
+    Yaml,
+    Missing,
+    Unsupported,
+    Invalid,
+}
+
+impl FormatError {
+    fn new(kind: Option<Kind>, field: &str, problem: Problem, message: impl Into<String>) -> Self {
+        Self {
+            kind,
+            field: field.into(),
+            problem,
+            message: message.into(),
+        }
+    }
+
+    fn invalid(kind: Kind, field: &str, message: impl Into<String>) -> Self {
+        Self::new(Some(kind), field, Problem::Invalid, message)
+    }
+}
+
+impl fmt::Display for FormatError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let kind = self.kind.map_or("document", Kind::as_str);
+        let field = if self.field.is_empty() {
+            "(root)"
+        } else {
+            &self.field
+        };
+        write!(formatter, "{kind} {field}: {}", self.message)
+    }
+}
+
+impl std::error::Error for FormatError {}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Document {
+    kind: Kind,
+    value: Value,
+}
+
+impl Document {
+    pub fn kind(&self) -> Kind {
+        self.kind
+    }
+
+    /// The exact decoded data model, with explicit nulls and list order.
+    pub fn value(&self) -> &Value {
+        &self.value
+    }
+
+    pub fn into_value(self) -> Value {
+        self.value
+    }
+
+    /// Check the B.3 step 1 match against a selected catalog entry. This
+    /// requires no estate reads. The caller selects the action type by ID.
+    pub fn validate_request_against(&self, action_type: &Self) -> Result<(), FormatError> {
+        let invalid = |field, message| FormatError::invalid(self.kind, field, message);
+        if self.kind != Kind::ActionRequest {
+            return Err(invalid("/kind", "expected an action_request"));
+        }
+        if action_type.kind != Kind::ActionType
+            || self.value["action_type"] != action_type.value["id"]
+        {
+            return Err(invalid(
+                "/action_type",
+                "catalog entry does not match the requested action type",
+            ));
+        }
+        let target = self.value["target"].as_str().expect("validated target");
+        let prefix = target
+            .split_once(':')
+            .expect("validated typed identifier")
+            .0;
+        if action_type.value["target"] != prefix {
+            return Err(invalid(
+                "/target",
+                "target prefix does not match the action type",
+            ));
+        }
+        let values = self.value["arguments"]
+            .as_object()
+            .expect("validated argument values");
+        let types = action_type.value["arguments"]
+            .as_object()
+            .expect("validated argument types");
+        for (name, declared) in types {
+            let field = child("/arguments", name);
+            let value = values.get(name).ok_or_else(|| {
+                FormatError::new(
+                    Some(self.kind),
+                    &field,
+                    Problem::Missing,
+                    "required argument",
+                )
+            })?;
+            schema::validate_argument(declared.as_str().expect("validated type"), value, &field)?;
+        }
+        if let Some(name) = values.keys().find(|name| !types.contains_key(*name)) {
+            return Err(FormatError::new(
+                Some(self.kind),
+                &child("/arguments", name),
+                Problem::Unsupported,
+                "undeclared argument",
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Parse one operational document. Key material is checked for shape only.
+/// Signature verification and version continuity require the policy in force.
+pub fn parse_document(input: &str) -> Result<Document, FormatError> {
+    parse(input, None, schema::Mode::Operational)
+}
+
+/// Parse one operational document in a position where its kind is known.
+pub fn parse_document_as(input: &str, expected: Kind) -> Result<Document, FormatError> {
+    parse(input, Some(expected), schema::Mode::Operational)
+}
+
+fn parse(input: &str, expected: Option<Kind>, mode: schema::Mode) -> Result<Document, FormatError> {
+    let value = yaml::parse(input, expected)?;
+    let kind = schema::validate_document(&value, expected, "", mode)?;
+    Ok(Document { kind, value })
+}
+
+fn child(path: &str, key: &str) -> String {
+    format!("{path}/{}", key.replace('~', "~0").replace('/', "~1"))
+}

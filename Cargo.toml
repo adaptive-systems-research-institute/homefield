@@ -13,7 +13,13 @@ name = "homefield"
 path = "src/main.rs"
 
 [dependencies]
+base64 = "0.23"
 cedar-policy = "~4.15.0"
+chrono = { version = "0.4.46", default-features = false, features = ["std"] }
+num-bigint = "0.4"
+regex = "1"
+saphyr-parser = "0.4.1"
+serde_json = { version = "1.0.157", features = ["arbitrary_precision"] }
 
 [dev-dependencies]
 serde = { version = "1", features = ["derive"] }
