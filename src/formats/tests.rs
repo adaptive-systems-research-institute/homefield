@@ -298,6 +298,52 @@ fn every_decision_field_is_required_even_when_null_or_empty() {
     }
 }
 
+#[test]
+fn decision_policy_digests_follow_policy_readability() {
+    let mut decision = example(Kind::Decision);
+    decision["compiled_digest"] = Value::Null;
+    validate_example(&decision, Kind::Decision).unwrap();
+
+    decision["policy_digest"] = Value::Null;
+    assert_error(
+        validate_example(&decision, Kind::Decision).unwrap_err(),
+        Kind::Decision,
+        "/policy_digest",
+        Problem::Invalid,
+    );
+    let event = evidence_variants()
+        .into_iter()
+        .find(|(event, _)| *event == "decided")
+        .unwrap()
+        .1;
+    let mut record = evidence("decided", event);
+    record["document"] = decision.clone();
+    assert_error(
+        validate_example(&record, Kind::Evidence).unwrap_err(),
+        Kind::Decision,
+        "/document/policy_digest",
+        Problem::Invalid,
+    );
+
+    decision["outcome"] = "refuse".into();
+    decision["refusal"] = "policy_unreadable".into();
+    decision["raised_by"] = json!([]);
+    for field in ["autonomy", "computed", "lease", "valid_until"] {
+        decision[field] = Value::Null;
+    }
+    validate_example(&decision, Kind::Decision).unwrap();
+    for field in ["compiled_digest", "policy_digest"] {
+        let mut invalid = decision.clone();
+        invalid[field] = HASH.into();
+        assert_error(
+            validate_example(&invalid, Kind::Decision).unwrap_err(),
+            Kind::Decision,
+            &format!("/{field}"),
+            Problem::Invalid,
+        );
+    }
+}
+
 fn evidence_variants() -> Vec<(&'static str, Value)> {
     let approved = example(Kind::Approval);
     let mut rejected = approved.clone();
@@ -333,22 +379,27 @@ fn evidence_variants() -> Vec<(&'static str, Value)> {
     ]
 }
 
+fn evidence(event: &str, extra: Value) -> Value {
+    let decision = if matches!(event, "restricted" | "lifted" | "activated") {
+        Value::Null
+    } else {
+        HASH.into()
+    };
+    let mut record = json!({"kind":"evidence","spec":"adf/0.1","sequence":2,"previous":HASH,
+        "event":event,"decision":decision,"recorded":TIME,"signature":ABBREVIATED});
+    record
+        .as_object_mut()
+        .unwrap()
+        .extend(extra.as_object().unwrap().clone());
+    record
+}
+
 #[test]
 fn all_twelve_evidence_events_have_exact_payloads() {
     let cases = evidence_variants();
     assert_eq!(cases.len(), 12);
     for (event, extra_fields) in cases {
-        let decision = if matches!(event, "restricted" | "lifted" | "activated") {
-            Value::Null
-        } else {
-            HASH.into()
-        };
-        let mut record = json!({"kind":"evidence","spec":"adf/0.1","sequence":2,"previous":HASH,
-            "event":event,"decision":decision,"recorded":TIME,"signature":ABBREVIATED});
-        record
-            .as_object_mut()
-            .unwrap()
-            .extend(extra_fields.as_object().unwrap().clone());
+        let record = evidence(event, extra_fields);
         validate_example(&record, Kind::Evidence)
             .unwrap_or_else(|error| panic!("{event}: {error}"));
         for field in record.as_object().unwrap().keys() {
@@ -374,6 +425,7 @@ fn all_twelve_evidence_events_have_exact_payloads() {
         if event == "activated" {
             let mut high = record.clone();
             high["document"]["highest_band"] = "high".into();
+            validate_example(&high, Kind::Evidence).unwrap();
             high["statement"] = "The operations team accepts the stated loss.".into();
             validate_example(&high, Kind::Evidence).unwrap();
             high["document"]

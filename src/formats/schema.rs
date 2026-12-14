@@ -192,12 +192,7 @@ fn validate(
         }
     }
     if let Some(object) = value.as_object() {
-        validate_fields(schema, object, kind, path, mode)?;
-    }
-    if let Some(condition) = schema.get("if")
-        && validate(condition, value, kind, path, mode).is_ok()
-    {
-        validate(&schema["then"], value, kind, path, mode)?;
+        validate_fields(schema, value, object, kind, path, mode)?;
     }
     Ok(())
 }
@@ -283,6 +278,7 @@ fn validate_alternatives(
 
 fn validate_fields(
     schema: &Value,
+    value: &Value,
     object: &Map<String, Value>,
     parent_kind: Kind,
     path: &str,
@@ -338,6 +334,16 @@ fn validate_fields(
     }
     if let Some(kind) = doc_kind {
         validate_relationships(kind, object, path, mode)?;
+    }
+    if let Some(condition) = schema.get("if") {
+        let branch = if validate(condition, value, kind, path, mode).is_ok() {
+            "then"
+        } else {
+            "else"
+        };
+        if let Some(rule) = schema.get(branch) {
+            validate(rule, value, kind, path, mode)?;
+        }
     }
     Ok(())
 }
@@ -434,6 +440,8 @@ fn validate_relationships(
                     "expected reject",
                 ));
             }
+            // Section 8.3 recommends a statement for high-band grants.
+            // A.9 carries null when the signer gave no statement.
             "activated"
                 if !object["statement"].is_null()
                     && object["document"]["highest_band"] != "high" =>

@@ -471,6 +471,9 @@
         "compiled_digest",
         "reasons"
       ],
+      "if": {"properties": {"refusal": {"const": "policy_unreadable"}}, "required": ["refusal"]},
+      "then": {"properties": {"policy_digest": {"type": "null"}, "compiled_digest": {"type": "null"}}},
+      "else": {"properties": {"policy_digest": {"$ref": "#/$defs/hash"}}},
       "additionalProperties": false
     },
     "fact": {
