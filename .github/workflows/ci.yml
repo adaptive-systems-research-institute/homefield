@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+jobs:
+  workspace:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Prepare the workspace
+        run: |
+          rustc --version
+          cargo fetch --locked
+          env -u ADF_SPEC_SOURCE -u ADF_SPEC_COMMIT scripts/fetch-spec.sh
+      - name: Check the workspace offline
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: |
+          cargo metadata --locked --format-version 1 > /dev/null
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets --locked --no-default-features -- -D warnings
+          cargo test --workspace --locked --no-default-features
+      - name: Check installed executables
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: |
+          install_root=$(mktemp -d)
+          cargo install --path . --locked --no-default-features --debug --target-dir target --root "$install_root"
+          test "$(ls -A "$install_root/bin")" = homefield
+          "$install_root/bin/homefield"
