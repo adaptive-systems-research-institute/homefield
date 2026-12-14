@@ -3,5 +3,5 @@
 # Moving the pin is one commit: this file changes, and the gate passes the new version's vectors.
 
 repository = "https://github.com/adaptive-systems-research-institute/agentic-defensive-framework"
-version = "0.1.0"
-commit = "6a6eb32f99a95ae1e9254ae2e7a7237c03274f1d6c4bb64ce8775b48a3597d31"
+version = "0.1.1"
+commit = "e748909b4c01e3f993c0ad69c86b114f488f4870fcb38e99be75fd9e69f1d93d"

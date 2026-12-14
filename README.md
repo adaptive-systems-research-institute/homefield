@@ -8,7 +8,7 @@ The name comes from the thesis behind the specification. Attack frameworks give 
 
 Nothing is implemented. The repository holds the implementation's design documents, the roadmap, the research program and one experiment that tested the planned policy engine.
 
-Homefield implements specification version 0.1.0. [`adf-spec.toml`](adf-spec.toml) pins the version and the commit, and this repository holds no copy of the specification. To read the pinned version locally, run the script below. It puts the files in `.adf-spec/`, which git ignores.
+Homefield implements specification version 0.1.1. [`adf-spec.toml`](adf-spec.toml) pins the version and the commit, and this repository holds no copy of the specification. To read the pinned version locally, run the script below. It puts the files in `.adf-spec/`, which git ignores.
 
 ```bash
 scripts/fetch-spec.sh
