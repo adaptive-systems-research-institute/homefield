@@ -1,0 +1,292 @@
+//! OpenSSH verification against the public keys authorized by Appendix B.4.
+
+use std::{
+    collections::{BTreeMap, HashSet},
+    fmt,
+};
+
+use ssh_key::{HashAlg, PublicKey, SshSig};
+
+use crate::formats::{Document, Kind, Value};
+
+use super::canonical::{CanonicalError, canonical_document};
+
+const NAMESPACE: &str = "adf";
+
+#[derive(Debug, Eq, PartialEq)]
+pub enum SignatureError {
+    WrongDocumentKind(Kind),
+    Canonical(CanonicalError),
+    NotFirstSignerList,
+    DuplicateSigner(String),
+    DuplicatePerson(String),
+    SharedSignerKey(String),
+    InvalidPublicKey,
+    LedgerKeyInSignerList,
+    UnauthorizedSigner(String),
+    MissingSignature(String),
+    InvalidSignature,
+    InvalidThreshold,
+    BelowThreshold { valid: usize, needed: usize },
+}
+
+impl fmt::Display for SignatureError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::WrongDocumentKind(kind) => write!(formatter, "unexpected document kind {kind}"),
+            Self::Canonical(error) => error.fmt(formatter),
+            Self::NotFirstSignerList => {
+                formatter.write_str("first signer list must have null replaces")
+            }
+            Self::DuplicateSigner(id) => write!(formatter, "multiple signatures from {id}"),
+            Self::DuplicatePerson(id) => write!(formatter, "multiple signer entries for {id}"),
+            Self::SharedSignerKey(id) => {
+                write!(formatter, "another person shares the key for {id}")
+            }
+            Self::InvalidPublicKey => {
+                formatter.write_str("invalid or unsupported OpenSSH public key")
+            }
+            Self::LedgerKeyInSignerList => {
+                formatter.write_str("ledger key appears in the signer list")
+            }
+            Self::UnauthorizedSigner(id) => write!(formatter, "{id} lacks the required authority"),
+            Self::MissingSignature(id) => write!(formatter, "missing signature from {id}"),
+            Self::InvalidSignature => {
+                formatter.write_str("OpenSSH signature did not verify in namespace adf")
+            }
+            Self::InvalidThreshold => {
+                formatter.write_str("invalid or unattainable signature threshold")
+            }
+            Self::BelowThreshold { valid, needed } => {
+                write!(
+                    formatter,
+                    "found {valid} valid rules signatures, need {needed}"
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for SignatureError {}
+
+impl From<CanonicalError> for SignatureError {
+    fn from(error: CanonicalError) -> Self {
+        Self::Canonical(error)
+    }
+}
+
+/// A configured evidence-only public key, separate from human authority.
+#[derive(Clone)]
+pub struct LedgerKey(PublicKey);
+
+impl LedgerKey {
+    pub fn from_openssh(key: &str) -> Result<Self, SignatureError> {
+        Ok(Self(public_key(key)?))
+    }
+
+    pub fn verify_evidence(&self, evidence: &Document) -> Result<(), SignatureError> {
+        require_kind(evidence, Kind::Evidence)?;
+        let content = canonical_document(evidence.value())?;
+        verify(&self.0, &content, text(evidence.value(), "signature"))
+    }
+}
+
+struct Person {
+    key: PublicKey,
+    rules: bool,
+    approvals: bool,
+}
+
+/// An authenticated A.10 signer list. The installer or the preceding list
+/// must authorize it before its keys are usable.
+pub struct SignerList {
+    people: BTreeMap<String, Person>,
+    ledger_key: LedgerKey,
+}
+
+impl SignerList {
+    /// The installer identity comes from the installation context.
+    pub fn verify_first(
+        candidate: &Document,
+        installer: &str,
+        ledger_key: &LedgerKey,
+    ) -> Result<Self, SignatureError> {
+        require_kind(candidate, Kind::Signers)?;
+        if !candidate.value()["replaces"].is_null() {
+            return Err(SignatureError::NotFirstSignerList);
+        }
+        let list = Self::read(candidate, ledger_key)?;
+        let person = list
+            .people
+            .get(installer)
+            .filter(|person| person.rules)
+            .ok_or_else(|| SignatureError::UnauthorizedSigner(installer.into()))?;
+        let signatures = signature_entries(candidate)?;
+        let armored = signatures
+            .get(installer)
+            .ok_or_else(|| SignatureError::MissingSignature(installer.into()))?;
+        verify(
+            &person.key,
+            &canonical_document(candidate.value())?,
+            armored,
+        )?;
+        Ok(list)
+    }
+
+    /// Check a successor against this list and the defaults in force before
+    /// the change. The policy store checks the version link before activation.
+    pub fn verify_successor(
+        &self,
+        candidate: &Document,
+        current_defaults: Option<&Document>,
+    ) -> Result<Self, SignatureError> {
+        require_kind(candidate, Kind::Signers)?;
+        self.verify_rules(candidate, current_defaults)?;
+        Self::read(candidate, &self.ledger_key)
+    }
+
+    /// Verify a rules document using the defaults in force before the change.
+    /// Without defaults, bootstrap requires one valid signature.
+    pub fn verify_rules(
+        &self,
+        document: &Document,
+        current_defaults: Option<&Document>,
+    ) -> Result<(), SignatureError> {
+        let needed = if let Some(defaults) = current_defaults {
+            require_kind(defaults, Kind::Defaults)?;
+            defaults.value()["signatures_needed"]
+                .as_u64()
+                .and_then(|number| usize::try_from(number).ok())
+                .filter(|number| *number > 0)
+                .ok_or(SignatureError::InvalidThreshold)?
+        } else {
+            1
+        };
+        let valid = self.count_rule_signatures(document)?;
+        if valid < needed {
+            return Err(SignatureError::BelowThreshold { valid, needed });
+        }
+        Ok(())
+    }
+
+    /// A partially signed grant can have a valid signature below quorum.
+    pub fn count_rule_signatures(&self, document: &Document) -> Result<usize, SignatureError> {
+        let kind = document.kind();
+        if !matches!(
+            kind,
+            Kind::ActionType
+                | Kind::FindingClass
+                | Kind::Grant
+                | Kind::Property
+                | Kind::Defaults
+                | Kind::Signers
+                | Kind::Lift
+        ) {
+            return Err(SignatureError::WrongDocumentKind(kind));
+        }
+        let candidates = signature_entries(document)?;
+        let content = canonical_document(document.value())?;
+        let named = (kind == Kind::Grant).then(|| array(document.value(), "signers"));
+        let mut valid = 0;
+        for (id, armored) in candidates {
+            let Some(person) = self.people.get(id).filter(|person| person.rules) else {
+                continue;
+            };
+            if named.is_none_or(|names| names.iter().any(|name| name.as_str() == Some(id)))
+                && verify(&person.key, &content, armored).is_ok()
+            {
+                valid += 1;
+            }
+        }
+        Ok(valid)
+    }
+
+    /// Check identity and signature against the approvers the current band
+    /// names. The gate separately checks decision binding, timing and quorum.
+    pub fn verify_approval<'a>(
+        &self,
+        approval: &Document,
+        named_approvers: impl IntoIterator<Item = &'a str>,
+    ) -> Result<(), SignatureError> {
+        require_kind(approval, Kind::Approval)?;
+        let document = approval.value();
+        let id = text(document, "approver");
+        let person = self
+            .people
+            .get(id)
+            .filter(|person| person.approvals && named_approvers.into_iter().any(|name| name == id))
+            .ok_or_else(|| SignatureError::UnauthorizedSigner(id.into()))?;
+        verify(
+            &person.key,
+            &canonical_document(document)?,
+            text(document, "signature"),
+        )
+    }
+
+    fn read(document: &Document, ledger_key: &LedgerKey) -> Result<Self, SignatureError> {
+        let mut people = BTreeMap::new();
+        let mut keys = HashSet::new();
+        for entry in array(document.value(), "people") {
+            let id = text(entry, "id");
+            if people.contains_key(id) {
+                return Err(SignatureError::DuplicatePerson(id.into()));
+            }
+            let key = public_key(text(entry, "key"))?;
+            if key.key_data() == ledger_key.0.key_data() {
+                return Err(SignatureError::LedgerKeyInSignerList);
+            }
+            if !keys.insert(key.fingerprint(HashAlg::Sha256)) {
+                return Err(SignatureError::SharedSignerKey(id.into()));
+            }
+            let roles = array(entry, "signs");
+            people.insert(
+                id.to_owned(),
+                Person {
+                    key,
+                    rules: roles.iter().any(|role| role == "rules"),
+                    approvals: roles.iter().any(|role| role == "approvals"),
+                },
+            );
+        }
+        Ok(Self {
+            people,
+            ledger_key: ledger_key.clone(),
+        })
+    }
+}
+
+fn require_kind(document: &Document, kind: Kind) -> Result<(), SignatureError> {
+    if document.kind() != kind {
+        return Err(SignatureError::WrongDocumentKind(document.kind()));
+    }
+    Ok(())
+}
+
+fn signature_entries(document: &Document) -> Result<BTreeMap<&str, &str>, SignatureError> {
+    let mut entries = BTreeMap::new();
+    for entry in array(document.value(), "signatures") {
+        let signer = text(entry, "signer");
+        if entries.insert(signer, text(entry, "signature")).is_some() {
+            return Err(SignatureError::DuplicateSigner(signer.into()));
+        }
+    }
+    Ok(entries)
+}
+
+fn array<'a>(value: &'a Value, field: &str) -> &'a [Value] {
+    value[field].as_array().expect("validated Appendix A array")
+}
+
+fn text<'a>(value: &'a Value, field: &str) -> &'a str {
+    value[field].as_str().expect("validated Appendix A string")
+}
+
+fn public_key(key: &str) -> Result<PublicKey, SignatureError> {
+    PublicKey::from_openssh(key.trim()).map_err(|_| SignatureError::InvalidPublicKey)
+}
+
+fn verify(key: &PublicKey, canonical: &str, armored: &str) -> Result<(), SignatureError> {
+    let signature = SshSig::from_pem(armored).map_err(|_| SignatureError::InvalidSignature)?;
+    key.verify(NAMESPACE, canonical.as_bytes(), &signature)
+        .map_err(|_| SignatureError::InvalidSignature)
+}
