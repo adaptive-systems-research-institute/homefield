@@ -1,0 +1,46 @@
+# Synthetic catalog for revoking a publicly exposed credential.
+kind: action_type
+spec: adf/0.1
+id: revoke_credential
+verb: deny
+target: identity
+arguments: {}
+function: evict
+technique: Credential Revocation
+preconditions: []
+effect: The credential can no longer authenticate.
+changes_state: true
+reversibility:
+  restore: none
+  persistence: until_undone
+  undo: null
+  undo_effort: procedure
+  undo_window: none
+  tested_on: []
+preparation: []
+disruption: one
+destroys_value: true
+no_value_for: [credential.public]
+loss_while_in_force: Workloads using the credential need a replacement.
+residue: []
+reach: dependents
+reach_count: null
+verification: null
+unverifiable: A token the issuer has already issued can remain valid until it expires.
+lease: none
+rate_limit: 10
+fallback: null
+on_adf_failure: hold
+replaces: null
+signatures: []
+---
+kind: finding_class
+spec: adf/0.1
+id: credential.public
+subject: [identity]
+producers:
+  - {id: 'check:public-credential-scan', deterministic: true}
+  - {id: 'agent:repo-reader', deterministic: false}
+  - {id: 'agent:paste-reader', deterministic: false}
+replaces: null
+signatures: []

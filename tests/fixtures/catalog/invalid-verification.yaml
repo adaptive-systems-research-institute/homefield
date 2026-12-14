@@ -1,0 +1,30 @@
+kind: action_type
+spec: adf/0.1
+id: inventory_host
+verb: query
+target: host
+arguments: {}
+function: detect
+preconditions: []
+effect: The system reads the host inventory.
+changes_state: false
+reversibility:
+  restore: exact
+  persistence: ends_by_itself
+  undo: null
+  undo_effort: automatic
+  undo_window: none
+  tested_on: [server]
+preparation: []
+disruption: none
+destroys_value: false
+no_value_for: []
+loss_while_in_force: ''
+residue: []
+reach: target
+verification: principal.is_maintainer
+unverifiable: null
+lease: none
+on_adf_failure: hold
+replaces: null
+signatures: []

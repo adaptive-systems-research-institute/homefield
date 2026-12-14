@@ -385,11 +385,42 @@ fn validate_relationships(
                     "supply either a verification condition or a reason",
                 ));
             }
+            if object["unverifiable"]
+                .as_str()
+                .is_some_and(|reason| reason.trim().is_empty())
+            {
+                return Err(invalid("unverifiable", "expected a reason"));
+            }
+            let preconditions = object["preconditions"]
+                .as_array()
+                .expect("validated preconditions");
+            for (index, condition) in preconditions.iter().enumerate() {
+                super::condition::validate(condition.as_str().expect("validated condition text"))
+                    .map_err(|error| {
+                    FormatError::invalid(kind, &format!("{path}/preconditions/{index}"), error)
+                })?;
+            }
+            if let Some(source) = object["verification"].as_str() {
+                super::condition::validate(source).map_err(|error| {
+                    FormatError::invalid(kind, &child(path, "verification"), error)
+                })?;
+            }
+            let preparations = object["preparation"]
+                .as_array()
+                .expect("validated preparations");
+            for (index, entry) in preparations.iter().enumerate() {
+                let name = entry["confirmed_by"].as_str().expect("validated fact name");
+                if is_asset_field(name) {
+                    let field = format!("{path}/preparation/{index}/confirmed_by");
+                    return Err(FormatError::invalid(
+                        kind,
+                        &field,
+                        "expected a fact name, found a reserved asset field",
+                    ));
+                }
+            }
         }
         Kind::Asset => {
-            let fields = def("asset")["properties"]
-                .as_object()
-                .expect("asset fields");
             let mut names = BTreeSet::new();
             for (index, fact) in object["facts"]
                 .as_array()
@@ -398,13 +429,24 @@ fn validate_relationships(
                 .enumerate()
             {
                 let name = fact["name"].as_str().expect("validated fact name");
-                if fields.contains_key(name) || !names.insert(name) {
+                if is_asset_field(name) || !names.insert(name) {
                     let field = format!("{path}/facts/{index}/name");
                     return Err(FormatError::invalid(
                         kind,
                         &field,
                         "fact name matches an asset field or another fact",
                     ));
+                }
+            }
+        }
+        Kind::FindingClass => {
+            let producers = object["producers"].as_array().expect("validated producers");
+            let mut ids = BTreeSet::new();
+            for (index, producer) in producers.iter().enumerate() {
+                let id = producer["id"].as_str().expect("validated producer ID");
+                if !ids.insert(id) {
+                    let field = format!("{path}/producers/{index}/id");
+                    return Err(FormatError::invalid(kind, &field, "duplicate producer"));
                 }
             }
         }
@@ -456,6 +498,10 @@ fn validate_relationships(
         _ => {}
     }
     Ok(())
+}
+
+fn is_asset_field(name: &str) -> bool {
+    def("asset")["properties"].get(name).is_some()
 }
 
 fn validate_decision(

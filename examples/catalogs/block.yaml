@@ -1,0 +1,80 @@
+# Synthetic catalog for the partner-address block and its undo.
+kind: action_type
+spec: adf/0.1
+id: block_ip
+verb: deny
+target: ip_address
+arguments: {where: asset}
+function: isolate
+technique: Inbound Traffic Filtering
+preconditions: []
+effect: The selected service drops connections from the address.
+changes_state: true
+reversibility:
+  restore: exact
+  persistence: until_undone
+  undo: unblock_ip
+  undo_effort: automatic
+  undo_window: none
+  tested_on: [ip_address, outside_address]
+preparation: []
+disruption: outside
+destroys_value: false
+no_value_for: []
+loss_while_in_force: The address loses access to the selected service.
+residue: [warning]
+reach: dependents
+reach_count: null
+verification: resource.blocked
+unverifiable: null
+lease: 10m
+rate_limit: 30
+fallback: null
+on_adf_failure: hold
+replaces: null
+signatures: []
+---
+kind: action_type
+spec: adf/0.1
+id: unblock_ip
+verb: allow
+target: ip_address
+arguments: {where: asset}
+function: restore
+technique: null
+preconditions: [resource.blocked]
+effect: The selected service removes the block on the address.
+changes_state: true
+reversibility:
+  restore: exact
+  persistence: until_undone
+  undo: block_ip
+  undo_effort: automatic
+  undo_window: none
+  tested_on: [ip_address, outside_address]
+preparation: []
+disruption: outside
+destroys_value: false
+no_value_for: []
+loss_while_in_force: ''
+residue: []
+reach: dependents
+reach_count: null
+verification: '!resource.blocked'
+unverifiable: null
+lease: none
+rate_limit: 30
+fallback: null
+on_adf_failure: hold
+lock: A1
+replaces: null
+signatures: []
+---
+kind: finding_class
+spec: adf/0.1
+id: auth.bruteforce
+subject: [ip_address]
+producers:
+  - {id: 'rule:failed-logins-threshold', deterministic: true}
+replaces: null
+signatures: []
