@@ -12,20 +12,28 @@ use crate::{
     formats::{Document, Kind, Value},
 };
 
-pub(super) struct Findings(PathBuf);
+pub(crate) struct Findings(PathBuf);
 
-pub(super) struct Entry {
-    pub(super) document: Document,
-    pub(super) producer: String,
+pub(crate) struct Entry {
+    pub(crate) document: Document,
+    pub(crate) producer: String,
 }
 
 impl Findings {
-    pub(super) fn open(root: &Path) -> io::Result<Self> {
-        let directory = root.join("findings");
-        if !directory.exists() {
-            fs::create_dir(&directory)?;
+    pub(crate) fn view(root: &Path, shadow: bool) -> Self {
+        Self(root.join(if shadow {
+            "shadow-findings"
+        } else {
+            "findings"
+        }))
+    }
+
+    pub(super) fn open(root: &Path, shadow: bool) -> io::Result<Self> {
+        let store = Self::view(root, shadow);
+        if !store.0.exists() {
+            fs::create_dir(&store.0)?;
         }
-        Ok(Self(directory))
+        Ok(store)
     }
 
     pub(super) fn submit(&self, finding: &Document, producer: &str) -> io::Result<()> {
@@ -68,7 +76,7 @@ impl Findings {
             .collect()
     }
 
-    pub(super) fn list(&self) -> io::Result<Vec<Entry>> {
+    pub(crate) fn list(&self) -> io::Result<Vec<Entry>> {
         let mut entries = Vec::new();
         for path in fs::read_dir(&self.0)? {
             let path = path?.path();

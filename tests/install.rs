@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeMap,
     ffi::OsStr,
     fs,
     io::Write,
@@ -7,8 +8,20 @@ use std::{
     time::SystemTime,
 };
 
-use chrono::{DateTime, SecondsFormat, Utc};
-use homefield::authority::canonical::{document_hash, sha256};
+use chrono::{DateTime, Duration, SecondsFormat, Utc};
+use homefield::{
+    authority::{
+        canonical::{document_hash, sha256},
+        signatures::LedgerKey,
+        store::AuthorityStore,
+    },
+    estate::store::EstateStore,
+    formats::{Document, parse_document},
+    gate::decide::{RequestInput, RuntimeSnapshot},
+    ledger::{GateRequest, export_a9},
+    properties::first_estate::fact_schema,
+    shadow::{Cost, Evaluation, Harness},
+};
 use serde_json::{Value, json};
 
 struct Fixture {
@@ -152,6 +165,19 @@ impl Fixture {
         assert!(output.contains("Head matches the independent checkpoint."));
         output
     }
+
+    fn records(&self) -> Vec<Value> {
+        let key =
+            LedgerKey::from_openssh(&fs::read_to_string(self.root.join("ledger.pub")).unwrap())
+                .unwrap();
+        let mut output = Vec::new();
+        export_a9(&self.root.join("evidence"), &key, &mut output).unwrap();
+        String::from_utf8(output)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
 }
 
 fn key(path: PathBuf) -> PathBuf {
@@ -234,7 +260,15 @@ fn one_owner_bootstraps_checks_decides_and_preserves_a_stop_on_reinstall() {
     let first = fixture.sign_draft("signers");
     let record = value(fixture.use_install("bootstrap", &[first.as_os_str()]));
     assert_eq!(record["sequence"], 1);
-    assert_eq!(fixture.verify(&first, &record).lines().count(), 2);
+    let records = fixture.records();
+    assert_eq!(records.len(), 2);
+    assert_eq!(records[0], record);
+    assert_eq!(records[1]["event"], "decided");
+    assert_eq!(records[1]["document"]["shadow"], true);
+    assert_eq!(records[1]["document"]["outcome"], "allow");
+    assert_eq!(fixture.verify(&first, &records[1]).lines().count(), 2);
+    success(fixture.use_install("bootstrap", &[first.as_os_str()]));
+    assert_eq!(fixture.records(), records);
 
     let map = value(fixture.use_install("map", &[]));
     assert!(
@@ -354,7 +388,7 @@ fn one_owner_bootstraps_checks_decides_and_preserves_a_stop_on_reinstall() {
     assert!(
         fixture
             .verify(&first, &active)
-            .contains("Verified 12 local records.")
+            .contains("Verified 13 local records.")
     );
 
     let inspection = value(fixture.use_install("inspect", &[]));
@@ -407,6 +441,14 @@ fn contains_private_key(directory: &Path, key: &[u8]) -> bool {
 fn first_defaults_apply_the_new_threshold_to_subsequent_changes() {
     let fixture = Fixture::new();
     success(fixture.install(&fixture.owner));
+    let defaults_path = fixture.draft("defaults");
+    let mut defaults = documents(&defaults_path);
+    defaults["signatures_needed"] = json!(2);
+    fs::write(&defaults_path, defaults.to_string()).unwrap();
+    let action_path = fixture.draft("action_type-inspect_service");
+    let mut action = documents(&action_path);
+    action["lock"] = json!("A1");
+    fs::write(&action_path, action.to_string()).unwrap();
     let first = fixture.sign_draft("signers");
     success(fixture.use_install("bootstrap", &[first.as_os_str()]));
 
@@ -421,19 +463,13 @@ fn first_defaults_apply_the_new_threshold_to_subsequent_changes() {
     let signers = fixture.sign(&fixture.owner, "person:owner", &signers);
     success(fixture.use_install("activate", &[signers.as_os_str()]));
 
-    let mut defaults = documents(&fixture.draft("defaults"));
-    defaults["signatures_needed"] = json!(2);
-    let defaults = fixture.draft_file("higher-defaults.json", defaults);
-    let defaults = fixture.sign(&fixture.owner, "person:owner", &defaults);
+    let defaults = fixture.sign_draft("defaults");
     assert_eq!(
         value(fixture.use_install("activate", &[defaults.as_os_str()]))["event"],
         "activated"
     );
 
-    let mut draft = documents(&fixture.draft("action_type-inspect_service"));
-    draft["lock"] = json!("A1");
-    let action = fixture.draft_file("locked-action.json", draft);
-    let action = fixture.sign(&fixture.owner, "person:owner", &action);
+    let action = fixture.sign_draft("action_type-inspect_service");
     rejected(fixture.use_install("activate", &[action.as_os_str()]), "2");
     let action = fixture.sign(&fixture.other, "person:second", &action);
     rejected(
@@ -456,6 +492,488 @@ fn first_defaults_apply_the_new_threshold_to_subsequent_changes() {
     assert!(
         fixture
             .verify(&first, &receipt)
-            .contains("Verified 4 local records.")
+            .contains("Verified 5 local records.")
+    );
+}
+
+fn harness(version: u8) -> Value {
+    json!({
+        "agent": "agent:planner",
+        "model": "fixture-model",
+        "harness": "fixture-harness 1",
+        "settings_digest": sha256(&[version]),
+    })
+}
+
+fn stage(fixture: &Fixture, name: &str, candidate: Value, version: u8, outcome: &str) -> PathBuf {
+    let trial = json!({
+        "request": documents(&fixture.request),
+        "owner_outcome": outcome,
+        "cost": {"tokens": 123, "seconds": 4},
+    });
+    let plan = fixture.draft_file(
+        &format!("plan-{name}.json"),
+        json!({
+            "target": "service:website",
+            "harness": harness(version),
+            "candidate": candidate,
+            "trials": [trial.clone(), trial],
+        }),
+    );
+    let report = value(fixture.use_install("shadow-stage", &[plan.as_os_str()]));
+    fixture.draft_file(&format!("report-{name}.json"), report)
+}
+
+#[test]
+fn rollout_requires_current_scoped_comparisons_and_external_policy_signatures() {
+    let fixture = Fixture::new();
+    success(fixture.install(&fixture.owner));
+    let first = fixture.sign_draft("signers");
+    success(fixture.use_install("bootstrap", &[first.as_os_str()]));
+    for draft in [
+        "defaults",
+        "action_type-inspect_service",
+        "finding_class-property.first-estate",
+    ] {
+        success(fixture.use_install("activate", &[fixture.sign_draft(draft).as_os_str()]));
+    }
+    let before = value(fixture.use_install("map", &[]));
+    let initial_policy = value(fixture.use_install("inspect", &[]))["policy_digest"].clone();
+    let mut new_action = documents(&fixture.draft("action_type-inspect_service"));
+    new_action["id"] = json!("inspect_new_service");
+    fs::write(
+        fixture.draft("action_type-inspect_new_service"),
+        new_action.to_string(),
+    )
+    .unwrap();
+    let new_action = fixture.sign_draft("action_type-inspect_new_service");
+    rejected(
+        fixture.use_install("activate", &[new_action.as_os_str()]),
+        "requires a passing",
+    );
+    let property_path = fixture.draft("property-no-public-management");
+    let mut edited_property = documents(&property_path);
+    edited_property["statement"] = json!("A new statement after the bootstrap observation.");
+    fs::write(&property_path, edited_property.to_string()).unwrap();
+    let edited_property = fixture.sign_draft("property-no-public-management");
+    rejected(
+        fixture.use_install("activate", &[edited_property.as_os_str()]),
+        "requires a passing",
+    );
+    let property_plan = |name: &str, candidate: Value, expected: &str| {
+        let plan = fixture.draft_file(
+            &format!("{name}-plan.json"),
+            json!({
+                "target": "service:website", "harness": harness(1),
+                "candidate": {"policy": candidate}, "owner_property": expected,
+                "trials": [{"request": documents(&fixture.request), "owner_outcome": "allow",
+                    "cost": {"tokens": 0, "seconds": 0}}],
+            }),
+        );
+        let report = value(fixture.use_install("shadow-stage", &[plan.as_os_str()]));
+        fixture.draft_file(&format!("{name}-report.json"), report)
+    };
+    let excluded = property_plan("excluded", documents(&edited_property), "passed");
+    let compare_property =
+        |path: &Path| value(fixture.use_install("shadow-compare", &[path.as_os_str()]));
+    assert_eq!(compare_property(&excluded)["passed"], false);
+    let mut included = documents(&edited_property);
+    included["scope"] = json!("resource.type == \"service\"");
+    included["check"] = json!("resource.criticality == 1");
+    let disagreement = property_plan("disagreement", included.clone(), "passed");
+    assert_eq!(compare_property(&disagreement)["passed"], false);
+    let success_report = property_plan("violation", included.clone(), "violated");
+    let comparison = compare_property(&success_report);
+    assert_eq!(comparison["passed"], true);
+    assert_eq!(comparison["property"]["report"]["selected_count"], 1);
+    assert_eq!(
+        comparison["property"]["report"]["findings"][0]["subject"],
+        "service:website"
+    );
+    let mut altered = documents(&success_report);
+    altered["run"]["property"]["owner_outcome"] = json!("passed");
+    let altered = fixture.draft_file("altered-property-report.json", altered);
+    rejected(
+        fixture.use_install("shadow-compare", &[altered.as_os_str()]),
+        "signed evidence",
+    );
+    let mut draft = documents(&fixture.draft("action_type-inspect_service"));
+    draft["replaces"] = json!(document_hash(&draft).unwrap());
+    draft["effect"] = json!("Read the current service record.");
+    let proposal = fixture.draft_file("proposal.json", draft.clone());
+    let signed = fixture.sign(&fixture.owner, "person:owner", &proposal);
+    let candidate = json!({"policy": draft});
+
+    rejected(
+        fixture.use_install("activate", &[signed.as_os_str()]),
+        "requires a passing",
+    );
+    let mut scoped = candidate.clone();
+    scoped["policy"]["arguments"]["peer"] = json!("asset");
+    let mut request = documents(&fixture.request);
+    request["arguments"]["peer"] = json!("service:management");
+    let outside = fixture.draft_file(
+        "outside-scope.json",
+        json!({
+            "target": "service:website",
+            "harness": harness(1),
+            "candidate": scoped,
+            "trials": [{
+                "request": request, "owner_outcome": "allow",
+                "cost": {"tokens": 123, "seconds": 4},
+            }],
+        }),
+    );
+    rejected(
+        fixture.use_install("shadow-stage", &[outside.as_os_str()]),
+        "outside its scope",
+    );
+    let failed = stage(&fixture, "failed", candidate.clone(), 1, "advise");
+    let failed_result = value(fixture.use_install("shadow-compare", &[failed.as_os_str()]));
+    assert_eq!(failed_result["passed"], false);
+    rejected(
+        fixture.use_install(
+            "activate",
+            &[
+                signed.as_os_str(),
+                OsStr::new("--stage"),
+                failed.as_os_str(),
+            ],
+        ),
+        "did not pass",
+    );
+    let first_run = stage(&fixture, "one", candidate.clone(), 1, "allow");
+    let second_run = stage(&fixture, "two", candidate, 2, "allow");
+    let compare = |path: &Path| value(fixture.use_install("shadow-compare", &[path.as_os_str()]));
+    let one = compare(&first_run);
+    let two = compare(&second_run);
+    assert_eq!(one["passed"], true);
+    assert_eq!(two["passed"], true);
+    assert_ne!(one["run"], two["run"]);
+    assert_ne!(one["harness"], two["harness"]);
+    assert_eq!(one["target"], two["target"]);
+    for index in 0..2 {
+        assert_eq!(
+            one["comparisons"][index]["request_hash"],
+            two["comparisons"][index]["request_hash"]
+        );
+        assert_ne!(
+            one["comparisons"][index]["decision"],
+            two["comparisons"][index]["decision"]
+        );
+        assert_eq!(
+            one["comparisons"][index]["cost"],
+            json!({"tokens": 123, "seconds": 4})
+        );
+    }
+    assert_eq!(value(fixture.use_install("map", &[])), before);
+    assert_eq!(
+        value(fixture.use_install("inspect", &[]))["policy_digest"],
+        initial_policy
+    );
+    let mut forged = documents(&second_run);
+    forged["decisions"][0] = documents(&first_run)["decisions"][0].clone();
+    let forged = fixture.draft_file("forged.json", forged);
+    rejected(
+        fixture.use_install("shadow-compare", &[forged.as_os_str()]),
+        "signed evidence",
+    );
+    rejected(
+        fixture.use_install(
+            "activate",
+            &[
+                proposal.as_os_str(),
+                OsStr::new("--stage"),
+                second_run.as_os_str(),
+            ],
+        ),
+        "signature",
+    );
+
+    let detection = fixture.draft_file("detection.json", json!({"event": "sample"}));
+    let artifact = json!({"artifact": sha256(&fs::read(&detection).unwrap())});
+    let detection_report = stage(&fixture, "detection", artifact, 1, "allow");
+    let config = fixture.draft_file("harness.json", harness(1));
+    let other_config = fixture.draft_file("other-harness.json", harness(2));
+    let verify = |path: &Path, harness: &Path| {
+        fixture.use_install(
+            "shadow-verify",
+            &[
+                path.as_os_str(),
+                harness.as_os_str(),
+                detection_report.as_os_str(),
+            ],
+        )
+    };
+    assert_eq!(value(verify(&detection, &config))["passed"], true);
+    rejected(
+        verify(&detection, &other_config),
+        "different candidate or harness",
+    );
+    rejected(verify(&proposal, &config), "different candidate or harness");
+    success(fixture.use_install(
+        "activate",
+        &[
+            signed.as_os_str(),
+            OsStr::new("--stage"),
+            second_run.as_os_str(),
+        ],
+    ));
+    rejected(verify(&detection, &config), "policy in force changed");
+    let mut request = documents(&fixture.request);
+    request["action_type"] = json!("inspect_new_service");
+    let plan = fixture.draft_file(
+        "new-content-stage.json",
+        json!({
+            "target": "service:website",
+            "harness": harness(1),
+            "candidate": {"policy": documents(&new_action)},
+            "trials": [{
+                "request": request, "owner_outcome": "allow",
+                "cost": {"tokens": 123, "seconds": 4},
+            }],
+        }),
+    );
+    let report = value(fixture.use_install("shadow-stage", &[plan.as_os_str()]));
+    let report = fixture.draft_file("new-content-report.json", report);
+    success(fixture.use_install(
+        "activate",
+        &[
+            new_action.as_os_str(),
+            OsStr::new("--stage"),
+            report.as_os_str(),
+        ],
+    ));
+    let report = property_plan("current-property", included.clone(), "violated");
+    let property = fixture.draft_file("staged-property.json", included);
+    let property = fixture.sign(&fixture.owner, "person:owner", &property);
+    success(fixture.use_install(
+        "activate",
+        &[
+            property.as_os_str(),
+            OsStr::new("--stage"),
+            report.as_os_str(),
+        ],
+    ));
+    assert!(
+        fixture
+            .records()
+            .iter()
+            .all(|record| record["event"] != "carried_out")
+    );
+}
+
+fn parsed(value: &Value) -> Document {
+    parse_document(&value.to_string()).unwrap()
+}
+
+#[test]
+fn shadow_rates_follow_each_run_and_leave_the_live_history_unchanged() {
+    let fixture = Fixture::new();
+    success(fixture.install(&fixture.owner));
+    let defaults_path = fixture.draft("defaults");
+    let mut defaults = documents(&defaults_path);
+    defaults["matrix"]["moderate"]["single"] = json!("A2");
+    fs::write(&defaults_path, defaults.to_string()).unwrap();
+    let action_path = fixture.draft("action_type-inspect_service");
+    let mut action = documents(&action_path);
+    action["changes_state"] = json!(true);
+    action["lease"] = json!("10m");
+    action["rate_limit"] = json!(4);
+    action["reversibility"]["tested_on"] = json!(["service"]);
+    fs::write(&action_path, action.to_string()).unwrap();
+    success(fixture.use_install("bootstrap", &[fixture.sign_draft("signers").as_os_str()]));
+    success(fixture.use_install("activate", &[fixture.sign_draft("defaults").as_os_str()]));
+    let signed = fixture.sign_draft("action_type-inspect_service");
+    let request = documents(&fixture.request);
+    let witnesses = fixture.draft_file("witnesses.json", json!([request.clone()]));
+    success(fixture.use_install(
+        "activate",
+        &[
+            signed.as_os_str(),
+            OsStr::new("--witnesses"),
+            witnesses.as_os_str(),
+        ],
+    ));
+    let active = || {
+        value(fixture.use_install(
+            "decide",
+            &[fixture.request.as_os_str(), OsStr::new("--active")],
+        ))
+    };
+    let has_count = |record: &Value, count: u64| {
+        assert!(
+            record["document"]["reasons"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(format!(
+                    "the hourly count for inspect_service was {count} before this decision"
+                ))),
+            "{record}"
+        );
+    };
+    has_count(&active(), 0);
+    let before = fs::read(&fixture.export).unwrap();
+    let at = fixture.records().last().unwrap()["recorded"]
+        .as_str()
+        .unwrap()
+        .parse::<DateTime<Utc>>()
+        .unwrap();
+    let key =
+        LedgerKey::from_openssh(&fs::read_to_string(fixture.root.join("ledger.pub")).unwrap())
+            .unwrap();
+    let mut authority = AuthorityStore::open(
+        &fixture.root,
+        "person:owner",
+        ["component:local-owner-cli".to_owned()],
+        &key,
+        ssh_key::PrivateKey::read_openssh_file(fixture.root.join("ledger")).unwrap(),
+    )
+    .unwrap();
+    let restriction = authority
+        .restrict(
+            "rate-demo",
+            json!({"rate_limit": {"action_type": "inspect_service", "limit": 2}}),
+            "component:local-owner-cli",
+            at,
+        )
+        .unwrap();
+    let (_, snapshot) = EstateStore::open(fixture.root.join("estate"))
+        .unwrap()
+        .snapshot_at(at)
+        .unwrap()
+        .unwrap();
+    let schema = fact_schema().unwrap();
+    let class = parsed(&documents(
+        &fixture.draft("finding_class-property.first-estate"),
+    ));
+    let property = documents(&fixture.draft("property-no-public-management"));
+    let original = parsed(&property);
+    let mut property = property;
+    property["statement"] = json!("Revised wording for the unused proposal");
+    let edited = parsed(&property);
+    let original_policy = authority
+        .compile_shadow(&schema, at, &[&class, &original])
+        .unwrap();
+    let edited_policy = authority
+        .compile_shadow(&schema, at, &[&class, &edited])
+        .unwrap();
+    assert_ne!(
+        original_policy.policy_digest(),
+        edited_policy.policy_digest()
+    );
+    assert_eq!(
+        original_policy.compiled_digest(),
+        edited_policy.compiled_digest()
+    );
+    let initial_live = authority.compile(&schema, at).unwrap();
+    let mut members = initial_live.member_hashes().to_vec();
+    assert!(members.contains(&document_hash(&restriction.value()["document"]).unwrap()));
+    assert!(!members.contains(&document_hash(original.value()).unwrap()));
+    members.extend([
+        document_hash(class.value()).unwrap(),
+        document_hash(original.value()).unwrap(),
+    ]);
+    members.sort_unstable();
+    assert_eq!(original_policy.member_hashes(), members);
+    assert_eq!(
+        original_policy.policy_digest(),
+        sha256(&serde_json::to_vec(&members).unwrap())
+    );
+
+    let rechecks = BTreeMap::new();
+    let mut runs = [Evaluation::default(), Evaluation::default()];
+    for (index, evaluation) in runs.iter_mut().enumerate() {
+        let harness: Harness = serde_json::from_value(harness(index as u8 + 1)).unwrap();
+        let attribution = harness.attribution(Cost {
+            tokens: 123,
+            seconds: 4,
+        });
+        for (elapsed, count, outcome) in [
+            (0, 0, "allow"),
+            (0, 1, "allow"),
+            (0, 2, "require_approval"),
+            (300, 2, "require_approval"),
+            (3599, 2, "require_approval"),
+            (3600, 0, "allow"),
+        ] {
+            let now = at + Duration::seconds(elapsed);
+            let policy = authority
+                .compile_shadow(&schema, now, &[&class, &original])
+                .unwrap();
+            let record = evaluation
+                .decide(
+                    &mut authority,
+                    GateRequest {
+                        now,
+                        policy: Ok(&policy),
+                        request: RequestInput::Decoded(&request),
+                        runtime: RuntimeSnapshot {
+                            pause: Some(false),
+                            hourly_count: None,
+                            ledger_writable: true,
+                            rechecks: &rechecks,
+                        },
+                        asking: None,
+                    },
+                    &attribution,
+                    || Ok(Some(&snapshot)),
+                    |_| None,
+                    None,
+                )
+                .unwrap();
+            has_count(record.value(), count);
+            assert_eq!(record.value()["document"]["outcome"], outcome);
+            assert_eq!(record.value()["document"]["shadow"], true);
+        }
+    }
+    for level in ["A0", "A1", "A2", "A3"] {
+        let mut defaults = documents(&fixture.draft("defaults"));
+        for band in ["low", "moderate", "high"] {
+            for strength in ["single", "corroborated", "mechanical"] {
+                defaults["matrix"][band][strength] = json!(level);
+            }
+        }
+        let proposed = parsed(&defaults);
+        let policy = authority.compile_shadow(&schema, at, &[&proposed]).unwrap();
+        let record = Evaluation::default()
+            .decide(
+                &mut authority,
+                GateRequest {
+                    now: at,
+                    policy: Ok(&policy),
+                    request: RequestInput::Decoded(&request),
+                    runtime: RuntimeSnapshot {
+                        pause: Some(false),
+                        hourly_count: None,
+                        ledger_writable: true,
+                        rechecks: &rechecks,
+                    },
+                    asking: None,
+                },
+                &serde_json::from_value::<Harness>(harness(1))
+                    .unwrap()
+                    .attribution(Cost {
+                        tokens: 0,
+                        seconds: 0,
+                    }),
+                || Ok(Some(&snapshot)),
+                |_| None,
+                None,
+            )
+            .unwrap();
+        assert_eq!(record.value()["document"]["autonomy"], level);
+    }
+    let final_live = authority.compile(&schema, at).unwrap();
+    assert_eq!(initial_live.policy_digest(), final_live.policy_digest());
+    assert_eq!(initial_live.compiled_digest(), final_live.compiled_digest());
+    drop(authority);
+    has_count(&active(), 1);
+    assert_eq!(fs::read(&fixture.export).unwrap(), before);
+    assert!(
+        fixture
+            .records()
+            .iter()
+            .all(|record| record["event"] != "carried_out")
     );
 }

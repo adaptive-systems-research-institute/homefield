@@ -1,5 +1,6 @@
 pub(crate) mod install;
 mod owner;
+mod shadow;
 
 use std::{
     env,
@@ -37,7 +38,12 @@ pub fn run() -> ExitCode {
         }
         #[cfg(unix)]
         [command, root, socket] if command == "mcp-serve" => {
-            run_mcp(Path::new(root), Path::new(socket)).map(|()| ExitCode::SUCCESS)
+            run_mcp(Path::new(root), Path::new(socket), None).map(|()| ExitCode::SUCCESS)
+        }
+        #[cfg(unix)]
+        [command, root, socket, flag, harness] if command == "mcp-serve" && flag == "--shadow" => {
+            run_mcp(Path::new(root), Path::new(socket), Some(Path::new(harness)))
+                .map(|()| ExitCode::SUCCESS)
         }
         #[cfg(unix)]
         [command, socket, token, uid] if command == "mcp-connect" => {
@@ -101,7 +107,10 @@ fn usage() -> ExitCode {
          homefield map <dir> [inventory-export]\n       \
          homefield check <dir> [--active]\n       \
          homefield decide <dir> <request|-> [--active]\n       \
-         homefield activate <dir> <signed-policy> [--witnesses <request-list>]\n       \
+         homefield activate <dir> <signed-policy> [--stage <report>] [--witnesses <request-list>]\n       \
+         homefield shadow-stage <dir> <plan>\n       \
+         homefield shadow-compare <dir> <report>\n       \
+         homefield shadow-verify <dir> <artifact> <harness> <report>\n       \
          homefield grant <dir> <signed-grant> [loss-statement-file] [--witnesses <request-list>]\n       \
          homefield pause <dir> <restriction-id>\n       \
          homefield lift <dir> <signed-lift> [--witnesses <request-list>]\n       \
@@ -113,19 +122,27 @@ fn usage() -> ExitCode {
     );
     #[cfg(unix)]
     eprintln!(
-        "       homefield mcp-serve <installation> <socket>\n       \
+        "       homefield mcp-serve <installation> <socket> [--shadow <harness>]\n       \
          homefield mcp-connect <socket> <token-file> <service-uid>"
     );
     ExitCode::from(2)
 }
 
 #[cfg(unix)]
-fn run_mcp(root: &Path, socket: &Path) -> CliResult<()> {
+fn run_mcp(root: &Path, socket: &Path, harness: Option<&Path>) -> CliResult<()> {
     let schema = crate::properties::first_estate::fact_schema()?;
-    tokio::runtime::Builder::new_multi_thread()
+    let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
-        .build()?
-        .block_on(crate::mcp::serve(root, socket, schema))?;
+        .build()?;
+    match harness {
+        Some(path) => runtime.block_on(crate::mcp::serve_shadow(
+            root,
+            socket,
+            schema,
+            shadow::load(path)?,
+        ))?,
+        None => runtime.block_on(crate::mcp::serve(root, socket, schema))?,
+    }
     Ok(())
 }
 

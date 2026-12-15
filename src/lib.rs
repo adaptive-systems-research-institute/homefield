@@ -11,3 +11,4 @@ pub mod ledger;
 pub mod mcp;
 pub mod properties;
 pub mod sensing;
+pub mod shadow;

@@ -391,6 +391,13 @@ fn shadow_allow_has_no_execution_path() {
     assert_eq!(record.value()["document"]["shadow"], true);
     assert!(
         ledger
+            .execute(decision_hash(&record), &ATTRIBUTION, now, |_| {
+                panic!("a shadow allow reached the credential broker or adapter")
+            })
+            .is_err()
+    );
+    assert!(
+        ledger
             .record_execution(
                 decision_hash(&record),
                 &ATTRIBUTION,

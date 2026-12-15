@@ -435,7 +435,9 @@ pub(crate) fn compile_projection<'schema, const SHADOW: bool>(
     .map_err(|error| CompileError::new(error.to_string()))?;
     let mut builder = Rules::new(facts);
     for document in documents.values() {
-        builder.document(document, &projection.digest)?;
+        // In shadow the B.4 membership can change without changing a
+        // compiled rule (for example, a proposal for an unused property).
+        builder.document(document, (!SHADOW).then_some(projection.digest.as_str()))?;
     }
     builder.finish(
         projection.member_hashes.clone(),
@@ -526,7 +528,7 @@ impl<'schema> Rules<'schema> {
         }
     }
 
-    fn document(&mut self, document: &Document, digest: &str) -> Result<(), CompileError> {
+    fn document(&mut self, document: &Document, digest: Option<&str>) -> Result<(), CompileError> {
         let value = document.value();
         let hash = hash(document)?;
         match document.kind() {
@@ -543,7 +545,7 @@ impl<'schema> Rules<'schema> {
                             origin(&hash, RuleKind::Default, level),
                             format!("context.level <= {} && context.band == {} && context.strength == {}", level as i64, band as i64, strength as i64),
                             None,
-                            Some(digest),
+                            digest,
                         )?;
                     }
                 }

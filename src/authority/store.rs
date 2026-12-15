@@ -486,6 +486,30 @@ impl AuthorityStore {
         .map_err(PolicyUnavailable::Compilation)
     }
 
+    pub(crate) fn policy_digest(&self, now: DateTime<Utc>) -> Result<String, PolicyUnavailable> {
+        self.current_signers()
+            .map_err(|_| PolicyUnavailable::Signers)?;
+        let now = policy_time(now);
+        let inputs = self.inputs(now, false)?;
+        Ok(
+            compiler::project(&inputs.revision(self.state.generation).inputs, now, &[])
+                .map_err(PolicyUnavailable::Compilation)?
+                .digest,
+        )
+    }
+
+    pub(crate) fn record_shadow<'inputs, 'estate: 'inputs>(
+        &mut self,
+        input: GateRequest<'inputs, true>,
+        attribution: &Attribution<'_>,
+        read_snapshot: impl FnOnce() -> Result<Option<&'estate Snapshot>, FormatError>,
+        read_finding: impl FnMut(&str) -> Option<(&'estate Document, &'estate str)>,
+        provenance: Option<&str>,
+    ) -> io::Result<Document> {
+        self.ledger
+            .record_shadow(input, attribution, read_snapshot, read_finding, provenance)
+    }
+
     /// Record a decision with policy read under this store's writer lock.
     pub(crate) fn record_policy_decision<'inputs, 'estate: 'inputs, const SHADOW: bool>(
         &mut self,

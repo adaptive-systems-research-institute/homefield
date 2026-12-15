@@ -78,16 +78,12 @@ pub(super) fn install(root: &Path, public_key: &Path, snapshot: &Path) -> CliRes
     let drafts = stage.join(DRAFTS);
     fs::create_dir(&drafts)?;
     write_json(&drafts.join("signers.json"), &installation.signer_draft()?)?;
-    write_json(&drafts.join("defaults.json"), &parse_document(DEFAULTS)?)?;
-    let action = parse_document(ACTION)?;
-    write_draft(&drafts, &action)?;
-    let proposals = decode_signing_draft(first_estate::PROPOSALS)?;
-    for value in proposals
-        .as_array()
-        .ok_or_else(|| invalid("expected property proposals"))?
-    {
-        let document = parse_document(&value.to_string())?;
-        write_draft(&drafts, &document)?;
+    for document in initial_proposals()? {
+        if document.kind() == Kind::Defaults {
+            write_json(&drafts.join("defaults.json"), &document)?;
+        } else {
+            write_draft(&drafts, &document)?;
+        }
     }
     File::open(&drafts)?.sync_all()?;
 
@@ -111,6 +107,18 @@ pub(super) fn install(root: &Path, public_key: &Path, snapshot: &Path) -> CliRes
         }
         Err(error) => Err(error.into()),
     }
+}
+
+pub(super) fn initial_proposals() -> CliResult<Vec<Document>> {
+    let mut documents = vec![parse_document(DEFAULTS)?, parse_document(ACTION)?];
+    let properties = decode_signing_draft(first_estate::PROPOSALS)?;
+    for value in properties
+        .as_array()
+        .ok_or_else(|| invalid("expected property proposals"))?
+    {
+        documents.push(parse_document(&value.to_string())?);
+    }
+    Ok(documents)
 }
 
 impl<'a> Installation<'a> {
@@ -173,7 +181,7 @@ impl<'a> Installation<'a> {
         Ok(self.estate()?.import(&contents)?)
     }
 
-    pub(super) fn proposals(&self, authority: &AuthorityStore) -> CliResult<Vec<Document>> {
+    pub(crate) fn proposals(&self, authority: &AuthorityStore) -> CliResult<Vec<Document>> {
         let mut documents = Vec::new();
         for entry in fs::read_dir(self.root.join(DRAFTS))? {
             let path = entry?.path();

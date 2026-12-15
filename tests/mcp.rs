@@ -249,7 +249,11 @@ impl Fixture {
     }
 
     async fn start(&self) -> Server {
-        let mut server = Server(self.command().stdout(Stdio::null()).spawn().unwrap());
+        self.start_command(self.command()).await
+    }
+
+    async fn start_command(&self, mut command: Command) -> Server {
+        let mut server = Server(command.stdout(Stdio::null()).spawn().unwrap());
         timeout(Duration::from_secs(5), async {
             while UnixStream::connect(&self.socket).await.is_err() {
                 assert!(
@@ -279,6 +283,125 @@ impl Fixture {
             "evidence_ref":sha256(b"raw-evidence-marker"),
         })
     }
+}
+
+#[tokio::test]
+async fn shadow_socket_records_the_configured_harness_and_cost() {
+    let fixture = Fixture::new();
+    let mut proposal = open_store(&fixture.root)
+        .version(homefield::formats::Kind::ActionType, ACTION)
+        .unwrap()
+        .value()
+        .clone();
+    proposal["id"] = json!("draft_inspection");
+    proposal["signatures"] = json!([]);
+    fs::write(
+        fixture
+            .root
+            .join("drafts/action_type-draft_inspection.json"),
+        proposal.to_string(),
+    )
+    .unwrap();
+    let mut finding = fixture.finding(FINDING, TARGET, SOURCE);
+    finding["class"] = json!("host.shadow");
+    fs::write(
+        fixture.root.join("drafts/finding_class-host.shadow.json"),
+        json!({
+            "kind": "finding_class", "spec": "adf/0.1", "id": "host.shadow",
+            "subject": ["host"], "producers": [{"id": READER, "deterministic": false}],
+            "replaces": null, "signatures": []
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let mut previous = None;
+    for (model, version) in [
+        ("fixture-local", "replay 1"),
+        ("fixture-hosted", "replay 2"),
+    ] {
+        let settings = sha256(version.as_bytes());
+        let harness = fixture.parent.path().join("harness.json");
+        fs::write(
+            &harness,
+            json!({"agent": PLANNER, "model": model, "harness": version, "settings_digest": settings})
+                .to_string(),
+        )
+        .unwrap();
+        let mut command = fixture.command();
+        command.arg("--shadow").arg(harness);
+        let server = fixture.start_command(command).await;
+        let mut reader = Client::connect(&fixture.socket, 1).await.unwrap();
+        let mut planner = Client::connect(&fixture.socket, 2).await.unwrap();
+        let mut other = Client::connect(&fixture.socket, 3).await.unwrap();
+        let receipt = reader.success("submit_finding", finding.clone()).await;
+        let findings = planner.success("read_findings", json!({})).await;
+        assert_eq!(findings["findings"][0]["id"], receipt["id"]);
+        assert_eq!(findings["findings"][0]["class"], "host.shadow");
+        let id = receipt["id"].as_str().unwrap().to_owned();
+        let mut request = fixture.request(TARGET, &[id]);
+        request["action_type"] = json!("draft_inspection");
+        planner
+            .rejected("request_action", request.clone(), "missing_shadow_cost")
+            .await;
+        request["cost"] = json!({"tokens": 7, "seconds": 2});
+        other
+            .rejected(
+                "request_action",
+                request.clone(),
+                "shadow_harness_identity_mismatch",
+            )
+            .await;
+        let preview = planner.success("preview_action", request.clone()).await;
+        let shadow = planner.success("request_action", request).await;
+        assert_eq!(shadow["shadow"], true);
+        assert_eq!(preview["shadow"], true);
+        assert_eq!(preview["computed"]["band"], "low");
+        assert_eq!(preview["request_hash"], shadow["request_hash"]);
+        assert_eq!(preview["policy_digest"], shadow["policy_digest"]);
+        drop(planner);
+        drop(other);
+        drop(reader);
+        drop(server);
+        let store = open_store(&fixture.root);
+        let record = store.records().last().unwrap().value();
+        let preview_record = store.records()[store.records().len() - 2].value();
+        assert_eq!(preview["id"], preview_record["document"]["id"]);
+        assert_eq!(preview_record["agent"], record["agent"]);
+        assert_eq!(preview_record["cost"], record["cost"]);
+        assert!(
+            store
+                .version(homefield::formats::Kind::ActionType, "draft_inspection")
+                .is_none()
+        );
+        assert_eq!(shadow["id"], record["document"]["id"]);
+        assert_eq!(record["agent"]["model"], model);
+        assert_eq!(record["agent"]["harness"], version);
+        assert_eq!(record["agent"]["settings_digest"], settings);
+        assert_eq!(record["cost"], json!({"tokens": 7, "seconds": 2}));
+        assert!(
+            store
+                .records()
+                .iter()
+                .all(|record| record.value()["event"] != "carried_out")
+        );
+        let reference = record["document"]["reasons"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap();
+        assert_ne!(previous.as_ref(), Some(reference));
+        previous = Some(reference.clone());
+    }
+    let _server = fixture.start().await;
+    let mut planner = Client::connect(&fixture.socket, 2).await.unwrap();
+    let mut reader = Client::connect(&fixture.socket, 1).await.unwrap();
+    reader
+        .rejected("submit_finding", finding, "invalid_finding")
+        .await;
+    assert_eq!(
+        planner.success("read_findings", json!({})).await["findings"],
+        json!([])
+    );
 }
 
 fn open_store(path: &Path) -> AuthorityStore {

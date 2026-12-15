@@ -76,6 +76,10 @@ pub(crate) fn duration(text: &str) -> bool {
         })
 }
 
+pub(crate) fn sha256_digest(text: &str) -> bool {
+    hash(text, false)
+}
+
 fn hash(text: &str, illustrative: bool) -> bool {
     let Some(digits) = text.strip_prefix("sha256:") else {
         return false;

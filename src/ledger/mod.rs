@@ -43,9 +43,15 @@ use history::{ENDED_PASS, History};
 use storage::Storage;
 
 pub(crate) const ACTION_PREVIEW_HARNESS: &str = "local-mcp-preview";
+pub(crate) const ACTION_PREVIEW_REASON: &str = "MCP action preview";
 
 pub(crate) fn is_action_preview(record: &Value) -> bool {
-    record["document"]["shadow"] == true && record["agent"]["harness"] == ACTION_PREVIEW_HARNESS
+    let decision = &record["document"];
+    decision["shadow"] == true
+        && (record["agent"]["harness"] == ACTION_PREVIEW_HARNESS
+            || decision["reasons"].as_array().is_some_and(|reasons| {
+                reasons.iter().any(|reason| reason == ACTION_PREVIEW_REASON)
+            }))
 }
 
 pub struct GateRequest<'a, const SHADOW: bool = false> {
@@ -169,7 +175,29 @@ impl<'a> Ledger<'a> {
         input: GateRequest<'inputs, SHADOW>,
         attribution: &Attribution<'_>,
         read_snapshot: impl FnOnce() -> Result<Option<&'estate Snapshot>, FormatError>,
+        read_finding: impl FnMut(&str) -> Option<(&'estate Document, &'estate str)>,
+    ) -> io::Result<Document> {
+        self.record_decision(input, attribution, read_snapshot, read_finding, None)
+    }
+
+    pub(crate) fn record_shadow<'inputs, 'estate: 'inputs>(
+        &mut self,
+        input: GateRequest<'inputs, true>,
+        attribution: &Attribution<'_>,
+        read_snapshot: impl FnOnce() -> Result<Option<&'estate Snapshot>, FormatError>,
+        read_finding: impl FnMut(&str) -> Option<(&'estate Document, &'estate str)>,
+        provenance: Option<&str>,
+    ) -> io::Result<Document> {
+        self.record_decision(input, attribution, read_snapshot, read_finding, provenance)
+    }
+
+    fn record_decision<'inputs, 'estate: 'inputs, const SHADOW: bool>(
+        &mut self,
+        input: GateRequest<'inputs, SHADOW>,
+        attribution: &Attribution<'_>,
+        read_snapshot: impl FnOnce() -> Result<Option<&'estate Snapshot>, FormatError>,
         mut read_finding: impl FnMut(&str) -> Option<(&'estate Document, &'estate str)>,
+        provenance: Option<&str>,
     ) -> io::Result<Document> {
         self.require_writable()?;
         let asking = input.asking;
@@ -245,6 +273,12 @@ impl<'a> Ledger<'a> {
                 .as_array_mut()
                 .expect("decision reasons")
                 .push(json!(format!("{ENDED_PASS}{asking}")));
+        }
+        if let Some(provenance) = provenance {
+            document["reasons"]
+                .as_array_mut()
+                .expect("decision reasons")
+                .push(json!(provenance));
         }
         let hash = document_hash(&document).map_err(invalid)?;
         let mut fields = json!({"document": document});
