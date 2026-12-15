@@ -302,6 +302,18 @@ async fn shadow_socket_records_the_configured_harness_and_cost() {
         proposal.to_string(),
     )
     .unwrap();
+    let mut finding = fixture.finding(FINDING, TARGET, SOURCE);
+    finding["class"] = json!("host.shadow");
+    fs::write(
+        fixture.root.join("drafts/finding_class-host.shadow.json"),
+        json!({
+            "kind": "finding_class", "spec": "adf/0.1", "id": "host.shadow",
+            "subject": ["host"], "producers": [{"id": READER, "deterministic": false}],
+            "replaces": null, "signatures": []
+        })
+        .to_string(),
+    )
+    .unwrap();
     let mut previous = None;
     for (model, version) in [
         ("fixture-local", "replay 1"),
@@ -318,9 +330,15 @@ async fn shadow_socket_records_the_configured_harness_and_cost() {
         let mut command = fixture.command();
         command.arg("--shadow").arg(harness);
         let server = fixture.start_command(command).await;
+        let mut reader = Client::connect(&fixture.socket, 1).await.unwrap();
         let mut planner = Client::connect(&fixture.socket, 2).await.unwrap();
         let mut other = Client::connect(&fixture.socket, 3).await.unwrap();
-        let mut request = fixture.request(TARGET, &[]);
+        let receipt = reader.success("submit_finding", finding.clone()).await;
+        let findings = planner.success("read_findings", json!({})).await;
+        assert_eq!(findings["findings"][0]["id"], receipt["id"]);
+        assert_eq!(findings["findings"][0]["class"], "host.shadow");
+        let id = receipt["id"].as_str().unwrap().to_owned();
+        let mut request = fixture.request(TARGET, &[id]);
         request["action_type"] = json!("draft_inspection");
         planner
             .rejected("request_action", request.clone(), "missing_shadow_cost")
@@ -342,6 +360,7 @@ async fn shadow_socket_records_the_configured_harness_and_cost() {
         assert_eq!(preview["policy_digest"], shadow["policy_digest"]);
         drop(planner);
         drop(other);
+        drop(reader);
         drop(server);
         let store = open_store(&fixture.root);
         let record = store.records().last().unwrap().value();
@@ -373,6 +392,16 @@ async fn shadow_socket_records_the_configured_harness_and_cost() {
         assert_ne!(previous.as_ref(), Some(reference));
         previous = Some(reference.clone());
     }
+    let _server = fixture.start().await;
+    let mut planner = Client::connect(&fixture.socket, 2).await.unwrap();
+    let mut reader = Client::connect(&fixture.socket, 1).await.unwrap();
+    reader
+        .rejected("submit_finding", finding, "invalid_finding")
+        .await;
+    assert_eq!(
+        planner.success("read_findings", json!({})).await["findings"],
+        json!([])
+    );
 }
 
 fn open_store(path: &Path) -> AuthorityStore {

@@ -16,6 +16,7 @@ use crate::{
         facts::FactSchema,
     },
     ledger::GateRequest,
+    properties::{self, AssetResult, CheckResult, Report},
 };
 
 use super::{Cost, Evaluation, Harness, invalid};
@@ -36,6 +37,9 @@ pub struct StageInput {
     harness: Harness,
     candidate: Draft,
     trials: Vec<Trial>,
+    #[serde(default)]
+    shadow_findings: bool,
+    owner_property: Option<PropertyOutcome>,
 }
 
 #[derive(Deserialize)]
@@ -62,6 +66,20 @@ enum Outcome {
     Refuse,
 }
 
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum PropertyOutcome {
+    Passed,
+    Violated,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct PropertyComparison {
+    owner_outcome: PropertyOutcome,
+    report: Report,
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Run {
@@ -73,6 +91,8 @@ struct Run {
     harness: Harness,
     candidate: Candidate,
     trials: Vec<Expected>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    property: Option<PropertyComparison>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -91,6 +111,10 @@ pub struct StageReport {
 }
 
 impl StageInput {
+    pub(crate) fn uses_shadow_findings(&self) -> bool {
+        self.shadow_findings
+    }
+
     pub fn record<'a>(
         self,
         authority: &mut AuthorityStore,
@@ -154,6 +178,51 @@ impl StageInput {
         let policy = authority
             .compile_shadow(schema, now, &proposals)
             .map_err(|error| invalid(error.reason()))?;
+        let property = match (
+            proposal.as_ref().filter(|doc| doc.kind() == Kind::Property),
+            self.owner_property,
+        ) {
+            (Some(doc), Some(owner_outcome)) => Some(PropertyComparison {
+                owner_outcome,
+                report: properties::preview_asset(
+                    policy.catalog(),
+                    schema,
+                    snapshot,
+                    doc,
+                    &self.target,
+                    now,
+                )?,
+            }),
+            (None, None) => None,
+            _ => {
+                return Err(invalid(
+                    "only a property stage requires an owner_property outcome",
+                ));
+            }
+        };
+        if let Some(class) = proposal
+            .as_ref()
+            .filter(|doc| doc.kind() == Kind::FindingClass)
+            && !self.trials.iter().any(|trial| {
+                trial.request["findings"]
+                    .as_array()
+                    .expect("validated finding IDs")
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .any(|id| {
+                        read_finding(id).is_some_and(|(finding, producer)| {
+                            finding.value()["class"] == class.value()["id"]
+                                && policy.catalog().bind_finding(finding, producer).is_ok_and(
+                                    |bound| bound.counts_for(&self.target, Some(&self.target)),
+                                )
+                        })
+                    })
+            })
+        {
+            return Err(invalid(
+                "the stage must cite a finding from the proposed class on its target",
+            ));
+        }
         for trial in &self.trials {
             if let Some(action) = trial.request["action_type"]
                 .as_str()
@@ -181,6 +250,7 @@ impl StageInput {
             harness: self.harness,
             candidate,
             trials: expected,
+            property,
         };
         let reference = run.reference()?;
         let mut evaluation = Evaluation::default();
@@ -244,7 +314,21 @@ impl StageReport {
             return Err(invalid("stage decisions are missing from the ledger"));
         }
         let mut comparisons = Vec::with_capacity(self.decisions.len());
-        let mut passed = true;
+        let mut passed = self.run.property.as_ref().is_none_or(|property| {
+            matches!(
+                (
+                    property.owner_outcome,
+                    property.report.assets.get(&self.run.target)
+                ),
+                (
+                    PropertyOutcome::Passed,
+                    Some(AssetResult::Checked(CheckResult::Passed))
+                ) | (
+                    PropertyOutcome::Violated,
+                    Some(AssetResult::Checked(CheckResult::Failed))
+                )
+            )
+        });
         for ((hash, trial), record) in self.decisions.iter().zip(&self.run.trials).zip(records) {
             let record = record.value();
             let decision = &record["document"];
@@ -285,12 +369,32 @@ impl StageReport {
         Ok(
             json!({"run": reference, "target": self.run.target, "observed": self.run.observed,
             "candidate": self.run.candidate, "harness": self.run.harness, "comparisons": comparisons,
+            "property": self.run.property,
             "passed": passed}),
         )
     }
 
     /// Gate wider use at the current baseline. Approval and policy signatures
     /// must still be checked by the consumer.
+    pub fn require_policy(
+        &self,
+        authority: &AuthorityStore,
+        now: DateTime<Utc>,
+        document: &Document,
+    ) -> io::Result<()> {
+        let digest = document_hash(document.value()).map_err(invalid)?;
+        if document.kind() == Kind::Property
+            && !self
+                .run
+                .property
+                .as_ref()
+                .is_some_and(|property| property.report.version == digest)
+        {
+            return Err(invalid("the stage did not evaluate this property version"));
+        }
+        self.require(authority, now, &Candidate::Policy(digest), None)
+    }
+
     pub fn require(
         &self,
         authority: &AuthorityStore,

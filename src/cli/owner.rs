@@ -18,7 +18,7 @@ use crate::{
     },
     ledger::{Attribution, GateRequest},
     properties::{self, Gap, PropertyStatus, first_estate},
-    shadow::{Candidate, StageReport},
+    shadow::StageReport,
 };
 
 use super::{
@@ -136,12 +136,7 @@ fn change(
             }
             if let Some(report) = stage {
                 let report: StageReport = shadow::load(report)?;
-                report.require(
-                    &authority,
-                    now,
-                    &Candidate::Policy(document_hash(document.value())?),
-                    None,
-                )?;
+                report.require_policy(&authority, now, &document)?;
             } else if policy_content
                 && authority.version(Kind::Signers, "").is_some()
                 && !shadow::observed_installation_draft(&authority, &document)?

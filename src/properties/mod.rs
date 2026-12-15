@@ -54,26 +54,53 @@ pub(crate) fn preview(
             let version = document_hash(property.value()).map_err(invalid)?;
             let (report, _) = Check::compile(schema, property)?.evaluate(
                 &version,
-                inventory,
+                inventory.as_ref(),
                 inventory_source,
                 now,
                 &BTreeSet::new(),
+                None,
             );
-            for finding in &report.findings {
-                let document = finding.document().map_err(invalid)?;
-                if !catalog
-                    .bind_finding(&document, PRODUCER)
-                    .map_err(invalid)?
-                    .is_deterministic()
-                {
-                    return Err(invalid(
-                        "property findings require a deterministic producer",
-                    ));
-                }
-            }
+            validate_preview(catalog, &report)?;
             Ok(report)
         })
         .collect()
+}
+
+pub(crate) fn preview_asset(
+    catalog: &Catalog,
+    schema: &FactSchema,
+    snapshot: &Snapshot,
+    property: &Document,
+    target: &str,
+    now: DateTime<Utc>,
+) -> io::Result<Report> {
+    let version = document_hash(property.value()).map_err(invalid)?;
+    let (report, _) = Check::compile(schema, property)?.evaluate(
+        &version,
+        Ok(snapshot),
+        "source:local-inventory",
+        now,
+        &BTreeSet::new(),
+        Some(target),
+    );
+    validate_preview(catalog, &report)?;
+    Ok(report)
+}
+
+fn validate_preview(catalog: &Catalog, report: &Report) -> io::Result<()> {
+    for finding in &report.findings {
+        let document = finding.document().map_err(invalid)?;
+        if !catalog
+            .bind_finding(&document, PRODUCER)
+            .map_err(invalid)?
+            .is_deterministic()
+        {
+            return Err(invalid(
+                "property findings require a deterministic producer",
+            ));
+        }
+    }
+    Ok(())
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -311,20 +338,22 @@ impl<C: Fn() -> DateTime<Utc>> Scheduler<C> {
         for (version, property) in original {
             let (_, passed) = Check::compile(schema, &property)?.evaluate(
                 &version,
-                &inventory,
+                inventory.as_ref(),
                 &self.inventory_source,
                 now,
                 &pending[version.as_str()],
+                None,
             );
             next.close_work(&version, passed, now);
         }
         for (version, property) in due.values() {
             let (report, passed) = Check::compile(schema, property)?.evaluate(
                 version,
-                &inventory,
+                inventory.as_ref(),
                 &self.inventory_source,
                 now,
                 pending.get(version.as_str()).unwrap_or(&no_pending),
+                None,
             );
             for finding in &report.findings {
                 let document = finding.document().map_err(invalid)?;

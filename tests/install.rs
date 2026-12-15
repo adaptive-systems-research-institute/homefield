@@ -530,7 +530,11 @@ fn rollout_requires_current_scoped_comparisons_and_external_policy_signatures() 
     success(fixture.install(&fixture.owner));
     let first = fixture.sign_draft("signers");
     success(fixture.use_install("bootstrap", &[first.as_os_str()]));
-    for draft in ["defaults", "action_type-inspect_service"] {
+    for draft in [
+        "defaults",
+        "action_type-inspect_service",
+        "finding_class-property.first-estate",
+    ] {
         success(fixture.use_install("activate", &[fixture.sign_draft(draft).as_os_str()]));
     }
     let before = value(fixture.use_install("map", &[]));
@@ -555,6 +559,43 @@ fn rollout_requires_current_scoped_comparisons_and_external_policy_signatures() 
     rejected(
         fixture.use_install("activate", &[edited_property.as_os_str()]),
         "requires a passing",
+    );
+    let property_plan = |name: &str, candidate: Value, expected: &str| {
+        let plan = fixture.draft_file(
+            &format!("{name}-plan.json"),
+            json!({
+                "target": "service:website", "harness": harness(1),
+                "candidate": {"policy": candidate}, "owner_property": expected,
+                "trials": [{"request": documents(&fixture.request), "owner_outcome": "allow",
+                    "cost": {"tokens": 0, "seconds": 0}}],
+            }),
+        );
+        let report = value(fixture.use_install("shadow-stage", &[plan.as_os_str()]));
+        fixture.draft_file(&format!("{name}-report.json"), report)
+    };
+    let excluded = property_plan("excluded", documents(&edited_property), "passed");
+    let compare_property =
+        |path: &Path| value(fixture.use_install("shadow-compare", &[path.as_os_str()]));
+    assert_eq!(compare_property(&excluded)["passed"], false);
+    let mut included = documents(&edited_property);
+    included["scope"] = json!("resource.type == \"service\"");
+    included["check"] = json!("resource.criticality == 1");
+    let disagreement = property_plan("disagreement", included.clone(), "passed");
+    assert_eq!(compare_property(&disagreement)["passed"], false);
+    let success_report = property_plan("violation", included.clone(), "violated");
+    let comparison = compare_property(&success_report);
+    assert_eq!(comparison["passed"], true);
+    assert_eq!(comparison["property"]["report"]["selected_count"], 1);
+    assert_eq!(
+        comparison["property"]["report"]["findings"][0]["subject"],
+        "service:website"
+    );
+    let mut altered = documents(&success_report);
+    altered["run"]["property"]["owner_outcome"] = json!("passed");
+    let altered = fixture.draft_file("altered-property-report.json", altered);
+    rejected(
+        fixture.use_install("shadow-compare", &[altered.as_os_str()]),
+        "signed evidence",
     );
     let mut draft = documents(&fixture.draft("action_type-inspect_service"));
     draft["replaces"] = json!(document_hash(&draft).unwrap());
@@ -699,6 +740,17 @@ fn rollout_requires_current_scoped_comparisons_and_external_policy_signatures() 
         "activate",
         &[
             new_action.as_os_str(),
+            OsStr::new("--stage"),
+            report.as_os_str(),
+        ],
+    ));
+    let report = property_plan("current-property", included.clone(), "violated");
+    let property = fixture.draft_file("staged-property.json", included);
+    let property = fixture.sign(&fixture.owner, "person:owner", &property);
+    success(fixture.use_install(
+        "activate",
+        &[
+            property.as_os_str(),
             OsStr::new("--stage"),
             report.as_os_str(),
         ],

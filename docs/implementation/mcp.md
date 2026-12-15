@@ -40,7 +40,12 @@ same harness fields in the [shadow stage plan](first-run.md#stage-a-change).
 
 In this mode, both `preview_action` and `request_action` take a `cost` object
 with `tokens` and `seconds` from the harness. They evaluate the installation's
-drafts alongside the policy and restrictions in force. The ledger records each request as a
-shadow decision and includes the harness fields, cost and run reference.
+drafts alongside the policy and restrictions in force. The ledger records
+each request as a shadow decision and includes the harness fields, cost and
+run reference.
 The service keeps one counter for the run. Restart it for a new model, version
 or settings. Preview decisions have their own one-request evaluations.
+
+Shadow readers submit to `shadow-findings/`. Admission, planner reads and
+citations use the proposed catalog, including newly proposed finding classes.
+Normal service mode uses the separate `findings/` inbox and active classes.

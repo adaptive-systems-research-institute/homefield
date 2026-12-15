@@ -20,12 +20,16 @@ pub(crate) struct Entry {
 }
 
 impl Findings {
-    pub(crate) fn view(root: &Path) -> Self {
-        Self(root.join("findings"))
+    pub(crate) fn view(root: &Path, shadow: bool) -> Self {
+        Self(root.join(if shadow {
+            "shadow-findings"
+        } else {
+            "findings"
+        }))
     }
 
-    pub(super) fn open(root: &Path) -> io::Result<Self> {
-        let store = Self::view(root);
+    pub(super) fn open(root: &Path, shadow: bool) -> io::Result<Self> {
+        let store = Self::view(root, shadow);
         if !store.0.exists() {
             fs::create_dir(&store.0)?;
         }

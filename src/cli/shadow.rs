@@ -143,12 +143,17 @@ pub(super) fn record(root: &Path, plan: &Path) -> CliResult<()> {
         .estate()?
         .snapshot_at(now)?
         .ok_or_else(|| invalid("no current inventory export"))?;
+    #[cfg(not(unix))]
+    if plan.uses_shadow_findings() {
+        return Err(invalid("the shadow findings inbox requires local MCP support").into());
+    }
     #[cfg(unix)]
-    let findings = match crate::mcp::findings::Findings::view(root).list() {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-        Err(error) => return Err(error.into()),
-    };
+    let findings =
+        match crate::mcp::findings::Findings::view(root, plan.uses_shadow_findings()).list() {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(error) => return Err(error.into()),
+        };
     let read_finding = |id: &str| {
         #[cfg(unix)]
         return findings

@@ -24,7 +24,8 @@ use crate::{
     estate::{snapshot::Snapshot, store::EstateStore},
     formats::{Document, FormatError, Kind, Problem, Value},
     gate::{
-        decide::{RequestInput, RuntimeSnapshot},
+        compiler::CompiledPolicy,
+        decide::{PolicyUnavailable, RequestInput, RuntimeSnapshot},
         facts::FactSchema,
     },
     ledger::{ACTION_PREVIEW_HARNESS, ACTION_PREVIEW_REASON, Attribution, GateRequest},
@@ -99,7 +100,7 @@ async fn serve_with_harness(
         schema,
         authority: Mutex::new(authority),
         estate,
-        findings: Findings::open(&root)?,
+        findings: Findings::open(&root, shadow.is_some())?,
         projector: Projector::new(config.reference_key.as_bytes()),
         shadow,
     });
@@ -199,6 +200,18 @@ struct ShadowMode {
     evaluation: Mutex<Evaluation>,
 }
 
+impl ShadowMode {
+    fn compile<'a>(
+        &self,
+        authority: &AuthorityStore,
+        schema: &'a FactSchema,
+        now: DateTime<Utc>,
+    ) -> Result<CompiledPolicy<'a, true>, PolicyUnavailable> {
+        let proposals: Vec<_> = self.proposals.iter().collect();
+        authority.compile_shadow(schema, now, &proposals)
+    }
+}
+
 type ToolOutput = Result<Value, &'static str>;
 
 fn decision_time() -> Result<DateTime<Utc>, &'static str> {
@@ -221,9 +234,10 @@ impl State {
                 let finding = Document::from_value(Value::Object(arguments), Kind::Finding)
                     .map_err(|_| "invalid_finding")?;
                 let authority = self.authority.lock().map_err(|_| "service_unavailable")?;
-                authority
-                    .admit_finding(&finding, identity)
-                    .map_err(|_| "invalid_finding")?;
+                let policy = self.finding_policy(&authority)?;
+                if !Self::admits(&authority, policy.as_ref(), &finding, identity) {
+                    return Err("invalid_finding");
+                }
                 self.findings
                     .submit(&finding, identity)
                     .map_err(|error| match error.kind() {
@@ -244,14 +258,18 @@ impl State {
             }
             Operation::ReadFindings if arguments.is_empty() => {
                 let authority = self.authority.lock().map_err(|_| "service_unavailable")?;
+                let policy = self.finding_policy(&authority)?;
                 let entries = self.findings.list().map_err(|_| "findings_unavailable")?;
                 refs.clear_findings();
                 let findings: Vec<_> = entries
                     .iter()
                     .filter(|entry| {
-                        authority
-                            .admit_finding(&entry.document, &entry.producer)
-                            .is_ok()
+                        Self::admits(
+                            &authority,
+                            policy.as_ref(),
+                            &entry.document,
+                            &entry.producer,
+                        )
                     })
                     .map(|entry| self.projector.finding(entry.document.value(), refs))
                     .collect();
@@ -293,6 +311,31 @@ impl State {
                 Ok(self.projector.decision(decision, action))
             }
             _ => Err("invalid_arguments"),
+        }
+    }
+
+    fn finding_policy(
+        &self,
+        authority: &AuthorityStore,
+    ) -> Result<Option<CompiledPolicy<'_, true>>, &'static str> {
+        self.shadow
+            .as_ref()
+            .map(|mode| {
+                mode.compile(authority, &self.schema, decision_time()?)
+                    .map_err(|_| "findings_unavailable")
+            })
+            .transpose()
+    }
+
+    fn admits(
+        authority: &AuthorityStore,
+        shadow: Option<&CompiledPolicy<'_, true>>,
+        finding: &Document,
+        producer: &str,
+    ) -> bool {
+        match shadow {
+            Some(policy) => policy.catalog().bind_finding(finding, producer).is_ok(),
+            None => authority.admit_finding(finding, producer).is_ok(),
         }
     }
 
@@ -384,12 +427,10 @@ impl State {
         };
         let request = RequestInput::Decoded(&request);
         let record = if preview || shadow.is_some() {
-            let proposals: Vec<_> = self
-                .shadow
-                .iter()
-                .flat_map(|mode| &mode.proposals)
-                .collect();
-            let policy = authority.compile_shadow(&self.schema, now, &proposals);
+            let policy = match &self.shadow {
+                Some(mode) => mode.compile(&authority, &self.schema, now),
+                None => authority.compile_shadow(&self.schema, now, &[]),
+            };
             let policy = match policy {
                 Ok(ref policy) => Ok(policy),
                 Err(error) => Err(error),

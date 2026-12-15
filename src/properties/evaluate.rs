@@ -45,10 +45,11 @@ impl<'a> Check<'a> {
     pub(super) fn evaluate(
         &self,
         version: &str,
-        inventory: &Result<Snapshot, Gap>,
+        inventory: Result<&Snapshot, &Gap>,
         inventory_source: &str,
         now: DateTime<Utc>,
         finishing_subjects: &BTreeSet<&str>,
+        target: Option<&str>,
     ) -> (Report, BTreeSet<String>) {
         let id = text(&self.property["id"]);
         let interval = duration_seconds(text(&self.property["verify_every"]))
@@ -91,7 +92,10 @@ impl<'a> Check<'a> {
         };
 
         let mut selected_count = 0;
-        for asset in snapshot.assets(now) {
+        for asset in snapshot
+            .assets(now)
+            .filter(|asset| target.is_none_or(|id| asset.id() == id))
+        {
             let subject = asset.id();
             let facts = self.schema.snapshot(ResolvedTarget::Registered(asset));
             let (result, outcome, checked) = match evaluate(&self.scope, &facts) {

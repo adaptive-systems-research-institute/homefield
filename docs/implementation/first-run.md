@@ -123,7 +123,12 @@ file, supply its byte digest under `candidate.artifact` and replay requests
 from the small-scope trial of that content. The owner supplies the expected
 gate outcome for each request. The harness supplies measured token and
 elapsed-second totals. If a request cites a finding, retain that finding in
-the installation's MCP findings store.
+the installation's MCP findings store. Set `shadow_findings: true` to replay
+findings from the separate shadow inbox. To stage a finding class, cite a
+finding of that class on the selected asset. To stage a property, set
+`owner_property` to `passed` or `violated` for the selected asset. The
+comparison includes the property check and its findings. An excluded or
+unverified asset fails the comparison.
 
 ```yaml
 target: service:website
