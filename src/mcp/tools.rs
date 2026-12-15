@@ -8,6 +8,7 @@ pub(super) enum Operation {
     SubmitFinding,
     ReadMap,
     ReadFindings,
+    PreviewAction,
     RequestAction,
     ReadDecision,
 }
@@ -19,6 +20,7 @@ impl Operation {
             Role::Planner => &[
                 Self::ReadMap,
                 Self::ReadFindings,
+                Self::PreviewAction,
                 Self::RequestAction,
                 Self::ReadDecision,
             ],
@@ -30,6 +32,7 @@ impl Operation {
             Self::SubmitFinding => "submit_finding",
             Self::ReadMap => "read_map",
             Self::ReadFindings => "read_findings",
+            Self::PreviewAction => "preview_action",
             Self::RequestAction => "request_action",
             Self::ReadDecision => "read_decision",
         }
@@ -77,8 +80,13 @@ impl Operation {
                 json!({}),
                 json!([]),
             ),
-            Self::RequestAction => (
-                "Send a typed action request to the gate and record its decision.",
+            Self::RequestAction | Self::PreviewAction => (
+                match self {
+                    Self::PreviewAction => {
+                        "Record a non-executable shadow decision for this typed candidate. Compare its computed band and restore value."
+                    }
+                    _ => "Send a typed action request to the gate and record its decision.",
+                },
                 json!({
                     "action_type": string(),
                     "target": string(),

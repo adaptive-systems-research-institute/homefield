@@ -20,9 +20,12 @@ In the private installation root, put a separately generated reference key and t
 | `submit_finding` | Yes |  | An A.7 finding, including the registered producer matching the authenticated reader and a SHA-256 evidence reference. Returns a finding reference. |
 | `read_map` |  | Yes | An empty object. Returns current asset references, fixed types, criticality and resolved dependency references. |
 | `read_findings` |  | Yes | An empty object. Returns schema-valid findings admitted under their current class, with references for identifiers and evidence. |
+| `preview_action` |  | Yes | The same typed input as `request_action`. Commits a shadow decision using signed policy and current estate facts. Use its band and restore value to compare candidates. |
 | `request_action` |  | Yes | The A.8 action type, target, arguments, findings and requested time. The socket supplies requester identity. Returns the projected decision after the ledger commits it. |
 | `read_decision` |  | Yes | An object with the gate-issued `id`. Returns the decision for that ID if it belongs to the authenticated planner. |
 
 Use the target and finding references from the same connection's map and finding reads when making a request. Requests can also carry literal A.8 IDs. The gate reads policy before it validates the resulting request and resolves asset arguments after the pause check. Registered action names and argument names come from the signed catalog. For a property-subject finding, the property is reportable by reference and contributes no request strength.
 
 The planner receives all A.4 fields. Asset IDs and finding IDs become opaque references. Rule conditions, requester and approver IDs, malformed caller values and free-text reasons also become opaque references. The gate-issued decision ID, request and policy digests, and hashes of counted approvals retain their ledger values. Owners can use the decision ID to locate the full evidence record. Tool descriptions and errors use fixed text.
+
+Previews follow the same policy readability, pause and preparation rules as requests. The ledger marks them with `shadow: true` and the `local-mcp-preview` harness value. They are excluded from staged rate counts and approval intake. The selected request receives its own recorded decision, linked to the chosen preview by its request hash. The [planner skill](../../agents/planner/SKILL.md) defines the comparison and selection.

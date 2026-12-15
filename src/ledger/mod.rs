@@ -42,6 +42,12 @@ use copy::RecordCopy;
 use history::{ENDED_PASS, History};
 use storage::Storage;
 
+pub(crate) const ACTION_PREVIEW_HARNESS: &str = "local-mcp-preview";
+
+pub(crate) fn is_action_preview(record: &Value) -> bool {
+    record["document"]["shadow"] == true && record["agent"]["harness"] == ACTION_PREVIEW_HARNESS
+}
+
 pub struct GateRequest<'a, const SHADOW: bool = false> {
     pub now: DateTime<Utc>,
     pub policy: Result<&'a CompiledPolicy<'a, SHADOW>, PolicyUnavailable>,

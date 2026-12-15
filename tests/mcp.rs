@@ -1,5 +1,8 @@
 #![cfg(unix)]
 
+#[path = "mcp/agents.rs"]
+mod agents;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -109,6 +112,10 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        Self::with_assets(|_| Vec::new())
+    }
+
+    fn with_assets(extra_assets: impl FnOnce(DateTime<Utc>) -> Vec<Value>) -> Self {
         let parent = tempfile::tempdir_in("target").unwrap();
         let root = parent.path().join("store-error-marker");
         let socket = parent.path().join("api");
@@ -122,7 +129,7 @@ impl Fixture {
                 "confirmed":time,"fresh_for":"7d","facts":facts,
             })
         };
-        let mut assets = json!([
+        let mut assets = vec![
             asset(
                 TARGET,
                 "server",
@@ -130,13 +137,14 @@ impl Fixture {
                 json!(["inventory-label-marker", "protected-text-marker"]),
                 json!([
                     {"name":"assigned_identity","value":"fact-value-marker","source":SOURCE,"confirmed":time,"fresh_for":"1d"}
-                ])
+                ]),
             ),
             asset(SOURCE, "source", 1, json!([]), json!([])),
             asset(SECOND_SOURCE, "source", 1, json!([]), json!([])),
-        ]);
+        ];
         assets[0]["address"] = json!("192.0.2.41");
         assets[0]["depends_on"] = json!([SOURCE]);
+        assets.extend(extra_assets(now));
         let owner_public_key = parent.path().join("owner.pub");
         fs::write(&owner_public_key, key(7).public_key().to_openssh().unwrap()).unwrap();
         let inventory = parent.path().join("inventory.json");
@@ -408,6 +416,7 @@ async fn roles_project_safe_data_and_grade_only_readable_related_findings() {
         [
             "read_map",
             "read_findings",
+            "preview_action",
             "request_action",
             "read_decision"
         ]
@@ -680,7 +689,7 @@ async fn parallel_decisions_and_policy_validation_pause_precedence() {
     );
     let server = fixture.start().await;
     let mut one = Client::connect(&fixture.socket, 2).await.unwrap();
-    let mut payloads = vec![
+    let payloads = [
         (omitted, json!("invalid_request")),
         (negative, json!("invalid_request")),
         (wrong_type, json!("invalid_request")),
@@ -689,29 +698,35 @@ async fn parallel_decisions_and_policy_validation_pause_precedence() {
         (request, Value::Null),
     ];
     let mut ids = BTreeSet::new();
-    for (request, refusal) in &payloads {
-        let decision = one.success("request_action", request.clone()).await;
-        assert_eq!(&decision["refusal"], refusal, "{decision}");
-        if refusal.is_null() {
-            assert_eq!(decision["outcome"], "advise");
-            assert_eq!(decision["autonomy"], "A0");
-            assert_eq!(
-                decision["lowered_by"],
-                json!([{"pause_switch":true,"highest":"A0"}])
-            );
+    for (tool, shadow) in [("request_action", false), ("preview_action", true)] {
+        for (request, refusal) in &payloads {
+            let decision = one.success(tool, request.clone()).await;
+            assert_eq!(decision["shadow"], shadow);
+            assert_eq!(&decision["refusal"], refusal, "{decision}");
+            if refusal.is_null() {
+                assert_eq!(decision["outcome"], "advise");
+                assert_eq!(decision["autonomy"], "A0");
+                assert_eq!(
+                    decision["lowered_by"],
+                    json!([{"pause_switch":true,"highest":"A0"}])
+                );
+            }
+            assert!(decision["computed"].is_null());
+            assert!(ids.insert(decision["id"].as_str().unwrap().to_owned()));
         }
-        assert!(decision["computed"].is_null());
-        assert!(ids.insert(decision["id"].as_str().unwrap().to_owned()));
     }
 
     fs::write(&fixture.defaults, "secret-log-marker").unwrap();
-    for (request, _) in payloads.drain(..) {
-        let decision = one.success("request_action", request).await;
-        assert_eq!(decision["refusal"], "policy_unreadable");
-        assert!(decision["policy_digest"].is_null());
-        assert!(decision["compiled_digest"].is_null());
-        assert_eq!(decision["lowered_by"], json!([]));
-        assert!(ids.insert(decision["id"].as_str().unwrap().to_owned()));
+    for (tool, shadow) in [("request_action", false), ("preview_action", true)] {
+        for (request, _) in &payloads {
+            let decision = one.success(tool, request.clone()).await;
+            assert_eq!(decision["shadow"], shadow);
+            assert_eq!(decision["refusal"], "policy_unreadable");
+            assert!(decision["policy_digest"].is_null());
+            assert!(decision["compiled_digest"].is_null());
+            assert_eq!(decision["lowered_by"], json!([]));
+            assert!(ids.insert(decision["id"].as_str().unwrap().to_owned()));
+        }
     }
     drop(server);
     let store = open_store(&fixture.root);
@@ -721,7 +736,7 @@ async fn parallel_decisions_and_policy_validation_pause_precedence() {
         .map(Document::value)
         .filter(|record| record["event"] == "decided")
         .collect();
-    assert_eq!(records.len(), 15);
+    assert_eq!(records.len(), 3 + 4 * payloads.len());
     assert_ne!(records[0]["decision"], records[1]["decision"]);
     assert!(records.iter().all(|record| {
         record["document"].get("requested").is_none() && record["signature"].is_string()

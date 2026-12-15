@@ -10,7 +10,7 @@ use crate::{
     formats::Document,
 };
 
-use super::{invalid, string, time};
+use super::{invalid, is_action_preview, string, time};
 
 pub(super) const ENDED_PASS: &str = "Approval pass ended the request from decision ";
 
@@ -72,8 +72,16 @@ impl History {
     }
 
     pub(super) fn asking(&self, hash: &str) -> io::Result<&Value> {
-        let decision = self.decision(hash)?;
-        if decision["outcome"] != "require_approval" || self.closed_questions.contains(hash) {
+        let record = self
+            .decisions
+            .get(hash)
+            .map(|&index| self.records[index].value())
+            .ok_or_else(|| invalid("event references an unknown decision"))?;
+        let decision = &record["document"];
+        if decision["outcome"] != "require_approval"
+            || self.closed_questions.contains(hash)
+            || is_action_preview(record)
+        {
             return Err(invalid("event needs an open asking decision"));
         }
         Ok(decision)
