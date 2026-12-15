@@ -10,7 +10,14 @@ use homefield::{
         canonical::{canonical_document, document_hash},
         signatures::{LedgerKey, SignatureError, SignerList},
     },
-    formats::{Document, Value, parse_document},
+    catalog::{ActionType, Catalog},
+    estate::snapshot::ResolvedTarget,
+    formats::{Document, Value, decode_signing_draft, parse_document},
+    gate::{
+        reach::Reach,
+        regret::{BandThresholds, RegretPredicate, grade_regret},
+        strength::{Strength, count_findings},
+    },
 };
 use serde_json::json;
 use tempfile::{NamedTempFile, TempDir};
@@ -117,6 +124,67 @@ fn defaults(count: u64) -> Value {
 
 fn ledger(key: &Key) -> LedgerKey {
     LedgerKey::from_openssh(&key.public).unwrap()
+}
+
+#[test]
+fn regret_uses_the_thresholds_of_a_signed_defaults_replacement() {
+    use RegretPredicate::{ModerateFallback, ShortAutomaticUndo, WideReach};
+
+    let dir = disposable();
+    let owner = Key::generate(dir.path(), "owner", "ed25519");
+    let ledger_key = ledger(&Key::generate(dir.path(), "ledger", "ed25519"));
+    let mut signers = signer_document(vec![owner.person(OWNER, &["rules"])]);
+    signers["signatures"] = json!([owner.entry(OWNER, &signers)]);
+    let signers = SignerList::verify_first(&document(&signers), OWNER, &ledger_key).unwrap();
+    let mut initial = defaults(1);
+    initial["signatures"] = json!([owner.entry(OWNER, &initial)]);
+    let initial = document(&initial);
+    signers.verify_rules(&initial, None).unwrap();
+
+    let mut replacement = defaults(1);
+    replacement["replaces"] = json!(document_hash(initial.value()).unwrap());
+    replacement["bands"] = json!({"short_lease": "16m", "small_reach": 2, "wide_reach": 26});
+    replacement["signatures"] = json!([owner.entry(OWNER, &replacement)]);
+    let replacement = document(&replacement);
+    signers.verify_rules(&replacement, Some(&initial)).unwrap();
+    let old = BandThresholds::from_authenticated_defaults(&initial).unwrap();
+    let new = BandThresholds::from_authenticated_defaults(&replacement).unwrap();
+
+    let vector = decode_signing_draft(
+        &fs::read_to_string(".adf-spec/spec/conformance/core/ban-unregistered-address.yaml")
+            .unwrap(),
+    )
+    .unwrap();
+    let request = document(&vector["request"]);
+    let catalog = Catalog::default();
+    let target = ResolvedTarget::UnregisteredAddress("203.0.113.40".parse().unwrap());
+    let counted = count_findings(&catalog, &request, target, |_| None);
+    for (lease, count, before, after) in [
+        ("16m", 1u8, ModerateFallback, ShortAutomaticUndo),
+        ("15m", 2, ModerateFallback, ShortAutomaticUndo),
+        ("16m", 26, WideReach, ModerateFallback),
+        ("16m", 27, WideReach, WideReach),
+        ("none", 1, ModerateFallback, ModerateFallback),
+    ] {
+        let mut declaration = vector["catalog"][0].clone();
+        declaration["lease"] = json!(lease);
+        let action = ActionType::from_authenticated(document(&declaration)).unwrap();
+        let reach = Reach::Known {
+            count: count.into(),
+            highest_criticality: 0,
+        };
+        for (thresholds, expected) in [(&old, before), (&new, after)] {
+            let result = grade_regret(
+                &action,
+                target,
+                &reach,
+                &counted,
+                Strength::Single,
+                thresholds,
+            );
+            assert_eq!(result.predicate, expected, "{lease} at reach {count}");
+        }
+    }
 }
 
 #[test]

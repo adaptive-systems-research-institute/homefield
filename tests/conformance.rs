@@ -8,14 +8,15 @@ use std::{cell::Cell, collections::BTreeMap, convert::Infallible, fs, path::Path
 use chrono::DateTime;
 use homefield::{
     authority::canonical,
-    catalog::{Catalog, Recheck as SensingAnswer},
+    catalog::{ActionType, Catalog, Recheck as SensingAnswer},
     estate::snapshot::Snapshot,
     formats::{Document, Kind, decode_signing_draft, parse_document_as},
     gate::reach::{ReachRefusal, ReachStage, evaluate_reach},
+    gate::regret::{BandThresholds, RegretPredicate, grade_regret},
     gate::strength::{Strength, count_findings},
 };
 use serde_json::{Value, json};
-use vectors::{Assumptions, Pass, Read, Recheck, State, Vector};
+use vectors::{Assumptions, Inputs, Pass, Read, Recheck, State, Vector};
 
 const CONFORMANCE: &str = ".adf-spec/spec/conformance";
 
@@ -59,6 +60,48 @@ fn reach_inputs(vector: &Value) -> (Document, Document, Snapshot) {
     (request, action, Snapshot::new(estate).unwrap())
 }
 
+fn findings_inputs(inputs: &Inputs) -> (Catalog, BTreeMap<&str, Document>) {
+    let Read::Readable(classes) = &inputs.finding_classes else {
+        panic!("expected a readable finding catalog");
+    };
+    let catalog = Catalog::from_authenticated(
+        classes
+            .iter()
+            .map(|value| parse_document_as(&value.to_string(), Kind::FindingClass).unwrap()),
+    )
+    .unwrap();
+    let findings = match &inputs.findings {
+        Read::Readable(findings) => findings
+            .iter()
+            .map(|value| {
+                (
+                    value["id"].as_str().unwrap(),
+                    parse_document_as(&value.to_string(), Kind::Finding).unwrap(),
+                )
+            })
+            .collect(),
+        Read::Unreadable => BTreeMap::new(),
+    };
+    (catalog, findings)
+}
+
+fn recheck_answers(state: &State) -> BTreeMap<String, SensingAnswer> {
+    let Read::Readable(answers) = &state.rechecks else {
+        return BTreeMap::new();
+    };
+    answers
+        .iter()
+        .map(|(id, answer)| {
+            let answer = match answer {
+                Read::Readable(Recheck::Holds) => SensingAnswer::Holds,
+                Read::Readable(Recheck::Fails) => SensingAnswer::Fails,
+                Read::Readable(Recheck::NoAnswer) | Read::Unreadable => SensingAnswer::NoAnswer,
+            };
+            (id.clone(), answer)
+        })
+        .collect()
+}
+
 #[test]
 fn strength_replays_published_rechecks_and_provenance() {
     let vectors = cases();
@@ -88,46 +131,13 @@ fn strength_replays_published_rechecks_and_provenance() {
         .unwrap() else {
             panic!("{name}: expected a resolved reach stage");
         };
-        let Read::Readable(classes) = &vector.inputs.finding_classes else {
-            panic!("{name}: expected a readable finding catalog");
-        };
-        let catalog = Catalog::from_authenticated(
-            classes
-                .iter()
-                .map(|value| parse_document_as(&value.to_string(), Kind::FindingClass).unwrap()),
-        )
-        .unwrap();
-        let Read::Readable(findings) = &vector.inputs.findings else {
-            panic!("{name}: expected readable findings");
-        };
-        let findings: BTreeMap<_, _> = findings
-            .iter()
-            .map(|value| {
-                (
-                    value["id"].as_str().unwrap(),
-                    parse_document_as(&value.to_string(), Kind::Finding).unwrap(),
-                )
-            })
-            .collect();
+        let (catalog, findings) = findings_inputs(&vector.inputs);
         let counted = count_findings(&catalog, &request, target, |id| {
             let finding = findings.get(id)?;
             // The published vectors supply the producer as a trusted input.
             Some((finding, finding.value()["produced_by"].as_str().unwrap()))
         });
-        let Read::Readable(answers) = &vector.inputs.state.rechecks else {
-            panic!("{name}: expected readable recheck state");
-        };
-        let answers = answers
-            .iter()
-            .map(|(id, answer)| {
-                let answer = match answer {
-                    Read::Readable(Recheck::Holds) => SensingAnswer::Holds,
-                    Read::Readable(Recheck::Fails) => SensingAnswer::Fails,
-                    Read::Readable(Recheck::NoAnswer) | Read::Unreadable => SensingAnswer::NoAnswer,
-                };
-                (id.clone(), answer)
-            })
-            .collect();
+        let answers = recheck_answers(&vector.inputs.state);
         let strength = match counted.strength(Some(&snapshot), now, &answers) {
             Strength::Single => "single",
             Strength::Corroborated => "corroborated",
@@ -143,6 +153,77 @@ fn strength_replays_published_rechecks_and_provenance() {
             "{name}"
         );
     }
+}
+
+#[test]
+fn regret_matches_published_computed_fields() {
+    let mut graded = 0;
+    for vector in cases() {
+        let name = vector.id.strip_prefix("core-").unwrap();
+        let raw = published(name);
+        let expected = &raw["expected"]["computed"];
+        if expected.is_null() {
+            continue;
+        }
+        let (request, declaration, snapshot) = reach_inputs(&raw);
+        let now = vector.inputs.state.now.parse().unwrap();
+        let ReachStage::Ready { target, reach } = evaluate_reach(
+            &request,
+            &declaration,
+            now,
+            || raw["state"]["pause"].as_bool(),
+            || Ok(Some(&snapshot)),
+        )
+        .unwrap() else {
+            panic!("{name}: expected a resolved reach stage");
+        };
+        // Appendix C lets the vector omit the undo type named by the action.
+        let action = ActionType::from_authenticated(declaration).unwrap();
+        let defaults = parse_document_as(&raw["defaults"].to_string(), Kind::Defaults).unwrap();
+        let thresholds = BandThresholds::from_authenticated_defaults(&defaults).unwrap();
+        let (catalog, findings) = findings_inputs(&vector.inputs);
+        let counted = count_findings(&catalog, &request, target, |id| {
+            let finding = findings.get(id)?;
+            Some((finding, finding.value()["produced_by"].as_str().unwrap()))
+        });
+        let strength =
+            counted.strength(Some(&snapshot), now, &recheck_answers(&vector.inputs.state));
+        let regret = grade_regret(&action, target, &reach, &counted, strength, &thresholds);
+        let profile = regret.reversibility;
+        assert_eq!(
+            json!({
+                "restore": profile.restore.as_str(),
+                "persistence": profile.persistence,
+                "undo_effort": profile.undo_effort,
+                "undo_window": profile.undo_window,
+                "residue": profile.residue,
+            }),
+            expected["reversibility"],
+            "{name}"
+        );
+        assert_eq!(regret.disruption, expected["disruption"], "{name}");
+        assert_eq!(regret.destroys_value, expected["destroys_value"], "{name}");
+        assert_eq!(regret.predicate.band().as_str(), expected["band"], "{name}");
+        match name {
+            "ban-unregistered-address" => {
+                assert_eq!(regret.predicate, RegretPredicate::ShortAutomaticUndo);
+            }
+            "isolate-workstation-mechanical" => {
+                assert_eq!(
+                    regret.predicate,
+                    RegretPredicate::MechanicalWithoutValueLoss
+                );
+            }
+            "revoke-public-credential-corroborated" => {
+                assert_eq!(regret.predicate, RegretPredicate::ModerateFallback);
+                assert!(action.has_nothing_to_end());
+            }
+            "read-on-critical-host" => assert_eq!(regret.predicate, RegretPredicate::Read),
+            _ => {}
+        }
+        graded += 1;
+    }
+    assert_eq!(graded, 34);
 }
 
 #[test]

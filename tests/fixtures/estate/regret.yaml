@@ -1,0 +1,71 @@
+action:
+  kind: action_type
+  spec: adf/0.1
+  id: change_host_configuration
+  verb: update
+  target: host
+  arguments: {extra: count}
+  function: harden
+  technique: null
+  preconditions: []
+  effect: Apply a temporary configuration to the host.
+  changes_state: true
+  reversibility:
+    restore: partial
+    persistence: until_undone
+    undo: restore_host_configuration
+    undo_effort: automatic
+    undo_window: 1h
+    # The configuration undo was rehearsed on a workstation.
+    tested_on: [workstation]
+  preparation:
+    - {confirmed_by: snapshot_verified, restore: exact}
+    - {confirmed_by: backup_verified, restore: partial}
+  disruption: one
+  destroys_value: false
+  no_value_for: []
+  loss_while_in_force: The host's application pauses while the configuration is in force.
+  residue: []
+  reach: target
+  reach_count: extra
+  verification: null
+  unverifiable: The application cannot report its active configuration.
+  lease: 15m
+  rate_limit: 10
+  fallback: null
+  on_adf_failure: hold
+  replaces: null
+  signatures: []
+estate:
+  - kind: asset
+    spec: adf/0.1
+    id: host:target
+    type: workstation
+    owner: person:owner
+    criticality: 1
+    depends_on: []
+    dependents: []
+    reachable_by: []
+    tags: []
+    shared_writable: false
+    source: source:inventory
+    confirmed: '2026-12-12T13:00:00Z'
+    fresh_for: 1h
+    facts:
+      - {name: snapshot_verified, value: true, source: 'source:backup', confirmed: '2026-12-12T13:05:00Z', fresh_for: 4h}
+      - {name: backup_verified, value: true, source: 'source:backup', confirmed: '2026-12-12T13:05:00Z', fresh_for: 4h}
+  - kind: asset
+    spec: adf/0.1
+    id: service:consumer
+    type: service
+    owner: person:owner
+    criticality: 1
+    depends_on: [host:target]
+    dependents: []
+    reachable_by: []
+    tags: []
+    shared_writable: false
+    source: source:inventory
+    confirmed: '2026-12-12T13:00:00Z'
+    fresh_for: 1d
+    facts: []

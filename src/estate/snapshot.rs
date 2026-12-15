@@ -66,6 +66,7 @@ impl Snapshot {
             record,
             now,
             fresh: is_fresh(record, now),
+            has_dependents: self.dependent_ids(id).next().is_some(),
         })
     }
 
@@ -129,6 +130,7 @@ pub struct Asset<'a> {
     record: &'a Value,
     now: DateTime<Utc>,
     fresh: bool,
+    has_dependents: bool,
 }
 
 impl<'a> Asset<'a> {
@@ -207,6 +209,14 @@ pub enum ResolvedTarget<'a> {
 }
 
 impl<'a> ResolvedTarget<'a> {
+    pub(crate) fn has_dependents(self) -> Option<bool> {
+        match self {
+            Self::Registered(asset) => asset.is_fresh().then_some(asset.has_dependents),
+            Self::UnregisteredAddress(_) => Some(false),
+            Self::Unknown => None,
+        }
+    }
+
     pub fn resolved_asset(self) -> Option<&'a str> {
         match self {
             Self::Registered(asset) => Some(asset.id()),

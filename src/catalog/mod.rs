@@ -185,6 +185,15 @@ fn insert<T>(
 pub struct ActionType(Document);
 
 impl ActionType {
+    /// Read a single verified declaration. Catalog activation also checks its
+    /// references to other action types and finding classes.
+    pub fn from_authenticated(document: Document) -> Result<Self, FormatError> {
+        if document.kind() != Kind::ActionType {
+            return Err(invalid(document.kind(), "/kind", "expected an action type"));
+        }
+        Ok(Self(document))
+    }
+
     /// The complete A.1 declaration, including its signed and descriptive fields.
     pub fn document(&self) -> &Document {
         &self.0
@@ -192,6 +201,13 @@ impl ActionType {
 
     pub fn validate_request(&self, request: &Document) -> Result<(), FormatError> {
         request.validate_request_against(&self.0)
+    }
+
+    /// Core §8.3 uses the declaration to rule out A2 for a write.
+    pub fn has_nothing_to_end(&self) -> bool {
+        let action = self.0.value();
+        action["changes_state"] == true
+            && (action["lease"] == "none" || action["reversibility"]["restore"] == "none")
     }
 
     /// Improve the declared restore using fresh facts for the resolved target.
@@ -224,6 +240,14 @@ pub enum Restore {
 }
 
 impl Restore {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Partial => "partial",
+            Self::Exact => "exact",
+        }
+    }
+
     fn from_value(value: &Value) -> Self {
         match value.as_str().expect("validated restore") {
             "none" => Self::None,
