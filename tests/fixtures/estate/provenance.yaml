@@ -1,0 +1,20 @@
+class:
+  kind: finding_class
+  spec: adf/0.1
+  id: activity.observed
+  subject: [host, ip_address, identity, property]
+  producers:
+    - {id: rule:observe, deterministic: true}
+    - {id: agent:reader, deterministic: false}
+  replaces: null
+  signatures: []
+
+# The collector declares the reverse edge to relay, which declares its own
+# upstream in turn. All records use common inventory metadata in the test.
+sources:
+  - {id: source:edr, depends_on: [source:collector], dependents: []}
+  - {id: source:collector, depends_on: [source:relay], dependents: []}
+  - {id: source:relay, depends_on: [], dependents: []}
+  - {id: source:origin, depends_on: [], dependents: [source:relay]}
+  - {id: source:proxy, depends_on: [], dependents: []}
+  - {id: source:audit, depends_on: [], dependents: []}

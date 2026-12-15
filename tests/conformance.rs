@@ -3,14 +3,16 @@
 #[path = "support/vectors/mod.rs"]
 mod vectors;
 
-use std::{cell::Cell, convert::Infallible, fs, path::Path};
+use std::{cell::Cell, collections::BTreeMap, convert::Infallible, fs, path::Path};
 
 use chrono::DateTime;
 use homefield::{
     authority::canonical,
+    catalog::{Catalog, Recheck as SensingAnswer},
     estate::snapshot::Snapshot,
     formats::{Document, Kind, decode_signing_draft, parse_document_as},
     gate::reach::{ReachRefusal, ReachStage, evaluate_reach},
+    gate::strength::{Strength, count_findings},
 };
 use serde_json::{Value, json};
 use vectors::{Assumptions, Pass, Read, Recheck, State, Vector};
@@ -55,6 +57,92 @@ fn reach_inputs(vector: &Value) -> (Document, Document, Snapshot) {
             .unwrap_or_else(|error| panic!("{error} on {}", asset["id"]))
     });
     (request, action, Snapshot::new(estate).unwrap())
+}
+
+#[test]
+fn strength_replays_published_rechecks_and_provenance() {
+    let vectors = cases();
+    for (name, counted_ids) in [
+        ("recheck-gives-no-answer", &["f-3001"][..]),
+        ("finding-about-another-subject", &["f-4002"][..]),
+        ("sources-share-an-upstream", &["f-4001", "f-4003"][..]),
+        ("upstream-source-record-stale", &["f-4001", "f-4002"][..]),
+        ("finding-about-a-property", &["f-4002"][..]),
+        ("isolate-workstation-mechanical", &["f-4004"][..]),
+        (
+            "isolate-workstation-corroborated",
+            &["f-4001", "f-4002"][..],
+        ),
+    ] {
+        let vector = case(&vectors, name);
+        let raw = published(name);
+        let (request, action, snapshot) = reach_inputs(&raw);
+        let now = vector.inputs.state.now.parse().unwrap();
+        let ReachStage::Ready { target, .. } = evaluate_reach(
+            &request,
+            &action,
+            now,
+            || Some(false),
+            || Ok(Some(&snapshot)),
+        )
+        .unwrap() else {
+            panic!("{name}: expected a resolved reach stage");
+        };
+        let Read::Readable(classes) = &vector.inputs.finding_classes else {
+            panic!("{name}: expected a readable finding catalog");
+        };
+        let catalog = Catalog::from_authenticated(
+            classes
+                .iter()
+                .map(|value| parse_document_as(&value.to_string(), Kind::FindingClass).unwrap()),
+        )
+        .unwrap();
+        let Read::Readable(findings) = &vector.inputs.findings else {
+            panic!("{name}: expected readable findings");
+        };
+        let findings: BTreeMap<_, _> = findings
+            .iter()
+            .map(|value| {
+                (
+                    value["id"].as_str().unwrap(),
+                    parse_document_as(&value.to_string(), Kind::Finding).unwrap(),
+                )
+            })
+            .collect();
+        let counted = count_findings(&catalog, &request, target, |id| {
+            let finding = findings.get(id)?;
+            // The published vectors supply the producer as a trusted input.
+            Some((finding, finding.value()["produced_by"].as_str().unwrap()))
+        });
+        let Read::Readable(answers) = &vector.inputs.state.rechecks else {
+            panic!("{name}: expected readable recheck state");
+        };
+        let answers = answers
+            .iter()
+            .map(|(id, answer)| {
+                let answer = match answer {
+                    Read::Readable(Recheck::Holds) => SensingAnswer::Holds,
+                    Read::Readable(Recheck::Fails) => SensingAnswer::Fails,
+                    Read::Readable(Recheck::NoAnswer) | Read::Unreadable => SensingAnswer::NoAnswer,
+                };
+                (id.clone(), answer)
+            })
+            .collect();
+        let strength = match counted.strength(Some(&snapshot), now, &answers) {
+            Strength::Single => "single",
+            Strength::Corroborated => "corroborated",
+            Strength::Mechanical => "mechanical",
+        };
+        assert_eq!(strength, raw["expected"]["computed"]["strength"], "{name}");
+        assert_eq!(
+            counted
+                .documents()
+                .map(|document| document.value()["id"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            counted_ids,
+            "{name}"
+        );
+    }
 }
 
 #[test]

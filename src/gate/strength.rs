@@ -1,0 +1,134 @@
+//! Count citations and evaluate request strength under §6 and Appendix B.6.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use chrono::{DateTime, Utc};
+
+use crate::{
+    catalog::{BoundFinding, Catalog, Recheck, SensingChecks},
+    estate::snapshot::{ResolvedTarget, Snapshot},
+    formats::Document,
+};
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub enum Strength {
+    Single,
+    Corroborated,
+    Mechanical,
+}
+
+/// The findings that count for this pass, including single-strength findings.
+/// Later value-exception evaluation can use these same documents.
+#[derive(Debug)]
+pub struct CountedFindings<'a> {
+    findings: BTreeMap<&'a str, BoundFinding<'a>>,
+}
+
+/// Read the validated request's citations against the current catalog after
+/// target resolution. The reader supplies the producer identity established at
+/// intake and returns `None` for missing or unreadable citations.
+pub fn count_findings<'a>(
+    catalog: &'a Catalog,
+    request: &Document,
+    resolved_target: ResolvedTarget<'_>,
+    mut read_finding: impl FnMut(&str) -> Option<(&'a Document, &'a str)>,
+) -> CountedFindings<'a> {
+    let request = request.value();
+    let target = request["target"].as_str().expect("validated target");
+    let resolved_asset = resolved_target.resolved_asset();
+    let citations: BTreeSet<_> = request["findings"]
+        .as_array()
+        .expect("validated citation list")
+        .iter()
+        .map(|id| id.as_str().expect("validated finding ID"))
+        .collect();
+    let findings = citations
+        .into_iter()
+        .filter_map(|id| {
+            let (document, producer) = read_finding(id)?;
+            let finding = catalog.bind_finding(document, producer).ok()?;
+            let stored_id = document.value()["id"]
+                .as_str()
+                .expect("validated finding ID");
+            (stored_id == id && finding.counts_for(target, resolved_asset))
+                .then_some((stored_id, finding))
+        })
+        .collect();
+    CountedFindings { findings }
+}
+
+impl<'a> CountedFindings<'a> {
+    pub fn documents(&self) -> impl Iterator<Item = &'a Document> + '_ {
+        self.findings.values().map(BoundFinding::document)
+    }
+
+    /// Ask sensing for new answers on each pass. Only a counted finding from
+    /// a deterministic producer can request a check.
+    pub fn collect_rechecks(&self, sensing: &SensingChecks) -> BTreeMap<String, Recheck> {
+        self.findings
+            .iter()
+            .filter(|(_, finding)| finding.is_deterministic())
+            .map(|(&id, finding)| (id.to_owned(), sensing.recheck_counted(finding)))
+            .collect()
+    }
+
+    /// Derive strength offline from this pass's sensing answers (or replay
+    /// inputs). A missing answer has the same effect as `Recheck::NoAnswer`.
+    pub fn strength(
+        &self,
+        snapshot: Option<&Snapshot>,
+        now: DateTime<Utc>,
+        rechecks: &BTreeMap<String, Recheck>,
+    ) -> Strength {
+        if self.findings.iter().any(|(&id, finding)| {
+            finding.is_deterministic() && rechecks.get(id) == Some(&Recheck::Holds)
+        }) {
+            return Strength::Mechanical;
+        }
+
+        let Some(snapshot) = snapshot else {
+            return Strength::Single;
+        };
+        let mut complete_lineages = Vec::new();
+        for document in self.documents() {
+            let Some(lineage) = source_lineage(snapshot, document, now) else {
+                continue;
+            };
+            if complete_lineages
+                .iter()
+                .any(|other| lineage.is_disjoint(other))
+            {
+                return Strength::Corroborated;
+            }
+            complete_lineages.push(lineage);
+        }
+        Strength::Single
+    }
+}
+
+/// Include the direct sources, so shared sources and feeding in either
+/// direction are both detected by intersecting the closures.
+fn source_lineage<'a>(
+    snapshot: &'a Snapshot,
+    finding: &'a Document,
+    now: DateTime<Utc>,
+) -> Option<BTreeSet<&'a str>> {
+    let mut pending: Vec<_> = finding.value()["sources"]
+        .as_array()
+        .expect("validated source list")
+        .iter()
+        .map(|id| id.as_str().expect("validated source ID"))
+        .collect();
+    let mut lineage = BTreeSet::new();
+    while let Some(id) = pending.pop() {
+        if lineage.insert(id) {
+            let asset = snapshot.asset(id, now)?;
+            if !asset.is_fresh() {
+                return None;
+            }
+            pending.extend(snapshot.dependency_ids(id));
+        }
+    }
+    // An empty source list supplies no evidence of independence.
+    (!lineage.is_empty()).then_some(lineage)
+}

@@ -15,6 +15,7 @@ pub struct Snapshot {
     records: BTreeMap<String, Value>,
     addresses: BTreeMap<IpAddr, Option<String>>,
     dependents: BTreeMap<String, BTreeSet<String>>,
+    dependencies: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl Snapshot {
@@ -50,18 +51,10 @@ impl Snapshot {
                     .or_insert_with(|| Some(id.to_owned()));
             }
             for dependent in ids(&record["dependents"]) {
-                snapshot
-                    .dependents
-                    .entry(id.to_owned())
-                    .or_default()
-                    .insert(dependent.to_owned());
+                snapshot.add_dependency(dependent, id);
             }
             for dependency in ids(&record["depends_on"]) {
-                snapshot
-                    .dependents
-                    .entry(dependency.to_owned())
-                    .or_default()
-                    .insert(id.to_owned());
+                snapshot.add_dependency(id, dependency);
             }
             snapshot.records.insert(id.to_owned(), record);
         }
@@ -101,6 +94,25 @@ impl Snapshot {
             .into_iter()
             .flatten()
             .map(String::as_str)
+    }
+
+    pub(crate) fn dependency_ids(&self, id: &str) -> impl Iterator<Item = &str> {
+        self.dependencies
+            .get(id)
+            .into_iter()
+            .flatten()
+            .map(String::as_str)
+    }
+
+    fn add_dependency(&mut self, dependent: &str, dependency: &str) {
+        self.dependents
+            .entry(dependency.to_owned())
+            .or_default()
+            .insert(dependent.to_owned());
+        self.dependencies
+            .entry(dependent.to_owned())
+            .or_default()
+            .insert(dependency.to_owned());
     }
 }
 
