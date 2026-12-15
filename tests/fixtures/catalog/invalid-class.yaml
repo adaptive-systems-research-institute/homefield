@@ -1,0 +1,9 @@
+kind: finding_class
+spec: adf/0.1
+id: example.duplicate-producer
+subject: [host]
+producers:
+  - {id: 'check:host', deterministic: true}
+  - {id: 'check:host', deterministic: false}
+replaces: null
+signatures: []

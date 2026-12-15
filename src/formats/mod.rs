@@ -1,6 +1,7 @@
 //! Appendix A intake. Callers retain format errors and apply the B.3/B.6
 //! rules in context, including the policy checks that precede request intake.
 
+mod condition;
 mod scalars;
 mod schema;
 mod yaml;
@@ -105,7 +106,12 @@ pub enum Problem {
 }
 
 impl FormatError {
-    fn new(kind: Option<Kind>, field: &str, problem: Problem, message: impl Into<String>) -> Self {
+    pub(crate) fn new(
+        kind: Option<Kind>,
+        field: &str,
+        problem: Problem,
+        message: impl Into<String>,
+    ) -> Self {
         Self {
             kind,
             field: field.into(),

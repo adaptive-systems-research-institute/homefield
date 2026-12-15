@@ -1,0 +1,47 @@
+# Synthetic catalog for rebuilding a host with optional forensic preparation.
+kind: action_type
+spec: adf/0.1
+id: rebuild_host
+verb: remediate
+target: host
+arguments: {}
+function: restore
+technique: Restore Software
+preconditions: []
+effect: The host runs a fresh installation from the approved image.
+changes_state: true
+reversibility:
+  restore: none
+  persistence: until_undone
+  undo: null
+  undo_effort: procedure
+  undo_window: none
+  tested_on: []
+preparation:
+  - {confirmed_by: forensic_image_verified, restore: partial}
+disruption: service
+destroys_value: true
+no_value_for: []
+loss_while_in_force: The host is unavailable during installation.
+residue: [evidence]
+reach: dependents
+reach_count: null
+verification: resource.image_matches_baseline
+unverifiable: null
+lease: none
+rate_limit: 2
+fallback: null
+on_adf_failure: hold
+replaces: null
+signatures: []
+---
+kind: finding_class
+spec: adf/0.1
+id: host.intrusion
+subject: [host]
+producers:
+  - {id: 'rule:edr-behavior', deterministic: false}
+  - {id: 'agent:proxy-reader', deterministic: false}
+  - {id: 'agent:triage', deterministic: false}
+replaces: null
+signatures: []
