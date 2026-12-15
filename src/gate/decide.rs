@@ -73,6 +73,17 @@ pub struct DecisionInput<'a, const SHADOW: bool = false> {
     pub runtime: RuntimeSnapshot<'a>,
 }
 
+impl<'a, const SHADOW: bool> DecisionInput<'a, SHADOW> {
+    pub(crate) fn checked_policy(&self) -> Result<&'a CompiledPolicy<'a, SHADOW>, String> {
+        match self.policy.as_ref() {
+            Ok(policy) if policy.defaults.is_none() => Err(PolicyUnavailable::Defaults.reason()),
+            Ok(policy) if policy.decided == self.now => Ok(*policy),
+            Ok(_) => Err("the compiled policy is for a different decision time".into()),
+            Err(error) => Err(error.reason()),
+        }
+    }
+}
+
 /// Evidence supplied by the approval service for one presented A.8 document.
 pub struct ApprovalEvidence<'a> {
     pub document: &'a Value,
@@ -181,12 +192,7 @@ fn decide_pass<'a, const SHADOW: bool>(
     read_snapshot: impl FnOnce() -> Result<Option<&'a Snapshot>, FormatError>,
     read_finding: impl FnMut(&str) -> Option<(&'a Document, &'a str)>,
 ) -> Value {
-    let policy = match input.policy {
-        Ok(policy) if policy.defaults.is_none() => Err(PolicyUnavailable::Defaults.reason()),
-        Ok(policy) if policy.decided == input.now => Ok(policy),
-        Ok(_) => Err("the compiled policy is for a different decision time".into()),
-        Err(error) => Err(error.reason()),
-    };
+    let policy = input.checked_policy();
     // From here the request can be decoded for the evidence projection. A
     // failed policy read still takes precedence over any request failure.
     let decoded = match input.request {

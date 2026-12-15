@@ -5,7 +5,7 @@ use std::{
     fmt,
 };
 
-use ssh_key::{HashAlg, PublicKey, SshSig};
+use ssh_key::{HashAlg, LineEnding, PrivateKey, PublicKey, SshSig};
 
 use crate::formats::{Document, Kind, Value};
 
@@ -23,6 +23,7 @@ pub enum SignatureError {
     SharedSignerKey(String),
     InvalidPublicKey,
     LedgerKeyInSignerList,
+    LedgerKeyMismatch,
     UnauthorizedSigner(String),
     MissingSignature(String),
     InvalidSignature,
@@ -48,6 +49,9 @@ impl fmt::Display for SignatureError {
             }
             Self::LedgerKeyInSignerList => {
                 formatter.write_str("ledger key appears in the signer list")
+            }
+            Self::LedgerKeyMismatch => {
+                formatter.write_str("private key does not match the configured evidence key")
             }
             Self::UnauthorizedSigner(id) => write!(formatter, "{id} lacks the required authority"),
             Self::MissingSignature(id) => write!(formatter, "missing signature from {id}"),
@@ -88,6 +92,32 @@ impl LedgerKey {
         require_kind(evidence, Kind::Evidence)?;
         let content = canonical_document(evidence.value())?;
         verify(&self.0, &content, text(evidence.value(), "signature"))
+    }
+
+    pub(crate) fn check_private_key(&self, key: &PrivateKey) -> Result<(), SignatureError> {
+        if self.0.key_data() != key.public_key().key_data() {
+            return Err(SignatureError::LedgerKeyMismatch);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn sign_evidence(
+        &self,
+        key: &PrivateKey,
+        evidence: &Value,
+    ) -> Result<String, SignatureError> {
+        self.check_private_key(key)?;
+        let kind = evidence["kind"]
+            .as_str()
+            .and_then(|kind| kind.parse().ok())
+            .ok_or(SignatureError::InvalidSignature)?;
+        if kind != Kind::Evidence {
+            return Err(SignatureError::WrongDocumentKind(kind));
+        }
+        let content = canonical_document(evidence)?;
+        key.sign(NAMESPACE, HashAlg::Sha512, content.as_bytes())
+            .and_then(|signature| signature.to_pem(LineEnding::LF))
+            .map_err(|_| SignatureError::InvalidSignature)
     }
 }
 
@@ -159,6 +189,10 @@ impl SignerList {
 
     pub fn authenticated_document(&self) -> AuthenticatedDocument<'_> {
         AuthenticatedDocument(&self.source)
+    }
+
+    pub fn ledger_key(&self) -> &LedgerKey {
+        &self.ledger_key
     }
 
     /// Retain proof of the signature check for a later candidate compilation.

@@ -254,7 +254,7 @@ fn text(value: &Value) -> &str {
     value.as_str().expect("validated string")
 }
 
-pub(super) fn duration_seconds(duration: &str) -> Option<BigUint> {
+pub(crate) fn duration_seconds(duration: &str) -> Option<BigUint> {
     if duration == "none" {
         return None;
     }

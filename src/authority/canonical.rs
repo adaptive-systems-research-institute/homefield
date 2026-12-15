@@ -63,6 +63,30 @@ pub fn request_hash(request: &Value) -> Result<String, CanonicalError> {
     Ok(sha256(canonical_request(request)?.as_bytes()))
 }
 
+/// Preserve the data around any number that cannot be signed as an exact ADF
+/// integer. Only use this for request values that the gate already refused.
+pub(crate) fn null_unrepresentable_numbers(value: &mut Value) -> bool {
+    let mut changed = false;
+    match value {
+        Value::Number(number) if write_integer(&mut String::new(), number).is_err() => {
+            *value = Value::Null;
+            changed = true;
+        }
+        Value::Array(values) => {
+            for entry in values {
+                changed |= null_unrepresentable_numbers(entry);
+            }
+        }
+        Value::Object(values) => {
+            for entry in values.values_mut() {
+                changed |= null_unrepresentable_numbers(entry);
+            }
+        }
+        _ => {}
+    }
+    changed
+}
+
 pub fn sha256(bytes: &[u8]) -> String {
     let mut hash = String::with_capacity(71);
     hash.push_str("sha256:");
