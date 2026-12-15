@@ -1,0 +1,747 @@
+//! Compile a gate-owned policy snapshot into Cedar for B.3 steps 5 and 6.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt,
+};
+
+use cedar_policy::{Authorizer, Policy, PolicyId, PolicySet, Response, ValidationMode, Validator};
+use chrono::{DateTime, Utc};
+use num_bigint::BigUint;
+use serde_json::json;
+
+use crate::{
+    authority::{
+        canonical::{document_hash, sha256},
+        policy_digest::{
+            GrantState, GrantStatus, PolicyState, RestrictionTarget, canonical_hash_list,
+        },
+        signatures::AuthenticatedDocument,
+    },
+    catalog::ActionType,
+    formats::{Document, Kind, Value},
+};
+
+use super::{
+    conditions::Level,
+    facts::{FactError, FactSchema, FactSnapshot},
+    regret::Band,
+    strength::Strength,
+};
+
+/// Authority established at admission is retained when signers or quorum change.
+pub struct Version<'a> {
+    pub document: AuthenticatedDocument<'a>,
+    pub current: bool,
+}
+
+pub struct Grant<'a> {
+    pub document: AuthenticatedDocument<'a>,
+    pub status: GrantStatus,
+}
+
+/// The gate supplies accepted restrictions and the instant of any verified lift.
+pub struct Restriction<'a> {
+    pub document: &'a Document,
+    pub lifted: Option<DateTime<Utc>>,
+}
+
+/// Use only after reading the catalog, defaults and signer list successfully.
+pub struct PolicyInputs<'a> {
+    pub versions: &'a [Version<'a>],
+    pub grants: &'a [Grant<'a>],
+    pub restrictions: &'a [Restriction<'a>],
+}
+
+#[derive(Debug)]
+pub struct CompileError(String);
+
+impl fmt::Display for CompileError {
+    fn fmt(&self, message: &mut fmt::Formatter<'_>) -> fmt::Result {
+        message.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for CompileError {}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RuleKind {
+    Default,
+    Grant,
+    Lock,
+    Protection,
+    RateLimit,
+    NoEndAtExpiry,
+    Pause,
+}
+
+#[derive(Debug)]
+pub struct RuleOrigin {
+    pub document_hash: String,
+    pub kind: RuleKind,
+    /// The level granted or the ceiling. For NoEndAtExpiry, the excluded level.
+    pub level: Level,
+}
+
+/// Only the shadow entry point can create a policy that uses proposals.
+#[derive(Debug)]
+pub struct CompiledPolicy<'schema, const SHADOW: bool = false> {
+    facts: &'schema FactSchema,
+    policies: PolicySet,
+    index: BTreeMap<String, RuleOrigin>,
+    actions: Vec<String>,
+    limits: BTreeMap<String, RateLimit>,
+    member_hashes: Vec<String>,
+    policy_digest: String,
+    compiled_digest: String,
+    source: String,
+    warnings: Vec<String>,
+}
+
+#[derive(Debug)]
+struct RateLimit {
+    action_type: String,
+    threshold: BigUint,
+}
+
+pub struct PolicyFacts<'a> {
+    pub action_type: &'a str,
+    pub band: Band,
+    pub strength: Strength,
+    pub reach_known: bool,
+    /// Count for this action type from the appropriate live or shadow ledger.
+    pub hourly_count: Option<u64>,
+}
+
+impl<const SHADOW: bool> CompiledPolicy<'_, SHADOW> {
+    pub fn policies(&self) -> &PolicySet {
+        &self.policies
+    }
+
+    pub fn rule_index(&self) -> &BTreeMap<String, RuleOrigin> {
+        &self.index
+    }
+
+    pub fn member_hashes(&self) -> &[String] {
+        &self.member_hashes
+    }
+
+    pub fn policy_digest(&self) -> &str {
+        &self.policy_digest
+    }
+
+    pub fn compiled_digest(&self) -> &str {
+        &self.compiled_digest
+    }
+
+    /// Unsigned Cedar source in rule ID order, including provenance annotations.
+    pub fn source(&self) -> &str {
+        &self.source
+    }
+
+    pub fn validation_warnings(&self) -> &[String] {
+        &self.warnings
+    }
+
+    /// Return the raw Cedar response for one level. B.6 requires the caller
+    /// to inspect every diagnostic with the rule index before deciding.
+    pub fn evaluate_candidate(
+        &self,
+        target: &FactSnapshot<'_>,
+        facts: &PolicyFacts<'_>,
+        level: Level,
+    ) -> Result<Response, FactError> {
+        if !std::ptr::eq(self.facts, target.schema) {
+            return Err(FactError("policy and target use different schemas".into()));
+        }
+        if !self
+            .actions
+            .iter()
+            .any(|action| action == facts.action_type)
+        {
+            return Err(FactError(format!(
+                "unknown action type {:?}",
+                facts.action_type
+            )));
+        }
+        let count = facts.hourly_count.map(BigUint::from);
+        let has_limit = self
+            .limits
+            .contains_key(&format!("rate_limit:{}", facts.action_type));
+        let reached: Vec<_> = self
+            .limits
+            .iter()
+            .filter_map(|(id, limit)| {
+                (has_limit
+                    && limit.action_type == facts.action_type
+                    && count.as_ref().is_none_or(|count| count >= &limit.threshold))
+                .then_some(id)
+            })
+            .collect();
+        let request = self.facts.policy_request(json!({
+            "level": level as i64,
+            "action_type": facts.action_type,
+            "band": facts.band as i64,
+            "strength": facts.strength as i64,
+            "reach_known": facts.reach_known,
+            "reached_limits": reached,
+        }))?;
+        Ok(Authorizer::new().is_authorized(&request, &self.policies, &target.entities))
+    }
+}
+
+pub fn compile<'schema>(
+    facts: &'schema FactSchema,
+    inputs: &PolicyInputs<'_>,
+    decided: DateTime<Utc>,
+) -> Result<CompiledPolicy<'schema>, CompileError> {
+    compile_selected(facts, inputs, decided, &[])
+}
+
+/// Evaluate hypothetical replacements or grants in isolation. The digest
+/// includes both their hashes and every in-force hash at the decision time.
+pub fn compile_shadow<'schema>(
+    facts: &'schema FactSchema,
+    inputs: &PolicyInputs<'_>,
+    decided: DateTime<Utc>,
+    proposals: &[&Document],
+) -> Result<CompiledPolicy<'schema, true>, CompileError> {
+    compile_selected(facts, inputs, decided, proposals)
+}
+
+type DocumentKey<'a> = (&'static str, &'a str);
+
+fn compile_selected<'schema, const SHADOW: bool>(
+    facts: &'schema FactSchema,
+    inputs: &PolicyInputs<'_>,
+    decided: DateTime<Utc>,
+    proposals: &[&Document],
+) -> Result<CompiledPolicy<'schema, SHADOW>, CompileError> {
+    let mut documents = BTreeMap::new();
+    let mut member_hashes = Vec::new();
+    let mut grant_states = BTreeMap::new();
+    for version in inputs.versions {
+        let document = version.document.document();
+        if !versioned(document.kind()) {
+            return Err(CompileError(format!(
+                "unexpected version kind {}",
+                document.kind()
+            )));
+        }
+        if (PolicyState::Version {
+            current: version.current,
+        })
+        .in_force_at(decided)
+        {
+            select(&mut documents, &mut member_hashes, document)?;
+        }
+    }
+    for restriction in inputs.restrictions {
+        if restriction.document.kind() != Kind::Restriction {
+            return Err(CompileError("expected accepted restriction".into()));
+        }
+    }
+    for grant in inputs.grants {
+        let document = grant.document.document();
+        if document.kind() != Kind::Grant {
+            return Err(CompileError("expected authenticated grant".into()));
+        }
+        let (_, id) = key(document);
+        let state = grant_state(document, grant.status, inputs.restrictions, decided)?;
+        if grant_states.insert(id, state).is_some() {
+            return Err(CompileError(format!("multiple states for grant {id}")));
+        }
+        if PolicyState::Grant(state).in_force_at(decided) {
+            member_hashes.push(hash(document)?);
+            if state.status == GrantStatus::Active {
+                documents.insert(key(document), document);
+            }
+        }
+    }
+    for restriction in inputs.restrictions {
+        let document = restriction.document;
+        let target = match document.value()["restricts"]["grant"].as_str() {
+            Some(id) => RestrictionTarget::Grant(grant_states.get(id).copied()),
+            None => RestrictionTarget::Other,
+        };
+        let state = PolicyState::Restriction {
+            set: instant(&document.value()["set"]),
+            lifted: restriction.lifted,
+            target,
+        };
+        if state.in_force_at(decided) {
+            select(&mut documents, &mut member_hashes, document)?;
+        }
+    }
+    if !documents.contains_key(&(Kind::Defaults.as_str(), ""))
+        || !documents.contains_key(&(Kind::Signers.as_str(), ""))
+    {
+        return Err(CompileError(
+            "missing current defaults or signer list".into(),
+        ));
+    }
+
+    let mut proposed = BTreeMap::new();
+    for &document in proposals {
+        if !versioned(document.kind()) && document.kind() != Kind::Grant {
+            return Err(CompileError(format!(
+                "unexpected shadow document kind {}",
+                document.kind()
+            )));
+        }
+        select(&mut proposed, &mut member_hashes, document)?;
+    }
+    for (key, document) in proposed {
+        if document.kind() == Kind::Grant {
+            let digest = hash(document)?;
+            if let Some(grant) = inputs
+                .grants
+                .iter()
+                .find(|grant| self::key(grant.document.document()) == key)
+                && (grant.status != GrantStatus::Proposed
+                    || hash(grant.document.document())? != digest)
+            {
+                return Err(CompileError(format!(
+                    "shadow grant ID is already reserved: {}",
+                    key.1
+                )));
+            }
+            let state = grant_state(document, GrantStatus::Active, inputs.restrictions, decided)?;
+            if state.status != GrantStatus::Active
+                || !PolicyState::Grant(state).in_force_at(decided)
+            {
+                continue;
+            }
+        }
+        documents.insert(key, document);
+    }
+
+    member_hashes.sort_unstable();
+    let policy_digest =
+        sha256(canonical_hash_list(member_hashes.iter().map(String::as_str)).as_bytes());
+    let mut builder = Rules::new(facts);
+    for document in documents.into_values() {
+        builder.document(document, &policy_digest)?;
+    }
+    builder.finish(member_hashes, policy_digest)
+}
+
+fn versioned(kind: Kind) -> bool {
+    matches!(
+        kind,
+        Kind::Defaults | Kind::Signers | Kind::ActionType | Kind::FindingClass | Kind::Property
+    )
+}
+
+fn key(document: &Document) -> DocumentKey<'_> {
+    (
+        document.kind().as_str(),
+        document.value()["id"].as_str().unwrap_or(""),
+    )
+}
+
+fn hash(document: &Document) -> Result<String, CompileError> {
+    document_hash(document.value()).map_err(|error| CompileError(error.to_string()))
+}
+
+fn select<'a>(
+    documents: &mut BTreeMap<DocumentKey<'a>, &'a Document>,
+    hashes: &mut Vec<String>,
+    document: &'a Document,
+) -> Result<(), CompileError> {
+    let key = key(document);
+    if documents.insert(key, document).is_some() {
+        return Err(CompileError(format!(
+            "multiple selected {} documents for {:?}",
+            key.0, key.1
+        )));
+    }
+    hashes.push(hash(document)?);
+    Ok(())
+}
+
+fn grant_state(
+    document: &Document,
+    mut status: GrantStatus,
+    restrictions: &[Restriction<'_>],
+    decided: DateTime<Utc>,
+) -> Result<GrantState, CompileError> {
+    let id = &document.value()["id"];
+    for restriction in restrictions {
+        let value = restriction.document.value();
+        let target = &value["restricts"];
+        if target.get("grant") != Some(id) || instant(&value["set"]) > decided {
+            continue;
+        }
+        if target["effect"] == "revoke" {
+            if restriction.lifted.is_some() {
+                return Err(CompileError("revocation cannot be lifted".into()));
+            }
+            status = GrantStatus::Revoked;
+        } else if status == GrantStatus::Active
+            && restriction.lifted.is_none_or(|time| decided < time)
+        {
+            status = GrantStatus::Paused;
+        }
+    }
+    Ok(GrantState {
+        status,
+        expires: instant(&document.value()["expires"]),
+    })
+}
+
+struct Rules<'schema> {
+    facts: &'schema FactSchema,
+    rules: BTreeMap<String, (String, RuleOrigin, Option<String>)>,
+    actions: Vec<String>,
+    limits: BTreeMap<String, RateLimit>,
+}
+
+impl<'schema> Rules<'schema> {
+    fn new(facts: &'schema FactSchema) -> Self {
+        Self {
+            facts,
+            rules: BTreeMap::new(),
+            actions: Vec::new(),
+            limits: BTreeMap::new(),
+        }
+    }
+
+    fn document(&mut self, document: &Document, digest: &str) -> Result<(), CompileError> {
+        let value = document.value();
+        let hash = hash(document)?;
+        match document.kind() {
+            Kind::Defaults => {
+                for band in [Band::Low, Band::Moderate, Band::High] {
+                    for strength in [
+                        Strength::Mechanical,
+                        Strength::Corroborated,
+                        Strength::Single,
+                    ] {
+                        let level = level(&value["matrix"][band.as_str()][strength_name(strength)]);
+                        self.rule(
+                            format!("default:{}:{}", band.as_str(), strength_name(strength)),
+                            origin(&hash, RuleKind::Default, level),
+                            format!("context.level <= {} && context.band == {} && context.strength == {}", level as i64, band as i64, strength as i64),
+                            None,
+                            Some(digest),
+                        )?;
+                    }
+                }
+                for lock in array(&value["locks"]) {
+                    self.lock(format!("lock:{}", string(&lock["id"])), &hash, lock)?;
+                }
+                let scopes: BTreeSet<_> = array(&value["protected"]).iter().map(string).collect();
+                for scope in scopes {
+                    self.protect(
+                        format!("protected:{}", sha256(scope.as_bytes())),
+                        &hash,
+                        scope,
+                    )?;
+                }
+            }
+            Kind::Grant => {
+                let level = level(&value["level"]);
+                let band = value["highest_band"].as_str().map_or(Band::Moderate, band);
+                let strength = value["minimum_strength"].as_str().map_or_else(
+                    || {
+                        format!(
+                            "(context.band == {} || context.strength >= {})",
+                            Band::Low as i64,
+                            Strength::Corroborated as i64
+                        )
+                    },
+                    |name| format!("context.strength >= {}", strength(name) as i64),
+                );
+                self.rule(
+                    format!("grant:{}", string(&value["id"])),
+                    origin(&hash, RuleKind::Grant, level),
+                    format!(
+                        "context.level <= {} && context.reach_known && {} && context.band <= {} && {strength}",
+                        level as i64, action_selector(&value["action_types"]), band as i64
+                    ),
+                    Some(string(&value["scope"])),
+                    None,
+                )?;
+            }
+            Kind::ActionType => {
+                let action = ActionType::from_authenticated(document.clone())
+                    .map_err(|error| CompileError(error.to_string()))?;
+                let id = string(&value["id"]);
+                self.actions.push(id.into());
+                if action.has_nothing_to_end() {
+                    self.rule(
+                        format!("no_end_at_expiry:{id}"),
+                        origin(&hash, RuleKind::NoEndAtExpiry, Level::A2),
+                        format!(
+                            "context.level == 2 && context.action_type == {}",
+                            value["id"]
+                        ),
+                        None,
+                        None,
+                    )?;
+                }
+                if !value["lock"].is_null() {
+                    let ceiling = level(&value["lock"]);
+                    self.rule(
+                        format!("action_lock:{id}"),
+                        origin(&hash, RuleKind::Lock, ceiling),
+                        format!(
+                            "context.level > {} && context.action_type == {}",
+                            ceiling as i64, value["id"]
+                        ),
+                        None,
+                        None,
+                    )?;
+                }
+                if !value["rate_limit"].is_null() {
+                    self.rate_limit(format!("rate_limit:{id}"), &hash, id, &value["rate_limit"])?;
+                }
+            }
+            Kind::Restriction => {
+                let id = format!("restriction:{}", string(&value["id"]));
+                let restriction = &value["restricts"];
+                if let Some(lock) = restriction.get("lock") {
+                    self.lock(id, &hash, lock)?;
+                } else if let Some(scope) = restriction["protected"].as_str() {
+                    self.protect(id, &hash, scope)?;
+                } else if let Some(limit) = restriction.get("rate_limit") {
+                    self.rate_limit(id, &hash, string(&limit["action_type"]), &limit["limit"])?;
+                } else if restriction["pause_switch"] == true {
+                    self.rule(
+                        id,
+                        origin(&hash, RuleKind::Pause, Level::A0),
+                        "context.level > 0".into(),
+                        None,
+                        None,
+                    )?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn lock(&mut self, id: String, hash: &str, lock: &Value) -> Result<(), CompileError> {
+        let ceiling = level(&lock["highest"]);
+        let mut selectors = vec![format!("context.level > {}", ceiling as i64)];
+        if let Some(name) = lock["band"].as_str() {
+            selectors.push(format!("context.band == {}", band(name) as i64));
+        }
+        if let Some(name) = lock["strength"].as_str() {
+            selectors.push(format!("context.strength == {}", strength(name) as i64));
+        }
+        if let Some(actions) = lock.get("action_types") {
+            selectors.push(action_selector(actions));
+        }
+        self.rule(
+            id,
+            origin(hash, RuleKind::Lock, ceiling),
+            selectors.join(" && "),
+            lock["scope"].as_str(),
+            None,
+        )
+    }
+
+    fn protect(&mut self, id: String, hash: &str, scope: &str) -> Result<(), CompileError> {
+        self.rule(
+            id,
+            origin(hash, RuleKind::Protection, Level::A1),
+            "context.level > 1".into(),
+            Some(scope),
+            None,
+        )
+    }
+
+    fn rate_limit(
+        &mut self,
+        id: String,
+        hash: &str,
+        action_type: &str,
+        limit: &Value,
+    ) -> Result<(), CompileError> {
+        self.limits.insert(
+            id.clone(),
+            RateLimit {
+                action_type: action_type.into(),
+                threshold: limit.to_string().parse().expect("validated rate limit"),
+            },
+        );
+        self.rule(
+            id.clone(),
+            origin(hash, RuleKind::RateLimit, Level::A1),
+            format!(
+                "context.level > 1 && context.action_type == {} && context.reached_limits.contains({})",
+                json!(action_type), json!(id)
+            ),
+            None,
+            None,
+        )
+    }
+
+    fn rule(
+        &mut self,
+        id: String,
+        origin: RuleOrigin,
+        selectors: String,
+        scope: Option<&str>,
+        digest: Option<&str>,
+    ) -> Result<(), CompileError> {
+        let effect = match origin.kind {
+            RuleKind::Default | RuleKind::Grant => "permit",
+            _ => "forbid",
+        };
+        let snapshot = digest
+            .map(|digest| format!("@source_policy({})\n", json!(digest)))
+            .unwrap_or_default();
+        let scope_clause = scope
+            .map(|scope| format!(" when {{\n{scope}\n}}"))
+            .unwrap_or_default();
+        let source = format!(
+            "@id({})\n@document({})\n{snapshot}{effect}(principal, action == Action::\"policy\", resource) when {{ {selectors} }}{scope_clause};",
+            json!(id),
+            json!(origin.document_hash),
+        );
+        if self
+            .rules
+            .insert(id.clone(), (source, origin, scope.map(str::to_owned)))
+            .is_some()
+        {
+            return Err(CompileError(format!("duplicate rule {id}")));
+        }
+        Ok(())
+    }
+
+    fn finish<const SHADOW: bool>(
+        self,
+        member_hashes: Vec<String>,
+        policy_digest: String,
+    ) -> Result<CompiledPolicy<'schema, SHADOW>, CompileError> {
+        let mut policies = PolicySet::new();
+        let mut candidate = PolicySet::new();
+        let mut index = BTreeMap::new();
+        let mut bytes = String::new();
+        for (id, (source, origin, scope)) in self.rules {
+            let policy_id = PolicyId::new(&id);
+            let failure = |error: String| CompileError(format!("{id}: {error}"));
+            let policy = Policy::parse(Some(policy_id.clone()), &source)
+                .map_err(|error| failure(error.to_string()))?;
+            let validation = if let Some(scope) = scope {
+                let mut est = policy
+                    .to_json()
+                    .map_err(|error| failure(error.to_string()))?;
+                let selectors = est["conditions"][0]["body"].take();
+                let condition = self.facts.validation_condition(&scope).map_err(failure)?;
+                // Check both booleans even when a selector is unsatisfiable.
+                // The executable policy keeps the original evaluation order.
+                est["conditions"] = json!([{"kind": "when", "body": {"==": {
+                    "left": {"!": {"arg": selectors}},
+                    "right": {"!": {"arg": condition}}
+                }}}]);
+                Policy::from_json(Some(policy_id), est)
+                    .map_err(|error| failure(error.to_string()))?
+            } else {
+                policy.clone()
+            };
+            candidate
+                .add(validation)
+                .map_err(|error| failure(error.to_string()))?;
+            policies
+                .add(policy)
+                .map_err(|error| failure(error.to_string()))?;
+            index.insert(id, origin);
+            bytes.push_str(&source);
+            bytes.push('\n');
+        }
+        let validation =
+            Validator::new(self.facts.cedar.clone()).validate(&candidate, ValidationMode::Strict);
+        if !validation.validation_passed() {
+            return Err(CompileError(
+                validation
+                    .validation_errors()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            ));
+        }
+        Ok(CompiledPolicy {
+            facts: self.facts,
+            policies,
+            index,
+            actions: self.actions,
+            limits: self.limits,
+            member_hashes,
+            policy_digest,
+            compiled_digest: sha256(bytes.as_bytes()),
+            source: bytes,
+            warnings: validation
+                .validation_warnings()
+                .map(ToString::to_string)
+                .collect(),
+        })
+    }
+}
+
+fn origin(hash: &str, kind: RuleKind, level: Level) -> RuleOrigin {
+    RuleOrigin {
+        document_hash: hash.into(),
+        kind,
+        level,
+    }
+}
+
+fn action_selector(actions: &Value) -> String {
+    if array(actions).is_empty() {
+        "false".into()
+    } else {
+        format!("{actions}.contains(context.action_type)")
+    }
+}
+
+fn level(value: &Value) -> Level {
+    match string(value) {
+        "A0" => Level::A0,
+        "A1" => Level::A1,
+        "A2" => Level::A2,
+        "A3" => Level::A3,
+        _ => unreachable!("validated autonomy level"),
+    }
+}
+
+fn band(name: &str) -> Band {
+    match name {
+        "low" => Band::Low,
+        "moderate" => Band::Moderate,
+        "high" => Band::High,
+        _ => unreachable!("validated regret band"),
+    }
+}
+
+fn strength(name: &str) -> Strength {
+    match name {
+        "single" => Strength::Single,
+        "corroborated" => Strength::Corroborated,
+        "mechanical" => Strength::Mechanical,
+        _ => unreachable!("validated strength"),
+    }
+}
+
+fn strength_name(strength: Strength) -> &'static str {
+    match strength {
+        Strength::Single => "single",
+        Strength::Corroborated => "corroborated",
+        Strength::Mechanical => "mechanical",
+    }
+}
+
+fn string(value: &Value) -> &str {
+    value.as_str().expect("validated text")
+}
+
+fn array(value: &Value) -> &[Value] {
+    value.as_array().expect("validated array")
+}
+
+fn instant(value: &Value) -> DateTime<Utc> {
+    string(value).parse().expect("validated UTC time")
+}

@@ -5,7 +5,7 @@ use std::{
     fmt,
 };
 
-use cedar_policy::{Context, Entities, Request, Schema};
+use cedar_policy::{Context, Entities, EntityUid, Request, Schema};
 use serde_json::{Map, Value, json};
 
 use crate::{
@@ -149,11 +149,25 @@ impl FactSchema {
                 "Agent": {},
                 "Asset": {"shape": {"type": "Record", "attributes": attributes}}
             },
-            "actions": {"evaluate": {"appliesTo": {
-                "principalTypes": ["Agent"],
-                "resourceTypes": ["Asset"],
-                "context": {"type": "Record", "attributes": {"level": {"type": "Long"}}}
-            }}}
+            "actions": {
+                "evaluate": {"appliesTo": {
+                    "principalTypes": ["Agent"],
+                    "resourceTypes": ["Asset"],
+                    "context": {"type": "Record", "attributes": {"level": {"type": "Long"}}}
+                }},
+                "policy": {"appliesTo": {
+                    "principalTypes": ["Agent"],
+                    "resourceTypes": ["Asset"],
+                    "context": {"type": "Record", "attributes": {
+                        "level": {"type": "Long"},
+                        "band": {"type": "Long"},
+                        "strength": {"type": "Long"},
+                        "action_type": {"type": "String"},
+                        "reach_known": {"type": "Boolean"},
+                        "reached_limits": {"type": "Set", "element": {"type": "String"}}
+                    }}
+                }}
+            }
         }}))
         .map_err(|error| FactError(error.to_string()))?;
         Ok(Self { cedar, named })
@@ -245,10 +259,17 @@ impl FactSchema {
     }
 
     pub(super) fn request(&self, level: i64) -> Result<Request, FactError> {
-        let action = r#"Action::"evaluate""#.parse().expect("evaluation action");
-        let context =
-            Context::from_json_value(json!({"level": level}), Some((&self.cedar, &action)))
-                .map_err(|error| FactError(error.to_string()))?;
+        self.request_with_context(r#"Action::"evaluate""#, json!({"level": level}))
+    }
+
+    pub(super) fn policy_request(&self, values: Value) -> Result<Request, FactError> {
+        self.request_with_context(r#"Action::"policy""#, values)
+    }
+
+    fn request_with_context(&self, action: &str, values: Value) -> Result<Request, FactError> {
+        let action: EntityUid = action.parse().expect("built-in action");
+        let context = Context::from_json_value(values, Some((&self.cedar, &action)))
+            .map_err(|error| FactError(error.to_string()))?;
         Request::new(
             r#"Agent::"condition""#.parse().expect("condition agent"),
             action,

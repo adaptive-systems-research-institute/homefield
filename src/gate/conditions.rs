@@ -123,13 +123,6 @@ impl FactSchema {
         source: &str,
         usage: ConditionUse,
     ) -> Result<CompiledCondition<'_>, String> {
-        let (mut policy, attributes) = condition::analyze(source)?;
-        for name in attributes.reads.union(&attributes.presence_tests) {
-            if !self.declares(name) {
-                return Err(format!("undeclared resource attribute {name:?}"));
-            }
-        }
-
         let execution_source = match usage.ceiling() {
             Some(level) => format!("context.level > {} && (\n{source}\n)", level as i64),
             None => source.to_owned(),
@@ -137,15 +130,11 @@ impl FactSchema {
         // Strict Cedar requires proof of presence for optional reads. Give
         // the validator that proof in a temporary policy. At runtime B.1
         // requires the original branches, including attempted absent reads.
-        let mut body = policy["conditions"][0]["body"].take();
-        check_both_branches(&mut body);
-        for name in attributes.reads {
-            body = json!({"&&": {
-                "left": {"has": {"left": {"Var": "resource"}, "attr": name}},
-                "right": body
-            }});
-        }
-        policy["conditions"][0]["body"] = body;
+        let policy = json!({
+            "effect": "permit",
+            "principal": {"op": "All"}, "action": {"op": "All"}, "resource": {"op": "All"},
+            "conditions": [{"kind": "when", "body": self.validation_condition(source)?}]
+        });
         let policy = Policy::from_json(None, policy).map_err(|error| error.to_string())?;
         let policies = PolicySet::from_policies([policy]).map_err(|error| error.to_string())?;
         let validation =
@@ -175,6 +164,24 @@ impl FactSchema {
             expression,
             warnings,
         })
+    }
+
+    pub(super) fn validation_condition(&self, source: &str) -> Result<Value, String> {
+        let (mut policy, attributes) = condition::analyze(source)?;
+        for name in attributes.reads.union(&attributes.presence_tests) {
+            if !self.declares(name) {
+                return Err(format!("undeclared resource attribute {name:?}"));
+            }
+        }
+        let mut body = policy["conditions"][0]["body"].take();
+        check_both_branches(&mut body);
+        for name in attributes.reads {
+            body = json!({"&&": {
+                "left": {"has": {"left": {"Var": "resource"}, "attr": name}},
+                "right": body
+            }});
+        }
+        Ok(body)
     }
 }
 

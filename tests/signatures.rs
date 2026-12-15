@@ -483,3 +483,6 @@ fn cli_emits_the_exact_bytes_used_by_external_openssh() {
     );
     SignerList::verify_first(&document(&candidate), OWNER, &ledger_key).unwrap();
 }
+
+#[path = "support/compiler.rs"]
+mod compiler;
