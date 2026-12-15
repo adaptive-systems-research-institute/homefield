@@ -1007,3 +1007,69 @@ fn second_pass_records_unreadable_policy_before_checking_the_asking_reference() 
     }
     assert_eq!(ledger.records().len(), 3);
 }
+
+#[test]
+fn rejected_uncanonical_numbers_cannot_prevent_a_durable_decision() {
+    let dir = directory();
+    let signers = signers();
+    let mut ledger = Ledger::open(dir.path(), &signers, key(2)).unwrap();
+    let fixture = Fixture::new();
+    let policy = fixture.policy::<false>(&signers, false, now());
+    let yaml = r#"kind: action_request
+spec: adf/0.1
+action_type: block_ip
+target: ip_address:203.0.113.40
+arguments: {where: "service:ssh-gateway", count: 9007199254740993}
+findings: [f-3001]
+requested_by: agent:responder-1
+requested: 2026-12-12T14:30:00Z
+"#;
+    for (policy, refusal) in [
+        (Err(PolicyUnavailable::Defaults), "policy_unreadable"),
+        (Ok(&policy), "invalid_request"),
+    ] {
+        let record = ledger
+            .decide(
+                GateRequest {
+                    now: now(),
+                    policy,
+                    request: RequestInput::Yaml(yaml),
+                    runtime: RuntimeSnapshot {
+                        pause: Some(true),
+                        ..runtime(&fixture.rechecks)
+                    },
+                    asking: None,
+                },
+                &ATTRIBUTION,
+                || panic!("the refusal must bypass estate reads"),
+                |_| panic!("the refusal must bypass finding reads"),
+            )
+            .unwrap();
+        let decision = &record.value()["document"];
+        assert_eq!(decision["refusal"], refusal);
+        assert_eq!(
+            decision["arguments"],
+            json!({"where": "service:ssh-gateway", "count": null})
+        );
+        assert_eq!(decision["request_hash"], request_hash(decision).unwrap());
+        assert!(
+            decision["reasons"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|reason| { string(reason).contains("exact canonical representation") })
+        );
+        if refusal == "policy_unreadable" {
+            assert_eq!(decision["policy_digest"], Value::Null);
+            assert_eq!(decision["compiled_digest"], Value::Null);
+        }
+    }
+    drop(ledger);
+    assert_eq!(
+        Ledger::open(dir.path(), &signers, key(2))
+            .unwrap()
+            .records()
+            .len(),
+        2
+    );
+}

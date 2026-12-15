@@ -13,7 +13,7 @@ use ssh_key::PrivateKey;
 
 use crate::{
     authority::{
-        canonical::{document_hash, request_hash},
+        canonical::{document_hash, null_unrepresentable_numbers, request_hash},
         signatures::SignerList,
     },
     estate::snapshot::Snapshot,
@@ -129,6 +129,23 @@ impl<'a> Ledger<'a> {
             })
         {
             document["findings"] = Value::Null;
+        }
+        if document["outcome"] == "refuse" {
+            let mut normalized = false;
+            for field in [
+                "action_type",
+                "target",
+                "arguments",
+                "findings",
+                "requested_by",
+            ] {
+                normalized |= null_unrepresentable_numbers(&mut document[field]);
+            }
+            if normalized {
+                document["reasons"].as_array_mut().expect("gate decision reasons").push(
+                    json!("Request numbers without an exact canonical representation are recorded as null."),
+                );
+            }
         }
         document["request_hash"] = request_hash(&document).map_err(invalid)?.into();
         let hash = document_hash(&document).map_err(invalid)?;
