@@ -38,7 +38,7 @@ Two settings change what the script fetches. `ADF_SPEC_SOURCE` names a local clo
 
 Homefield is one Rust binary, `homefield`. It holds the document formats, the gate, the evidence ledger, the estate map and the property verifier, with a command line and an installer.
 
-Agents run outside the binary. Readers and planners are prompts and skills on an existing agent harness. They reach the system only through an MCP server built into the binary with the `rmcp` crate: a reader's tool accepts schema-valid findings, and a planner's tools accept action requests and return decisions. No agent holds a credential that changes the estate.
+Agents run outside the binary. Readers and planners are prompts and skills on an existing agent harness. They reach the system through the [local MCP socket](mcp.md) built into the binary with the `rmcp` crate. A reader's tool accepts schema-valid findings. A planner's tools accept action requests and return decisions. No agent holds a credential that changes the estate.
 
 | Plane in the specification | In Homefield |
 |---|---|

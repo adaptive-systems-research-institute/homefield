@@ -27,7 +27,7 @@ const DEFAULTS: &str = include_str!("defaults.yaml");
 const ACTION: &str = include_str!("inspect-service.yaml");
 const DRAFTS: &str = "drafts";
 
-pub(super) struct Installation<'a> {
+pub(crate) struct Installation<'a> {
     root: &'a Path,
     owner: PublicKey,
 }
@@ -114,7 +114,7 @@ pub(super) fn install(root: &Path, public_key: &Path, snapshot: &Path) -> CliRes
 }
 
 impl<'a> Installation<'a> {
-    pub(super) fn read(root: &'a Path) -> CliResult<Self> {
+    pub(crate) fn read(root: &'a Path) -> CliResult<Self> {
         let metadata = fs::symlink_metadata(root)?;
         if !metadata.is_dir() {
             return Err(invalid("expected a local installation directory").into());
@@ -127,7 +127,7 @@ impl<'a> Installation<'a> {
         Ok(Self { root, owner })
     }
 
-    pub(super) fn open_store(&self) -> CliResult<AuthorityStore> {
+    pub(crate) fn open_store(&self) -> CliResult<AuthorityStore> {
         let ledger_key =
             LedgerKey::from_openssh(&fs::read_to_string(self.root.join("ledger.pub"))?)?;
         let key = PrivateKey::read_openssh_file(self.root.join("ledger"))?;
@@ -163,7 +163,7 @@ impl<'a> Installation<'a> {
         )?)
     }
 
-    pub(super) fn estate(&self) -> CliResult<EstateStore> {
+    pub(crate) fn estate(&self) -> CliResult<EstateStore> {
         Ok(EstateStore::open(self.root.join("estate"))?)
     }
 

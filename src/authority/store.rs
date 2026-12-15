@@ -15,6 +15,7 @@ use serde_json::json;
 use ssh_key::PrivateKey;
 
 use crate::{
+    catalog::Catalog,
     estate::snapshot::Snapshot,
     formats::{Document, FormatError, Kind, Value},
     gate::{
@@ -142,6 +143,22 @@ impl AuthorityStore {
 
     pub fn version(&self, kind: Kind, id: &str) -> Option<&Document> {
         self.state.version(kind, id).map(|entry| &entry.document)
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn admit_finding(
+        &self,
+        finding: &Document,
+        producer: &str,
+    ) -> Result<(), StoreError> {
+        let class = finding.value()["class"]
+            .as_str()
+            .and_then(|id| self.state.version(Kind::FindingClass, id))
+            .ok_or(StoreError::Rejected("unknown finding class"))?;
+        self.files.verify(class).map_err(StoreError::Policy)?;
+        let catalog = Catalog::from_policy_projection([class.document.clone()]).map_err(invalid)?;
+        catalog.bind_finding(finding, producer).map_err(invalid)?;
+        Ok(())
     }
 
     /// Recover superseded checks from verified activation history. A task
