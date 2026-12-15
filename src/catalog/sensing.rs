@@ -58,8 +58,8 @@ pub struct BoundFinding<'a> {
     deterministic: bool,
 }
 
-impl BoundFinding<'_> {
-    pub fn document(&self) -> &Document {
+impl<'a> BoundFinding<'a> {
+    pub fn document(&self) -> &'a Document {
         self.finding
     }
 
@@ -67,6 +67,10 @@ impl BoundFinding<'_> {
     pub fn counts_for(&self, target: &str, resolved_asset: Option<&str>) -> bool {
         !self.subject.starts_with("property:")
             && (self.subject == target || Some(self.subject) == resolved_asset)
+    }
+
+    pub(crate) fn is_deterministic(&self) -> bool {
+        self.deterministic
     }
 }
 
@@ -107,7 +111,14 @@ impl SensingChecks {
         target: &str,
         resolved_asset: Option<&str>,
     ) -> Recheck {
-        if !finding.deterministic || !finding.counts_for(target, resolved_asset) {
+        if !finding.counts_for(target, resolved_asset) {
+            return Recheck::NoAnswer;
+        }
+        self.recheck_counted(finding)
+    }
+
+    pub(crate) fn recheck_counted(&self, finding: &BoundFinding<'_>) -> Recheck {
+        if !finding.is_deterministic() {
             return Recheck::NoAnswer;
         }
         let value = finding.finding.value();
