@@ -21,11 +21,20 @@ impl Catalog {
     pub fn from_authenticated(
         documents: impl IntoIterator<Item = Document>,
     ) -> Result<Self, FormatError> {
+        let catalog = Self::from_policy_projection(documents)?;
+        catalog.validate_relationships()?;
+        Ok(catalog)
+    }
+
+    /// Index the effective documents already admitted by the policy loader.
+    /// A projection can omit catalog entries outside the evaluated snapshot.
+    pub(crate) fn from_policy_projection(
+        documents: impl IntoIterator<Item = Document>,
+    ) -> Result<Self, FormatError> {
         let mut catalog = Self::default();
         for document in documents {
             catalog.insert(document, false)?;
         }
-        catalog.validate_relationships()?;
         Ok(catalog)
     }
 
