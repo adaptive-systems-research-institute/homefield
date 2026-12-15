@@ -64,12 +64,13 @@ impl<'a> Check<'a> {
             findings: Vec::new(),
         };
         let mut passed = BTreeSet::new();
-        let finding = |subject, sources, outcome| Finding {
+        let finding = |subject, sources, outcome, related_assets| Finding {
             property: id.into(),
             version: version.into(),
             owner: text(&self.property["owner"]).into(),
             class: text(&self.property["finding_class"]).into(),
             subject,
+            related_assets,
             sources,
             observed: now,
             outcome,
@@ -83,6 +84,7 @@ impl<'a> Check<'a> {
                     format!("property:{id}"),
                     BTreeSet::from([inventory_source.to_owned()]),
                     FindingOutcome::Unverified(gap.clone()),
+                    BTreeSet::new(),
                 ));
                 return (report, passed);
             }
@@ -131,10 +133,25 @@ impl<'a> Check<'a> {
                     sources.extend(asset.condition_sources(&self.check_attributes));
                 }
                 sources.insert(inventory_source);
+                let related_assets = if outcome == FindingOutcome::Violation
+                    && self
+                        .check_attributes
+                        .contains("agent_writers_sharing_a_credential")
+                {
+                    asset
+                        .agents_sharing_write_credentials()
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(str::to_owned)
+                        .collect()
+                } else {
+                    BTreeSet::new()
+                };
                 report.findings.push(finding(
                     subject.into(),
                     sources.into_iter().map(str::to_owned).collect(),
                     outcome,
+                    related_assets,
                 ));
             }
         }
@@ -143,6 +160,24 @@ impl<'a> Check<'a> {
             passed.insert(format!("property:{id}"));
         }
         (report, passed)
+    }
+
+    pub(super) fn recheck(
+        &self,
+        asset: crate::estate::snapshot::Asset<'_>,
+    ) -> crate::catalog::Recheck {
+        use crate::catalog::Recheck;
+
+        let facts = self.schema.snapshot(ResolvedTarget::Registered(asset));
+        match evaluate(&self.scope, &facts) {
+            CheckResult::Failed => Recheck::Fails,
+            CheckResult::Unverified(_) => Recheck::NoAnswer,
+            CheckResult::Passed => match evaluate(&self.check, &facts) {
+                CheckResult::Passed => Recheck::Fails,
+                CheckResult::Failed => Recheck::Holds,
+                CheckResult::Unverified(_) => Recheck::NoAnswer,
+            },
+        }
     }
 }
 

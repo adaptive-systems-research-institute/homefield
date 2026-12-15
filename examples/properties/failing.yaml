@@ -1,0 +1,31 @@
+# Apply each row independently to passing.yaml.
+- property: no-public-management
+  subject: 'service:management'
+  fact: {asset: 'service:management', name: management_internet_reachable, value: true}
+- property: nonhuman-owner-and-expiry
+  subject: 'identity:review'
+  fact: {asset: 'identity:review', name: expires_epoch_seconds, value: 0}
+- property: critical-service-patch-interval
+  subject: 'service:website'
+  fact: {asset: 'service:website', name: oldest_unmitigated_exploited_days, value: 8}
+- property: workstation-admin-distance
+  subject: 'identity:workstation'
+  fact: {asset: 'identity:helpdesk', name: access_delegates, value: ['identity:admin']}
+- property: no-shared-agent-credentials
+  subject: 'store:artifacts'
+  credential: {workload: 'agent:review', local_id: 101}
+- property: agent-assigned-identity
+  subject: 'agent:review'
+  fact: {asset: 'agent:review', name: identities, value: ['identity:build']}
+- property: agent-privilege-bounds
+  subject: 'agent:review'
+  fact: {asset: 'agent:review', name: privileges, value: [manage_website]}
+- property: agent-network-reach
+  subject: 'agent:review'
+  fact: {asset: 'agent:review', name: egress_destinations, value: ['service:management']}
+- property: shared-store-monitoring
+  subject: 'store:artifacts'
+  fact: {asset: 'store:artifacts', name: write_monitoring, value: false}
+- property: dependency-freshness
+  subject: 'service:web-runtime'
+  fact: {asset: 'service:web-runtime', name: dependency_lag_days, value: 31}

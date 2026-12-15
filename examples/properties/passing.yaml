@@ -1,0 +1,291 @@
+# Synthetic read-only inventory with documentation-only addresses.
+format: 1
+observed: '2026-12-12T14:31:07Z'
+assets:
+  - kind: "asset"
+    spec: "adf/0.1"
+    id: "service:management"
+    type: "service"
+    owner: "person:owner"
+    criticality: 1
+    depends_on: []
+    dependents: []
+    reachable_by: []
+    tags: ["management"]
+    shared_writable: false
+    source: "source:network"
+    confirmed: "2026-12-12T14:31:07Z"
+    fresh_for: "2d"
+    facts:
+      - {"name":"management_internet_reachable","value":false,"source":"source:network","confirmed":"2026-12-12T14:31:07Z","fresh_for":"2d"}
+  - kind: "asset"
+    spec: "adf/0.1"
+    id: "service:website"
+    type: "service"
+    owner: "person:owner"
+    criticality: 2
+    depends_on: ["service:web-runtime","store:artifacts"]
+    dependents: []
+    reachable_by: []
+    tags: []
+    shared_writable: false
+    source: "source:inventory"
+    confirmed: "2026-12-12T14:31:07Z"
+    fresh_for: "2d"
+    facts:
+      - {"name":"oldest_unmitigated_exploited_days","value":7,"source":"source:inventory","confirmed":"2026-12-12T14:31:07Z","fresh_for":"2d"}
+  - kind: "asset"
+    spec: "adf/0.1"
+    id: "identity:build"
+    type: "identity"
+    owner: "person:owner"
+    criticality: 1
+    depends_on: []
+    dependents: []
+    reachable_by: []
+    tags: ["nonhuman"]
+    shared_writable: false
+    source: "source:identity"
+    confirmed: "2026-12-12T14:31:07Z"
+    fresh_for: "2d"
+    facts:
+      - {"name":"expires_epoch_seconds","value":1800000000,"source":"source:identity","confirmed":"2026-12-12T14:31:07Z","fresh_for":"2d"}
+      - {"name":"access_delegates","value":[],"source":"source:identity","confirmed":"2026-12-12T14:31:07Z","fresh_for":"2d"}
+  - kind: "asset"
+    spec: "adf/0.1"
+    id: "identity:review"
+    type: "identity"
+    owner: "person:owner"
+    criticality: 1
+    depends_on: []
+    dependents: []
+    reachable_by: []
+    tags: ["nonhuman"]
+    shared_writable: false
+    source: "source:identity"
+    confirmed: "2026-12-12T14:31:07Z"
+    fresh_for: "2d"
+    facts:
+      - {"name":"expires_epoch_seconds","value":1800000000,"source":"source:identity","confirmed":"2026-12-12T14:31:07Z","fresh_for":"2d"}
+      - {"name":"access_delegates","value":[],"source":"source:identity","confirmed":"2026-12-12T14:31:07Z","fresh_for":"2d"}
+  - kind: "asset"
+    spec: "adf/0.1"
+    id: "identity:website"
+    type: "identity"
+    owner: "person:owner"
+    criticality: 1
+    depends_on: []
+    dependents: []
+    reachable_by: []
+    tags: ["nonhuman"]
+    shared_writable: false
+    source: "source:identity"
+    confirmed: "2026-12-12T14:31:07Z"
+    fresh_for: "2d"
+    facts:
+      - {"name":"expires_epoch_seconds","value":1800000000,"source":"source:identity","confirmed":"2026-12-12T14:31:07Z","fresh_for":"2d"}
+      - {"name":"access_delegates","value":[],"source":"source:identity","confirmed":"2026-12-12T14:31:07Z","fresh_for":"2d"}
+  - kind: "asset"
+    spec: "adf/0.1"
+    id: "identity:workstation"
+    type: "identity"
+    owner: "person:owner"
+    criticality: 1
+    depends_on: []
+    dependents: []
+    reachable_by: []
+    tags: ["workstation-login"]
+    shared_writable: false
+    source: "source:identity"
+    confirmed: "2026-12-12T14:31:07Z"
+    fresh_for: "2d"
+    facts:
+      - {"name":"access_delegates","value":["identity:helpdesk"],"source":"source:identity","confirmed":"2026-12-12T14:31:07Z","fresh_for":"2d"}
+  - kind: "asset"
+    spec: "adf/0.1"
+    id: "identity:helpdesk"
+    type: "identity"
+    owner: "person:owner"
+    criticality: 1
+    depends_on: []
+    dependents: []
+    reachable_by: []
+    tags: []
+    shared_writable: false
+    source: "source:identity"
+    confirmed: "2026-12-12T14:31:07Z"
+    fresh_for: "2d"
+    facts:
+      - {"name":"access_delegates","value":["identity:deploy","identity:workstation"],"source":"source:identity","confirmed":"2026-12-12T14:31:07Z","fresh_for":"2d"}
+  - kind: "asset"
+    spec: "adf/0.1"
+    id: "identity:deploy"
+    type: "identity"
+    owner: "person:owner"
+    criticality: 1
+    depends_on: []
+    dependents: []
+    reachable_by: []
+    tags: []
+    shared_writable: false
+    source: "source:identity"
+    confirmed: "2026-12-12T14:31:07Z"
+    fresh_for: "2d"
+    facts:
+      - {"name":"access_delegates","value":["identity:admin"],"source":"source:identity","confirmed":"2026-12-12T14:31:07Z","fresh_for":"2d"}
+  - kind: "asset"
+    spec: "adf/0.1"
+    id: "identity:admin"
+    type: "identity"
+    owner: "person:owner"
+    criticality: 1
+    depends_on: []
+    dependents: []
+    reachable_by: []
+    tags: ["administrator"]
+    shared_writable: false
+    source: "source:identity"
+    confirmed: "2026-12-12T14:31:07Z"
+    fresh_for: "2d"
+    facts: []
+  - kind: "asset"
+    spec: "adf/0.1"
+    id: "store:artifacts"
+    type: "store"
+    owner: "person:owner"
+    criticality: 1
+    depends_on: []
+    dependents: []
+    reachable_by: []
+    tags: []
+    shared_writable: true
+    source: "source:files"
+    confirmed: "2026-12-12T14:31:07Z"
+    fresh_for: "2d"
+    facts:
+      - {"name":"write_monitoring","value":true,"source":"source:files","confirmed":"2026-12-12T14:31:07Z","fresh_for":"2d"}
+  - kind: "asset"
+    spec: "adf/0.1"
+    id: "agent:build"
+    address: "192.0.2.21"
+    type: "agent"
+    owner: "person:owner"
+    criticality: 1
+    depends_on: ["service:website","store:artifacts"]
+    dependents: []
+    reachable_by: []
+    tags: []
+    shared_writable: false
+    source: "source:inventory"
+    confirmed: "2026-12-12T14:31:07Z"
+    fresh_for: "2d"
+    facts:
+      - {"name":"assigned_identity","value":"identity:build","source":"source:inventory","confirmed":"2026-12-12T14:31:07Z","fresh_for":"2d"}
+      - {"name":"identities","value":["identity:build"],"source":"source:inventory","confirmed":"2026-12-12T14:31:07Z","fresh_for":"2d"}
+      - {"name":"privileges","value":["write_artifacts"],"source":"source:inventory","confirmed":"2026-12-12T14:31:07Z","fresh_for":"2d"}
+      - {"name":"egress_destinations","value":["store:artifacts"],"source":"source:inventory","confirmed":"2026-12-12T14:31:07Z","fresh_for":"2d"}
+  - kind: "asset"
+    spec: "adf/0.1"
+    id: "agent:review"
+    address: "192.0.2.22"
+    type: "agent"
+    owner: "person:owner"
+    criticality: 1
+    depends_on: ["service:website","store:artifacts"]
+    dependents: []
+    reachable_by: []
+    tags: []
+    shared_writable: false
+    source: "source:inventory"
+    confirmed: "2026-12-12T14:31:07Z"
+    fresh_for: "2d"
+    facts:
+      - {"name":"assigned_identity","value":"identity:review","source":"source:inventory","confirmed":"2026-12-12T14:31:07Z","fresh_for":"2d"}
+      - {"name":"identities","value":["identity:review"],"source":"source:inventory","confirmed":"2026-12-12T14:31:07Z","fresh_for":"2d"}
+      - {"name":"privileges","value":["read_website"],"source":"source:inventory","confirmed":"2026-12-12T14:31:07Z","fresh_for":"2d"}
+      - {"name":"egress_destinations","value":["service:website","store:artifacts"],"source":"source:inventory","confirmed":"2026-12-12T14:31:07Z","fresh_for":"2d"}
+  - kind: "asset"
+    spec: "adf/0.1"
+    id: "service:web-runtime"
+    type: "service"
+    owner: "person:owner"
+    criticality: 1
+    depends_on: []
+    dependents: []
+    reachable_by: []
+    tags: ["dependency"]
+    shared_writable: false
+    source: "source:inventory"
+    confirmed: "2026-12-12T14:31:07Z"
+    fresh_for: "2d"
+    facts:
+      - {"name":"dependency_lag_days","value":30,"source":"source:inventory","confirmed":"2026-12-12T14:31:07Z","fresh_for":"2d"}
+  - kind: "asset"
+    spec: "adf/0.1"
+    id: "source:inventory"
+    type: "source"
+    owner: "person:owner"
+    criticality: 1
+    depends_on: []
+    dependents: []
+    reachable_by: []
+    tags: []
+    shared_writable: false
+    source: "source:inventory"
+    confirmed: "2026-12-12T14:31:07Z"
+    fresh_for: "2d"
+    facts: []
+  - kind: "asset"
+    spec: "adf/0.1"
+    id: "source:identity"
+    type: "source"
+    owner: "person:owner"
+    criticality: 1
+    depends_on: []
+    dependents: []
+    reachable_by: []
+    tags: []
+    shared_writable: false
+    source: "source:identity"
+    confirmed: "2026-12-12T14:31:07Z"
+    fresh_for: "2d"
+    facts: []
+  - kind: "asset"
+    spec: "adf/0.1"
+    id: "source:files"
+    type: "source"
+    owner: "person:owner"
+    criticality: 1
+    depends_on: []
+    dependents: []
+    reachable_by: []
+    tags: []
+    shared_writable: false
+    source: "source:files"
+    confirmed: "2026-12-12T14:31:07Z"
+    fresh_for: "2d"
+    facts: []
+  - kind: "asset"
+    spec: "adf/0.1"
+    id: "source:network"
+    type: "source"
+    owner: "person:owner"
+    criticality: 1
+    depends_on: []
+    dependents: []
+    reachable_by: []
+    tags: []
+    shared_writable: false
+    source: "source:network"
+    confirmed: "2026-12-12T14:31:07Z"
+    fresh_for: "2d"
+    facts: []
+write_access:
+  'store:artifacts':
+    source: 'source:files'
+    confirmed: '2026-12-12T14:31:07Z'
+    fresh_for: 2d
+    grants:
+      - {workload: 'agent:build', identity: 'identity:build', credential_id: 101}
+      - {workload: 'agent:review', identity: 'identity:review', credential_id: 102}
+      - {workload: 'service:website', identity: 'identity:website', credential_id: 101}

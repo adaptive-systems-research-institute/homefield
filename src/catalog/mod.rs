@@ -58,6 +58,10 @@ impl Catalog {
             .map(|(id, property)| (id.as_str(), property))
     }
 
+    pub(crate) fn property(&self, id: &str) -> Option<&Document> {
+        self.properties.get(id)
+    }
+
     fn insert(&mut self, document: Document, replace: bool) -> Result<(), FormatError> {
         let kind = document.kind();
         let id = || {
