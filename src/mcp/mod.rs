@@ -1,7 +1,7 @@
 //! Local MCP knowledge-plane interface. Connection authentication binds a
 //! principal before MCP initialization, and each tool dispatch checks its role.
 
-mod findings;
+pub(crate) mod findings;
 mod local;
 mod projection;
 mod tools;
@@ -28,6 +28,7 @@ use crate::{
         facts::FactSchema,
     },
     ledger::{ACTION_PREVIEW_HARNESS, Attribution, GateRequest},
+    shadow::{Cost, Evaluation, Harness},
 };
 use chrono::{DateTime, Utc};
 use rmcp::{
@@ -50,6 +51,24 @@ use self::{
 /// Bind the local socket over an existing service-owned installation. This
 /// interface exposes the decision service and has no execution callback.
 pub async fn serve(root: &Path, socket: &Path, schema: FactSchema) -> io::Result<()> {
+    serve_with_harness(root, socket, schema, None).await
+}
+
+pub async fn serve_shadow(
+    root: &Path,
+    socket: &Path,
+    schema: FactSchema,
+    harness: Harness,
+) -> io::Result<()> {
+    serve_with_harness(root, socket, schema, Some(harness)).await
+}
+
+async fn serve_with_harness(
+    root: &Path,
+    socket: &Path,
+    schema: FactSchema,
+    harness: Option<Harness>,
+) -> io::Result<()> {
     let (root, socket) = local::service_paths(root, socket)?;
     let config = Arc::new(Config::load(&root)?);
     let installation =
@@ -60,12 +79,29 @@ pub async fn serve(root: &Path, socket: &Path, schema: FactSchema) -> io::Result
     let estate = installation
         .estate()
         .map_err(|error| io::Error::other(error.to_string()))?;
+    let shadow = if let Some(harness) = harness {
+        let proposals = installation
+            .proposals(&authority)
+            .map_err(|error| io::Error::other(error.to_string()))?;
+        Some(ShadowMode {
+            harness,
+            proposals,
+            provenance: format!(
+                "Shadow MCP run from sequence {}",
+                authority.records().len() + 1
+            ),
+            evaluation: Mutex::default(),
+        })
+    } else {
+        None
+    };
     let state = Arc::new(State {
         schema,
         authority: Mutex::new(authority),
         estate,
         findings: Findings::open(&root)?,
         projector: Projector::new(config.reference_key.as_bytes()),
+        shadow,
     });
     Socket::bind(&socket).await?.serve(config, state).await
 }
@@ -106,7 +142,7 @@ impl ServerHandler for Session {
         Ok(ListToolsResult::with_all_items(
             Operation::for_role(self.role)
                 .iter()
-                .map(|operation| operation.schema())
+                .map(|operation| operation.schema(self.state.shadow.is_some()))
                 .collect(),
         ))
     }
@@ -153,9 +189,24 @@ struct State {
     estate: EstateStore,
     findings: Findings,
     projector: Projector,
+    shadow: Option<ShadowMode>,
+}
+
+struct ShadowMode {
+    harness: Harness,
+    proposals: Vec<Document>,
+    provenance: String,
+    evaluation: Mutex<Evaluation>,
 }
 
 type ToolOutput = Result<Value, &'static str>;
+
+fn decision_time() -> Result<DateTime<Utc>, &'static str> {
+    let duration = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| "service_unavailable")?;
+    DateTime::<Utc>::from_timestamp(duration.as_secs() as i64, 0).ok_or("service_unavailable")
+}
 
 impl State {
     fn call(
@@ -165,11 +216,6 @@ impl State {
         identity: &str,
         refs: &mut References,
     ) -> ToolOutput {
-        let duration = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|_| "service_unavailable")?;
-        let now = DateTime::<Utc>::from_timestamp(duration.as_secs() as i64, 0)
-            .ok_or("service_unavailable")?;
         match operation {
             Operation::SubmitFinding => {
                 let finding = Document::from_value(Value::Object(arguments), Kind::Finding)
@@ -188,6 +234,7 @@ impl State {
                 Ok(json!({"id": self.projector.finding_id(id)}))
             }
             Operation::ReadMap if arguments.is_empty() => {
+                let now = decision_time()?;
                 let snapshot = self
                     .estate
                     .snapshot_at(now)
@@ -211,7 +258,6 @@ impl State {
                 Ok(json!({"findings":findings}))
             }
             Operation::PreviewAction | Operation::RequestAction => self.request_action(
-                now,
                 arguments,
                 identity,
                 refs,
@@ -252,12 +298,21 @@ impl State {
 
     fn request_action(
         &self,
-        now: DateTime<Utc>,
         mut arguments: Map<String, Value>,
         identity: &str,
         refs: &References,
         preview: bool,
     ) -> ToolOutput {
+        let shadow = self.shadow.as_ref().filter(|_| !preview);
+        let cost = if let Some(shadow) = shadow {
+            if shadow.harness.agent != identity {
+                return Err("shadow_harness_identity_mismatch");
+            }
+            let cost = arguments.remove("cost").ok_or("missing_shadow_cost")?;
+            Some(serde_json::from_value::<Cost>(cost).map_err(|_| "invalid_shadow_cost")?)
+        } else {
+            None
+        };
         // The transport only adds identity and translates references it already
         // issued. Policy, document validation and fact lookup belong to the gate.
         let unexpected = arguments.keys().any(|key| {
@@ -277,6 +332,7 @@ impl State {
         let readings = OnceCell::new();
         let citations = OnceCell::new();
         let mut authority = self.authority.lock().map_err(|_| "service_unavailable")?;
+        let now = decision_time()?;
         let harness = if preview {
             ACTION_PREVIEW_HARNESS
         } else {
@@ -325,7 +381,32 @@ impl State {
             Some((&entry.document, entry.producer.as_str()))
         };
         let request = RequestInput::Decoded(&request);
-        let record = if preview {
+        let record = if let (Some(shadow), Some(cost)) = (shadow, cost) {
+            let proposals: Vec<_> = shadow.proposals.iter().collect();
+            let policy = authority.compile_shadow(&self.schema, now, &proposals);
+            let policy = match policy {
+                Ok(ref policy) => Ok(policy),
+                Err(error) => Err(error),
+            };
+            shadow
+                .evaluation
+                .lock()
+                .map_err(|_| "service_unavailable")?
+                .decide(
+                    &mut authority,
+                    GateRequest {
+                        now,
+                        policy,
+                        request,
+                        runtime,
+                        asking: None,
+                    },
+                    &shadow.harness.attribution(cost),
+                    read_snapshot,
+                    read_finding,
+                    Some(&shadow.provenance),
+                )
+        } else if preview {
             let policy = authority.compile_shadow(&self.schema, now, &[]);
             let policy = match policy {
                 Ok(ref policy) => Ok(policy),
@@ -336,7 +417,10 @@ impl State {
                     now,
                     policy,
                     request,
-                    runtime,
+                    runtime: RuntimeSnapshot {
+                        hourly_count: Some(0),
+                        ..runtime
+                    },
                     asking: None,
                 },
                 &attribution,

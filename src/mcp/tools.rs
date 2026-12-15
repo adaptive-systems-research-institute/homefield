@@ -38,9 +38,9 @@ impl Operation {
         }
     }
 
-    pub(super) fn schema(self) -> Tool {
+    pub(super) fn schema(self, shadow: bool) -> Tool {
         let string = || json!({"type":"string"});
-        let (description, properties, required) = match self {
+        let (description, mut properties, mut required) = match self {
             Self::SubmitFinding => (
                 "Submit an ADF finding from the authenticated reader.",
                 json!({
@@ -108,6 +108,21 @@ impl Operation {
                 json!(["id"]),
             ),
         };
+        if shadow && matches!(self, Self::RequestAction) {
+            properties["cost"] = json!({
+                "type": "object",
+                "properties": {
+                    "tokens": {"type": "integer", "minimum": 0},
+                    "seconds": {"type": "integer", "minimum": 0}
+                },
+                "required": ["tokens", "seconds"],
+                "additionalProperties": false
+            });
+            required
+                .as_array_mut()
+                .expect("required tool fields")
+                .push(json!("cost"));
+        }
         let schema = json!({
             "type": "object",
             "properties": properties,

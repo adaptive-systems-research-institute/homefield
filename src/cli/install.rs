@@ -173,7 +173,7 @@ impl<'a> Installation<'a> {
         Ok(self.estate()?.import(&contents)?)
     }
 
-    pub(super) fn proposals(&self, authority: &AuthorityStore) -> CliResult<Vec<Document>> {
+    pub(crate) fn proposals(&self, authority: &AuthorityStore) -> CliResult<Vec<Document>> {
         let mut documents = Vec::new();
         for entry in fs::read_dir(self.root.join(DRAFTS))? {
             let path = entry?.path();

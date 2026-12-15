@@ -249,7 +249,11 @@ impl Fixture {
     }
 
     async fn start(&self) -> Server {
-        let mut server = Server(self.command().stdout(Stdio::null()).spawn().unwrap());
+        self.start_command(self.command()).await
+    }
+
+    async fn start_command(&self, mut command: Command) -> Server {
+        let mut server = Server(command.stdout(Stdio::null()).spawn().unwrap());
         timeout(Duration::from_secs(5), async {
             while UnixStream::connect(&self.socket).await.is_err() {
                 assert!(
@@ -278,6 +282,67 @@ impl Fixture {
             "sources":[source],"observed":timestamp(self.now),
             "evidence_ref":sha256(b"raw-evidence-marker"),
         })
+    }
+}
+
+#[tokio::test]
+async fn shadow_socket_records_the_configured_harness_and_cost() {
+    let fixture = Fixture::new();
+    let mut previous = None;
+    for (model, version) in [
+        ("fixture-local", "replay 1"),
+        ("fixture-hosted", "replay 2"),
+    ] {
+        let settings = sha256(version.as_bytes());
+        let harness = fixture.parent.path().join("harness.json");
+        fs::write(
+            &harness,
+            json!({"agent": PLANNER, "model": model, "harness": version, "settings_digest": settings})
+                .to_string(),
+        )
+        .unwrap();
+        let mut command = fixture.command();
+        command.arg("--shadow").arg(harness);
+        let server = fixture.start_command(command).await;
+        let mut planner = Client::connect(&fixture.socket, 2).await.unwrap();
+        let mut other = Client::connect(&fixture.socket, 3).await.unwrap();
+        let mut request = fixture.request(TARGET, &[]);
+        planner
+            .rejected("request_action", request.clone(), "missing_shadow_cost")
+            .await;
+        request["cost"] = json!({"tokens": 7, "seconds": 2});
+        other
+            .rejected(
+                "request_action",
+                request.clone(),
+                "shadow_harness_identity_mismatch",
+            )
+            .await;
+        let shadow = planner.success("request_action", request).await;
+        assert_eq!(shadow["shadow"], true);
+        drop(planner);
+        drop(other);
+        drop(server);
+        let store = open_store(&fixture.root);
+        let record = store.records().last().unwrap().value();
+        assert_eq!(shadow["id"], record["document"]["id"]);
+        assert_eq!(record["agent"]["model"], model);
+        assert_eq!(record["agent"]["harness"], version);
+        assert_eq!(record["agent"]["settings_digest"], settings);
+        assert_eq!(record["cost"], json!({"tokens": 7, "seconds": 2}));
+        assert!(
+            store
+                .records()
+                .iter()
+                .all(|record| record.value()["event"] != "carried_out")
+        );
+        let reference = record["document"]["reasons"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap();
+        assert_ne!(previous.as_ref(), Some(reference));
+        previous = Some(reference.clone());
     }
 }
 

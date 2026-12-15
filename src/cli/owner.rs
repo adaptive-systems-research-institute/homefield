@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, ffi::OsStr, fs, path::Path, time::SystemTime};
 
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -16,14 +16,15 @@ use crate::{
         compiler::CompiledPolicy,
         decide::{PolicyUnavailable, RequestInput, RuntimeSnapshot},
     },
-    ledger::{Attribution, GateRequest, is_action_preview},
+    ledger::{Attribution, GateRequest},
     properties::{self, Gap, PropertyStatus, first_estate},
+    shadow::{Candidate, StageReport},
 };
 
 use super::{
     CliResult,
     install::{self, CLI_COMPONENT, INVENTORY_SOURCE, Installation},
-    invalid, read_input,
+    invalid, read_input, shadow,
 };
 
 pub(super) fn dispatch(command: &OsStr, args: &[std::ffi::OsString]) -> Option<CliResult<()>> {
@@ -35,19 +36,25 @@ pub(super) fn dispatch(command: &OsStr, args: &[std::ffi::OsString]) -> Option<C
                 print_json(&json!({"installed": created, "mode": "shadow", "actuators": []}));
             })
         }
-        ("bootstrap", [root, signed]) => change(command, root, signed, None),
+        ("bootstrap", [root, signed]) => change(command, root, signed, None, None),
         ("activate" | "lift", [root, signed, flags @ ..]) => {
-            let (rest, witness) = witness_option(flags);
-            if !rest.is_empty() {
+            let (rest, witness) = file_option(flags, "--witnesses");
+            let (rest, stage) = file_option(rest, "--stage");
+            if !rest.is_empty() || (command == "lift" && stage.is_some()) {
                 return None;
             }
-            change(command, root, signed, witness)
+            change(command, root, signed, witness, stage)
+        }
+        ("shadow-stage", [root, plan]) => shadow::record(root, plan),
+        ("shadow-compare", [root, report]) => shadow::compare(root, report),
+        ("shadow-verify", [root, artifact, harness, report]) => {
+            shadow::verify(root, artifact, harness, report)
         }
         ("map", [root, export @ ..]) if export.len() <= 1 => map(root, export.first().copied()),
         ("check", [root, flags @ ..]) => check(root, active(flags)?),
         ("decide", [root, request, flags @ ..]) => decide(root, request, active(flags)?),
         ("grant", [root, signed, options @ ..]) => {
-            let (statement, witness) = witness_option(options);
+            let (statement, witness) = file_option(options, "--witnesses");
             match statement {
                 [] => grant(root, signed, None, witness),
                 [statement] => grant(root, signed, Some(statement), witness),
@@ -69,14 +76,20 @@ fn active(flags: &[&Path]) -> Option<bool> {
     }
 }
 
-fn witness_option<'a>(options: &'a [&'a Path]) -> (&'a [&'a Path], Option<&'a Path>) {
+fn file_option<'a>(options: &'a [&'a Path], name: &str) -> (&'a [&'a Path], Option<&'a Path>) {
     match options {
-        [rest @ .., flag, path] if *flag == Path::new("--witnesses") => (rest, Some(path)),
+        [rest @ .., flag, path] if *flag == Path::new(name) => (rest, Some(path)),
         _ => (options, None),
     }
 }
 
-fn change(command: &str, root: &Path, path: &Path, witness: Option<&Path>) -> CliResult<()> {
+fn change(
+    command: &str,
+    root: &Path,
+    path: &Path,
+    witness: Option<&Path>,
+    stage: Option<&Path>,
+) -> CliResult<()> {
     let installation = Installation::read(root)?;
     let mut authority = installation.open_store()?;
     let document = parse_document(&read_input(path)?)?;
@@ -85,7 +98,7 @@ fn change(command: &str, root: &Path, path: &Path, witness: Option<&Path>) -> Cl
     let witnesses = Witnesses::load(witness, &installation, now)?;
     let rechecks = BTreeMap::new();
     let seeds = witnesses.seeds(&rechecks);
-    let receipt = match command {
+    let evidence = match command {
         "bootstrap" => {
             if canonical_document(document.value())?
                 != canonical_document(installation.signer_draft()?.value())?
@@ -94,19 +107,50 @@ fn change(command: &str, root: &Path, path: &Path, witness: Option<&Path>) -> Cl
                     invalid("the signed list differs from the installer's first list").into(),
                 );
             }
-            authority.bootstrap(&schema, &document, now)?
+            // The signer activation is durable before the observation. Retry
+            // the same signed bootstrap if the observation could not be saved.
+            let initial = authority.records().iter().find(|record| {
+                record.value()["event"] == "activated"
+                    && &record.value()["document"] == document.value()
+            });
+            let evidence = match initial {
+                Some(record) => record.clone(),
+                None => authority.bootstrap(&schema, &document, now)?.evidence,
+            };
+            shadow::first_run(&installation, &mut authority, &schema, now)?;
+            evidence
         }
-        "lift" => authority.lift(&schema, &document, now, &seeds)?,
+        "lift" => authority.lift(&schema, &document, now, &seeds)?.evidence,
         _ => {
             if document.kind() == Kind::Defaults && !document.value()["record_copy"].is_null() {
                 return Err(
                     invalid("the local installer supports only a local evidence ledger").into(),
                 );
             }
-            authority.activate_version(&schema, &document, now, &seeds)?
+            if let Some(report) = stage {
+                let report: StageReport = shadow::load(report)?;
+                report.require(
+                    &authority,
+                    now,
+                    &Candidate::Policy(document_hash(document.value())?),
+                    None,
+                )?;
+            } else if document.kind() != Kind::Signers && !document.value()["replaces"].is_null() {
+                return Err(invalid("a policy replacement requires a passing shadow stage").into());
+            }
+            if matches!(
+                document.kind(),
+                Kind::Defaults | Kind::ActionType | Kind::FindingClass | Kind::Property
+            ) && authority.version(Kind::Signers, "").is_some()
+            {
+                shadow::first_run(&installation, &mut authority, &schema, now)?;
+            }
+            authority
+                .activate_version(&schema, &document, now, &seeds)?
+                .evidence
         }
     };
-    print_json(receipt.evidence.value());
+    print_json(evidence.value());
     Ok(())
 }
 
@@ -280,29 +324,27 @@ fn record_decision<const SHADOW: bool>(
     let action = action
         .as_ref()
         .and_then(|value| value["action_type"].as_str());
-    // Map has no execution route. Its live count only includes unexpired
-    // allows and each shadow allow counts at its decision time.
+    // Map has no execution route. A standalone shadow preview starts a
+    // fresh evaluation. The active count includes only unexpired live allows.
     let count = authority
         .records()
         .iter()
         .filter(|record| {
             let decision = &record.value()["document"];
             record.value()["event"] == "decided"
-                && !is_action_preview(record.value())
                 && decision["outcome"] == "allow"
                 && decision["action_type"].as_str() == action
-                && decision["shadow"] == SHADOW
-                && if SHADOW {
-                    time(&decision["decided"])
-                        .is_some_and(|decided| decided <= now && now - Duration::hours(1) < decided)
-                } else {
-                    time(&decision["valid_until"]).is_some_and(|until| now < until)
-                }
+                && decision["shadow"] == false
+                && time(&decision["valid_until"]).is_some_and(|until| now < until)
         })
         .count();
     let runtime = RuntimeSnapshot {
         pause: Some(false),
-        hourly_count: u64::try_from(count).ok(),
+        hourly_count: if SHADOW {
+            Some(0)
+        } else {
+            u64::try_from(count).ok()
+        },
         ledger_writable: true,
         rechecks: &BTreeMap::new(),
     };
@@ -438,7 +480,7 @@ fn attach_signature(draft: &Path, signer: &OsStr, signature: &Path) -> CliResult
     Ok(())
 }
 
-fn now() -> DateTime<Utc> {
+pub(super) fn now() -> DateTime<Utc> {
     let time: DateTime<Utc> = SystemTime::now().into();
     DateTime::from_timestamp(time.timestamp(), 0).expect("current time")
 }
@@ -447,6 +489,6 @@ fn time(value: &Value) -> Option<DateTime<Utc>> {
     value.as_str()?.parse().ok()
 }
 
-fn print_json(value: &Value) {
+pub(super) fn print_json(value: &Value) {
     println!("{value:#}");
 }

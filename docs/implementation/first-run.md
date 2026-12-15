@@ -44,6 +44,11 @@ sign_adf "$state/drafts/signers.json" > "$demo/first-signers.json"
 homefield bootstrap "$state" "$demo/first-signers.json"
 ```
 
+Bootstrap activates the first signer list and records a shadow inspection
+using the proposed defaults and catalog. The `activated` receipt identifies
+the signer-list record. The following `decided` record is the first shadow
+observation. If writing the observation fails, resubmit the same signed list.
+
 Archive the signed first list and a copy of `"$state/ledger.pub"` as verification
 inputs. Repeating the install command with the same public key opens existing
 state and preserves signed documents, the ledger and restrictions. To ingest
@@ -106,6 +111,59 @@ For policy with locks, protected targets or rate limits, pass
 or YAML list of A.8 requests whose targets and facts match those controls in
 the latest imported inventory. Homefield uses the requests to check the
 candidate policy. It never submits them for execution.
+
+## Stage a change
+
+Choose one mapped asset and prepare a JSON or YAML plan. Supply the exact
+proposed policy under `candidate.policy`. For content such as a detection
+file, supply its byte digest under `candidate.artifact` and replay requests
+from the small-scope trial of that content. The owner supplies the expected
+gate outcome for each request. The harness supplies measured token and
+elapsed-second totals. If a request cites a finding, retain that finding in
+the installation's MCP findings store.
+
+```yaml
+target: service:website
+harness:
+  agent: agent:planner
+  model: local-model
+  harness: planner-harness 1.2
+  settings_digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+candidate:
+  artifact: sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+trials:
+  - owner_outcome: allow
+    cost: {tokens: 124, seconds: 2}
+    request:
+      kind: action_request
+      spec: adf/0.1
+      action_type: inspect_service
+      target: service:website
+      arguments: {}
+      findings: []
+      requested_by: agent:planner
+      requested: 2026-12-15T12:00:00Z
+```
+
+```sh
+homefield shadow-stage "$state" plan.yaml > "$demo/stage.json"
+homefield shadow-compare "$state" "$demo/stage.json"
+```
+
+The comparison joins the owner's outcomes to signed decisions by request
+hash and decision hash. A stage passes when every outcome agrees and every
+decision resolves to the selected asset with a reach of one. Each invocation
+starts its own hourly count. An allow enters that count at decision time
+and drops out exactly one hour later.
+
+To replace signed catalog, defaults or property content, supply the report
+with `homefield activate "$state" signed-policy.json --stage "$demo/stage.json"`.
+If the replacement needs witnesses, put `--witnesses request-list.json` after
+`--stage`. Activation still checks the owner's signature and current policy.
+A wider content rollout can check the exact artifact and harness using
+`homefield shadow-verify "$state" detection.yaml harness.yaml "$demo/stage.json"`.
+Homefield returns the comparison on success. The publishing system remains
+responsible for applying the content and its own authorization.
 
 ## Stop and verify
 
