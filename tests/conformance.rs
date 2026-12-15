@@ -1,0 +1,372 @@
+//! Exercises the published vector harness. Gate evaluation belongs to TASK-013.
+
+#[path = "support/vectors/mod.rs"]
+mod vectors;
+
+use std::{convert::Infallible, fs, path::Path};
+
+use chrono::DateTime;
+use homefield::{authority::canonical, formats::decode_signing_draft};
+use serde_json::{Value, json};
+use vectors::{Assumptions, Pass, Read, Recheck, State, Vector};
+
+const CONFORMANCE: &str = ".adf-spec/spec/conformance";
+
+fn cases() -> Vec<Vector> {
+    vectors::load_core(Path::new(CONFORMANCE)).unwrap_or_else(|error| {
+        panic!("{error}\nRun `scripts/fetch-spec.sh` from the checkout root.")
+    })
+}
+
+fn case<'a>(cases: &'a [Vector], name: &str) -> &'a Vector {
+    let id = format!("core-{name}");
+    cases.iter().find(|vector| vector.id == id).unwrap()
+}
+
+fn published(name: &str) -> Value {
+    let path = Path::new(CONFORMANCE)
+        .join("core")
+        .join(format!("{name}.yaml"));
+    decode_signing_draft(&fs::read_to_string(path).unwrap()).unwrap()
+}
+
+fn hash_answers() -> serde_yaml_ng::Value {
+    let contents = fs::read_to_string(Path::new(CONFORMANCE).join("hashes.yaml")).unwrap();
+    serde_yaml_ng::from_str(&contents).unwrap()
+}
+
+#[test]
+fn published_sources_are_loaded_without_changing_inputs() {
+    let cases = cases();
+    let second_passes = cases
+        .iter()
+        .filter(|vector| matches!(vector.inputs.state.pass, Pass::Second { .. }))
+        .count();
+    assert_eq!((cases.len(), second_passes), (49, 5));
+
+    for vector in &cases {
+        let id = &vector.id;
+        let source = published(id.strip_prefix("core-").unwrap());
+        let inputs = &vector.inputs;
+        for (name, input) in [
+            ("catalog", &inputs.catalog),
+            ("finding_classes", &inputs.finding_classes),
+            ("grants", &inputs.grants),
+            ("estate", &inputs.estate),
+            ("findings", &inputs.findings),
+        ] {
+            let expected = match input {
+                Read::Readable(documents) => json!(documents),
+                Read::Unreadable => json!("unreadable"),
+            };
+            assert_eq!(source[name], expected, "{id} /{name}");
+        }
+        let defaults = match &inputs.defaults {
+            Read::Readable(defaults) => json!(defaults),
+            Read::Unreadable => json!("unreadable"),
+        };
+        assert_eq!(source["defaults"], defaults, "{id} /defaults");
+        assert_eq!(source["request"], inputs.request, "{id} /request");
+        assert_eq!(source["state"]["now"], inputs.state.now, "{id} /state/now");
+        assert_eq!(
+            inputs.assumptions,
+            Assumptions {
+                policy_signatures_valid: true,
+                signer_list_readable: true,
+                ledger_writable: true,
+            },
+            "{id}"
+        );
+    }
+
+    let answers = hash_answers();
+    let answers = answers["answers"].as_sequence().unwrap();
+    let later = answers
+        .iter()
+        .filter(|answer| answer["of"] == "tool_definition")
+        .count();
+    let core = answers.len() - later;
+    assert_eq!((core, later), (11, 1));
+    println!(
+        "Published decisions loaded: {} ({second_passes} second passes)",
+        cases.len()
+    );
+    println!("Published hash answers inventoried: {core} core, {later} Later (L10)");
+    println!("Local gate cases evaluated: 0");
+    println!("Translated policy cases evaluated: 0");
+}
+
+#[test]
+fn defaults_read_failures_reach_the_evaluator_with_original_requests_and_pause() {
+    let cases = cases();
+    let unreadable: Vec<_> = cases
+        .iter()
+        .filter(|vector| vector.inputs.defaults == Read::Unreadable)
+        .map(|vector| vector.id.as_str())
+        .collect();
+    assert_eq!(
+        unreadable,
+        [
+            "core-defaults-unreadable-while-paused",
+            "core-invalid-request-while-defaults-unreadable"
+        ]
+    );
+
+    for (name, paused, action_type, wrong_decision) in [
+        (
+            "defaults-unreadable-while-paused",
+            true,
+            "isolate_host",
+            json!({"outcome": "advise", "autonomy": "A0"}),
+        ),
+        (
+            "invalid-request-while-defaults-unreadable",
+            false,
+            "shutdown_host",
+            json!({"outcome": "refuse", "autonomy": null, "refusal": "unknown_action_type"}),
+        ),
+    ] {
+        let vector = case(&cases, name);
+        let source = published(name);
+        let mut called = false;
+        let error = vector
+            .check(|inputs| {
+                called = true;
+                assert_eq!(inputs.defaults, Read::Unreadable);
+                assert_eq!(inputs.state.pause, Read::Readable(paused));
+                assert_eq!(inputs.request, source["request"]);
+                assert_eq!(inputs.request["action_type"], action_type);
+                Ok::<_, Infallible>(wrong_decision)
+            })
+            .expect_err("accepted wrong evaluator output");
+        assert!(called, "{}: evaluator was skipped", vector.id);
+        assert!(error.contains(&vector.id), "{error}");
+        assert!(
+            error.contains("/refusal: expected \"policy_unreadable\""),
+            "{error}"
+        );
+    }
+}
+
+#[test]
+fn missing_map_entries_and_recorded_grant_state_are_preserved() {
+    let cases = cases();
+    let inputs = &case(&cases, "target-not-in-map").inputs;
+    let Read::Readable(catalog) = &inputs.catalog else {
+        panic!("missing catalog")
+    };
+    assert_eq!(catalog.len(), 1);
+    assert_eq!(catalog[0]["reversibility"]["undo"], "release_host");
+    let Read::Readable(estate) = &inputs.estate else {
+        panic!("missing estate")
+    };
+    assert_eq!(inputs.request["target"], "host:ws-9999");
+    assert!(
+        estate
+            .iter()
+            .all(|asset| asset["id"] != inputs.request["target"])
+    );
+
+    let inputs = &case(&cases, "expired-grant-ignored").inputs;
+    let Read::Readable(grants) = &inputs.grants else {
+        panic!("missing grants")
+    };
+    assert_eq!(grants[0]["state"], "active");
+    let now = DateTime::parse_from_rfc3339(&inputs.state.now).unwrap();
+    let expiry = DateTime::parse_from_rfc3339(grants[0]["expires"].as_str().unwrap()).unwrap();
+    assert_eq!(inputs.state.now, "2026-12-12T14:31:09Z");
+    assert!(expiry < now);
+}
+
+#[test]
+fn runtime_state_preserves_unreadable_inputs_and_recheck_answers() {
+    let cases = cases();
+    assert_eq!(
+        case(&cases, "pause-switch-unreadable").inputs.state.pause,
+        Read::Unreadable
+    );
+    assert_eq!(
+        case(&cases, "rate-limit-count-unreadable")
+            .inputs
+            .state
+            .rate_limit_counts,
+        Read::Unreadable
+    );
+    assert_eq!(
+        case(&cases, "rate-limit-reached")
+            .inputs
+            .state
+            .rate_limit_counts,
+        Read::Readable([("isolate_host".into(), Read::Readable(20))].into())
+    );
+    assert_eq!(
+        case(&cases, "isolate-workstation-mechanical")
+            .inputs
+            .state
+            .rechecks,
+        Read::Readable([("f-4004".into(), Read::Readable(Recheck::Holds))].into())
+    );
+    assert_eq!(
+        case(&cases, "recheck-gives-no-answer")
+            .inputs
+            .state
+            .rechecks,
+        Read::Readable([("f-3001".into(), Read::Readable(Recheck::NoAnswer))].into())
+    );
+
+    let mut data = published("recheck-gives-no-answer")["state"].clone();
+    data["rechecks"] = json!({"f-3001": "fails", "f-3002": "unreadable"});
+    data["rate_limit_counts"] = json!({"block_ip": 3, "isolate_host": "unreadable"});
+    let state: State = serde_json::from_value(data).unwrap();
+    assert_eq!(
+        state.rechecks,
+        Read::Readable(
+            [
+                ("f-3001".into(), Read::Readable(Recheck::Fails)),
+                ("f-3002".into(), Read::Unreadable),
+            ]
+            .into()
+        )
+    );
+    assert_eq!(
+        state.rate_limit_counts,
+        Read::Readable(
+            [
+                ("block_ip".into(), Read::Readable(3)),
+                ("isolate_host".into(), Read::Unreadable),
+            ]
+            .into()
+        )
+    );
+}
+
+#[test]
+fn second_pass_retains_every_answer_and_checks_its_request_hash() {
+    let mut answer_count = 0;
+    let mut other_decisions = Vec::new();
+    for vector in cases() {
+        let inputs = &vector.inputs;
+        let Pass::Second {
+            asking_decision,
+            approvals,
+        } = &inputs.state.pass
+        else {
+            continue;
+        };
+        let source = published(vector.id.strip_prefix("core-").unwrap());
+        assert_eq!(source["state"]["asking_decision"], *asking_decision);
+        assert_eq!(source["state"]["approvals"], json!(approvals));
+        let hash = canonical::request_hash(&inputs.request).unwrap();
+        assert!(!approvals.is_empty(), "{}", vector.id);
+        for (index, answer) in approvals.iter().enumerate() {
+            assert_eq!(answer["kind"], "approval", "{}", vector.id);
+            assert_eq!(
+                answer["request_hash"], hash,
+                "{} /state/approvals/{index}/request_hash",
+                vector.id
+            );
+            answer_count += 1;
+            if answer["decision"] != *asking_decision {
+                other_decisions.push(vector.id.clone());
+            }
+        }
+    }
+    assert_eq!(other_decisions, ["core-approval-names-another-decision"]);
+    assert_eq!(answer_count, 5);
+
+    for missing in ["asking_decision", "approvals"] {
+        let mut data = published("approved-request-allowed")["state"].clone();
+        data.as_object_mut().unwrap().remove(missing).unwrap();
+        let error = serde_json::from_value::<State>(data).unwrap_err();
+        assert!(error.to_string().contains(missing), "{error}");
+    }
+}
+
+#[test]
+fn comparison_reports_semantic_differences_in_supplied_decisions() {
+    let cases = cases();
+    let name = "approved-request-allowed";
+    let allowed = case(&cases, name);
+    let decision = published(name)["expected"].clone();
+
+    let mut changed = decision.clone();
+    changed["raised_by"][0]["level"] = json!("A3");
+    assert_diff(allowed, &changed, "/raised_by");
+
+    let different_hash = format!("sha256:{}", "1".repeat(64));
+    for hashes in [
+        json!([]),
+        json!([different_hash]),
+        json!([decision["approvals"][0], different_hash]),
+    ] {
+        let mut changed = decision.clone();
+        changed["approvals"] = hashes;
+        assert_diff(allowed, &changed, "/approvals");
+    }
+    let mut changed = decision.clone();
+    changed
+        .as_object_mut()
+        .unwrap()
+        .remove("approvals")
+        .unwrap();
+    assert_diff(allowed, &changed, "/approvals");
+
+    let mut changed = decision.clone();
+    changed.as_object_mut().unwrap().remove("approval").unwrap();
+    allowed.compare(&changed).unwrap();
+    changed.as_object_mut().unwrap().remove("errors").unwrap();
+    assert_diff(allowed, &changed, "/errors");
+
+    let mut changed = decision;
+    changed["lease"] = json!("10m");
+    changed["valid_until"] = json!("2026-12-12T14:36:10Z");
+    assert_diff(allowed, &changed, "/lease");
+    assert_diff(allowed, &changed, "/valid_until");
+
+    let name = "approval-names-another-decision";
+    let asking_again = case(&cases, name);
+    let mut changed = published(name)["expected"].clone();
+    changed["approval"]["expires"] = json!("2026-12-12T15:01:10Z");
+    assert_diff(asking_again, &changed, "/approval/expires");
+
+    let name = "unknown-action-type";
+    let refused = case(&cases, name);
+    refused
+        .compare(&json!({"outcome": "refuse", "refusal": "unknown_action_type", "computed": {}}))
+        .unwrap();
+    let mut changed = published(name)["expected"].clone();
+    changed["refusal"] = json!("invalid_request");
+    assert_diff(refused, &changed, "/refusal");
+}
+
+fn assert_diff(vector: &Vector, changed: &Value, field: &str) {
+    let error = vector
+        .compare(changed)
+        .expect_err("comparison accepted a changed field");
+    assert!(error.contains(&vector.id), "{error}");
+    assert!(error.contains(&format!("{field}:")), "{error}");
+}
+
+#[test]
+fn runner_validates_complete_output_after_projection() {
+    let cases = cases();
+    let vector = case(&cases, "isolate-workstation-corroborated");
+    // The separate B.4 decision fixture supplies a complete A.4 document for
+    // testing the output boundary.
+    let answers = hash_answers();
+    let fixture = answers["answers"]
+        .as_sequence()
+        .unwrap()
+        .iter()
+        .find(|answer| answer["name"] == "decision")
+        .unwrap();
+    let mut decision = serde_json::to_value(&fixture["input"]).unwrap();
+    vector
+        .check(|_| Ok::<_, Infallible>(decision.clone()))
+        .unwrap();
+
+    decision.as_object_mut().unwrap().remove("id").unwrap();
+    vector.compare(&decision).unwrap();
+    let error = vector.check(|_| Ok::<_, Infallible>(decision)).unwrap_err();
+    assert!(error.contains("output schema: decision /id"), "{error}");
+}
