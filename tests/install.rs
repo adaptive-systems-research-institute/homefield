@@ -24,6 +24,9 @@ use homefield::{
 };
 use serde_json::{Value, json};
 
+#[path = "range/map.rs"]
+mod range_map;
+
 struct Fixture {
     directory: tempfile::TempDir,
     root: PathBuf,
