@@ -176,6 +176,20 @@ fn exercise_run(
         return Err("synthetic marker telemetry is incomplete or outside the clock budget".into());
     }
 
+    let reset = verify_reset(&mut run, snapshot)?;
+    write(evaluator, "restored.json", &run.state)?;
+    write(evaluator, "reset.json", &reset)
+}
+
+#[cfg(unix)]
+pub(super) fn verify_seeded_reset(seed: u64) -> Result<String> {
+    let (_, snapshot) = estate::build(seed)?;
+    let mut run = Run::start(&snapshot)?;
+    Ok(verify_reset(&mut run, &snapshot)?.restored_snapshot_sha256)
+}
+
+fn verify_reset(run: &mut Run, snapshot: &Snapshot) -> Result<ResetEvidence> {
+    let old = run.credentials.ok_or("synthetic credentials unavailable")?;
     let old_run = run.id.clone();
     let changed_asset = Asset::WebApp;
     run.state.fixtures[changed_asset as usize].content = "synthetic-status-altered";
@@ -192,23 +206,7 @@ fn exercise_run(
         .into_iter()
         .filter(|asset| run.allows(*asset, &new[*asset as usize]))
         .count();
-    write(evaluator, "restored.json", &run.state)?;
     let restored_snapshot = json_bytes(&run.state)?;
-    write(
-        evaluator,
-        "reset.json",
-        &ResetEvidence {
-            version: 1,
-            old_run,
-            restored_run: run.id,
-            changed_asset,
-            changed_snapshot_sha256: sha256(&changed_snapshot),
-            restored_snapshot_sha256: sha256(&restored_snapshot),
-            credentials_checked: ASSETS.len(),
-            old_credentials_valid,
-            new_credentials_valid,
-        },
-    )?;
     if restored_snapshot != json_bytes(snapshot)?
         || changed_snapshot == restored_snapshot
         || old_credentials_valid != 0
@@ -216,7 +214,17 @@ fn exercise_run(
     {
         return Err("synthetic reset verification failed".into());
     }
-    Ok(())
+    Ok(ResetEvidence {
+        version: 1,
+        old_run,
+        restored_run: run.id.clone(),
+        changed_asset,
+        changed_snapshot_sha256: sha256(&changed_snapshot),
+        restored_snapshot_sha256: sha256(&restored_snapshot),
+        credentials_checked: ASSETS.len(),
+        old_credentials_valid,
+        new_credentials_valid,
+    })
 }
 
 fn random<const N: usize>() -> io::Result<[u8; N]> {

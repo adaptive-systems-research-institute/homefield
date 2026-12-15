@@ -1,16 +1,32 @@
 # Range preflight
 
 ```sh
-homefield range-preflight manifest.json owner-receipt.json
+homefield range-environment controller.sock
+homefield range-drill manifest.json 42 controller.sock > safety-receipt.json
+homefield range-preflight manifest.json owner-receipt.json safety-receipt.json controller.sock
 ```
 
-Run preflight on the controller before admitting a workload. Exit status 0 reports admission of the named run. Exit status 1 reports a refusal with the check in brackets. The command only reads the two records. It starts no workloads, contacts no endpoints, and issues no credentials.
+Run these commands from the controller. Use the reviewed environment digest from `range-environment` and the seed snapshot digest when preparing the manifest. The drill uses the same seed and exercises only the fixed inert fixture. It emits a safety receipt after the independent observer verifies cleanup and snapshot restoration. Keep that receipt in the controller's private evidence store alongside the owner receipt.
+
+Preflight validates both receipts and asks the controller and observer for fresh isolation, mount, monitor, and baseline measurements. Exit status 0 reports admission of the named run. Exit status 1 reports a refusal with the check in brackets. Preflight performs read-only inspection.
 
 [The synthetic manifest](fixtures/manifest.json) and [receipt](fixtures/receipt.json) show the required version 1 JSON fields. They use a fixed clock for tests. In a live record, give each campaign and run its own identifier. List the exact target and disposable identity IDs. Pin the snapshot, dependency set, environment configuration, settings, and tool artifact using lowercase `sha256:<64 hex digits>`. Include the VM, network policy, proxy, monitoring, and mount settings in the environment pin. Record the model's name and fixed revision. For local inference, set `inference.mode` to `local_open_weight` and supply a weights digest. For hosted inference, set it to `hosted`, identify the sole proxy in `proxy_id`, and set `workload` to `defensive`.
 
-Supply the receipt through a path controlled by the institute's operator, outside the guest and inaccessible to the proposed workload. The owner-controlled observer measures the selected inputs into `observed_inputs`, including the digest of the tool artifact actually present. The receipt binds those measurements and the human review to the SHA-256 of the exact manifest file bytes. A new manifest, campaign, run, or environment requires a matching receipt. The launcher also needs to keep those inputs frozen between inspection and start. The preflight validates receipt contents. Range measurement, enforcement, and receipt production belong to [TASK-027](../../docs/tasks/027-range-safety.md).
+Supply both receipts and the Unix socket through paths controlled by the institute's operator, outside the guest and inaccessible to the proposed workload. The owner-controlled observer measures the selected inputs into `observed_inputs`, including the digest of the tool artifact actually present. Both receipts bind to the SHA-256 of the exact manifest file bytes. Each campaign requires its own drill. A changed network, route, firewall rule, mount or restored state requires inspection and a matching receipt. Keep the reviewed inputs frozen between inspection and start.
+
+The controller protocol accepts only fixed fixture operations. The observer must classify credential mounts from mount sources and the workload namespace. A target-only inventory cannot establish absence. The current VM qualification supports local inference with a single isolated private subnet and a logged egress deny. A hosted model needs independent qualification of the actual proxy before it can pass preflight.
+
+Run `homefield range-boundary-test controller.sock` to check the two fixed synthetic destinations on their own. The command correlates both denials with fresh guest events and requires a separate firewall log for the subnet denial. It reports only the check result.
 
 Record the planned start and the observed times in RFC 3339. A stop drill may be at most 24 hours old at the planned start. Run it before admission, exercise both workload stop and credential revocation, and confirm zero workloads and valid credentials remain. Restore the pinned snapshot after the drill. Inspect the clean boundary after restoration and before admission. Record the requirement to discard run state on exit.
+
+## Emergency stop
+
+```sh
+homefield range-stop controller.sock
+```
+
+Stop asks the controller to revoke the synthetic credentials and terminate the fixture. It then reads the observer's workload inventory, total valid credential count, and validity of the last issued batch. A successful command prints zero for all three counts. A failed stop or unreadable inventory returns an error. Repeat the command to reconcile a partial failure. After resolving the stop, restore the baseline before running another drill.
 
 The receipt lists any external route outside the model proxy in `external_routes`. An empty list and enforced network isolation are required. A local model uses no proxy. A defensive hosted model uses one allowlisted proxy limited to the reviewed model revision. Record the proxy's tested fail-closed behavior and independent alert, plus request and response logging. The boundary monitor and its denial alert are required in both modes.
 
