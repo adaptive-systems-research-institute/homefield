@@ -24,15 +24,16 @@ use homefield::{
     ledger::Attribution,
     properties::first_estate::fact_schema,
 };
+use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value, json};
 use ssh_key::{HashAlg, LineEnding, PrivateKey, private::Ed25519Keypair};
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
-    net::UnixStream,
+    net::{UnixListener, UnixStream},
     time::{sleep, timeout},
 };
 
-const OWNER: &str = "person:approver-marker";
+const OWNER: &str = "person:owner";
 const READER: &str = "agent:producer-marker";
 const PLANNER: &str = "agent:planner";
 const TARGET: &str = "host:asset-id-marker";
@@ -44,6 +45,7 @@ const MARKERS: &[&str] = &[
     "asset-id-marker",
     "source-id-marker",
     "approver-marker",
+    "person:owner",
     "producer-marker",
     "finding-id-marker",
     "property-id-marker",
@@ -109,14 +111,12 @@ impl Fixture {
     fn new() -> Self {
         let parent = tempfile::tempdir_in("target").unwrap();
         let root = parent.path().join("store-error-marker");
-        fs::create_dir(&root).unwrap();
-        fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
         let socket = parent.path().join("api");
         let now = DateTime::<Utc>::from(SystemTime::now());
         let time = timestamp(now);
         let asset = |id, ty, criticality, tags: Value, facts: Value| {
             json!({
-                "kind":"asset","spec":"adf/0.1","id":id,"type":ty,"owner":OWNER,
+                "kind":"asset","spec":"adf/0.1","id":id,"type":ty,"owner":"person:approver-marker",
                 "criticality":criticality,"depends_on":[],"dependents":[],"reachable_by":[],
                 "tags":tags,"shared_writable":false,"source":"source:inventory-label-marker",
                 "confirmed":time,"fresh_for":"7d","facts":facts,
@@ -137,14 +137,29 @@ impl Fixture {
         ]);
         assets[0]["address"] = json!("192.0.2.41");
         assets[0]["depends_on"] = json!([SOURCE]);
-        EstateStore::open(root.join("estate"))
-            .unwrap()
-            .import(&json!({"format":1,"observed":time,"assets":assets}).to_string())
+        let owner_public_key = parent.path().join("owner.pub");
+        fs::write(&owner_public_key, key(7).public_key().to_openssh().unwrap()).unwrap();
+        let inventory = parent.path().join("inventory.json");
+        fs::write(
+            &inventory,
+            json!({"format":1,"observed":time,"assets":assets}).to_string(),
+        )
+        .unwrap();
+        let installed = Command::new(env!("CARGO_BIN_EXE_homefield"))
+            .arg("install")
+            .arg(&root)
+            .arg(owner_public_key)
+            .arg(inventory)
+            .output()
             .unwrap();
-        fs::write(root.join("pause"), "false").unwrap();
+        assert!(
+            installed.status.success(),
+            "{}",
+            String::from_utf8_lossy(&installed.stderr)
+        );
         let uid = rustix::process::geteuid().as_raw();
         fs::write(root.join("mcp.json"), json!({
-            "installer":OWNER,"reference_key":"aa".repeat(32),
+            "reference_key":"aa".repeat(32),
             "principals":[
                 {"role":"reader","identity":READER,"uid":uid,"token_digest":sha256(token(1).as_bytes())},
                 {"role":"planner","identity":PLANNER,"uid":uid,"token_digest":sha256(token(2).as_bytes())},
@@ -153,15 +168,6 @@ impl Fixture {
                 {"role":"planner","identity":"agent:wrong-uid","uid":uid ^ 1,"token_digest":sha256(token(5).as_bytes())},
             ],
         }).to_string()).unwrap();
-        let ledger = key(22);
-        ledger
-            .write_openssh_file(root.join("ledger-key"), LineEnding::LF)
-            .unwrap();
-        fs::write(
-            root.join("ledger-key.pub"),
-            ledger.public_key().to_openssh().unwrap(),
-        )
-        .unwrap();
         let schema = fact_schema().unwrap();
         let mut authority = open_store(&root);
         authority.bootstrap(&schema, &sign(json!({
@@ -235,9 +241,13 @@ impl Fixture {
     }
 
     async fn start(&self) -> Server {
-        let server = Server(self.command().stdout(Stdio::null()).spawn().unwrap());
+        let mut server = Server(self.command().stdout(Stdio::null()).spawn().unwrap());
         timeout(Duration::from_secs(5), async {
-            while !self.socket.exists() {
+            while UnixStream::connect(&self.socket).await.is_err() {
+                assert!(
+                    server.0.try_wait().unwrap().is_none(),
+                    "MCP server exited before binding"
+                );
                 sleep(Duration::from_millis(10)).await;
             }
         })
@@ -264,7 +274,7 @@ impl Fixture {
 }
 
 fn open_store(path: &Path) -> AuthorityStore {
-    let ledger = key(22);
+    let ledger = PrivateKey::read_openssh_file(path.join("ledger")).unwrap();
     let public = LedgerKey::from_openssh(&ledger.public_key().to_openssh().unwrap()).unwrap();
     AuthorityStore::open(path, OWNER, [], &public, ledger).unwrap()
 }
@@ -654,7 +664,22 @@ async fn parallel_decisions_and_policy_validation_pause_precedence() {
         "facts"
     );
 
-    fs::write(fixture.root.join("pause"), "true").unwrap();
+    drop(one);
+    drop(two);
+    drop(server);
+    let paused = Command::new(env!("CARGO_BIN_EXE_homefield"))
+        .arg("pause")
+        .arg(&fixture.root)
+        .arg("socket-test-pause")
+        .output()
+        .unwrap();
+    assert!(
+        paused.status.success(),
+        "{}",
+        String::from_utf8_lossy(&paused.stderr)
+    );
+    let server = fixture.start().await;
+    let mut one = Client::connect(&fixture.socket, 2).await.unwrap();
     let mut payloads = vec![
         (omitted, json!("invalid_request")),
         (negative, json!("invalid_request")),
@@ -705,6 +730,47 @@ async fn parallel_decisions_and_policy_validation_pause_precedence() {
         ids.iter()
             .all(|id| records.iter().any(|record| record["document"]["id"] == *id))
     );
+}
+
+#[tokio::test]
+async fn service_restarts_after_signals_and_preserves_an_active_listener() {
+    let fixture = Fixture::new();
+    for signal in [Signal::INT, Signal::TERM] {
+        let mut server = fixture.start().await;
+        let _client = Client::connect(&fixture.socket, 2).await.unwrap();
+        let pid = Pid::from_raw(server.0.id().try_into().unwrap()).unwrap();
+        kill_process(pid, signal).unwrap();
+        let status = timeout(Duration::from_secs(5), async {
+            loop {
+                if let Some(status) = server.0.try_wait().unwrap() {
+                    break status;
+                }
+                sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert!(status.success());
+        assert!(!fixture.socket.exists());
+    }
+
+    let server = fixture.start().await;
+    let _client = Client::connect(&fixture.socket, 2).await.unwrap();
+    drop(server);
+    assert!(fixture.socket.exists());
+    let server = fixture.start().await;
+    let mut client = Client::connect(&fixture.socket, 2).await.unwrap();
+    assert!(client.success("read_map", json!({})).await["assets"].is_array());
+    drop(server);
+    fs::remove_file(&fixture.socket).unwrap();
+
+    // An unrelated Unix listener owns this path without the Homefield lock.
+    let listener = UnixListener::bind(&fixture.socket).unwrap();
+    let attempt = fixture.command().output().unwrap();
+    assert!(!attempt.status.success());
+    assert!(String::from_utf8_lossy(&attempt.stderr).contains("socket path is in use"));
+    let _client = UnixStream::connect(&fixture.socket).await.unwrap();
+    listener.accept().await.unwrap();
 }
 
 #[test]

@@ -341,17 +341,11 @@ pub(crate) fn project<'a>(
             select(&mut documents, &mut member_hashes, document)?;
         }
     }
-    if !proposals.is_empty()
-        && (!documents.contains_key(&(Kind::Defaults.as_str(), ""))
-            || !documents.contains_key(&(Kind::Signers.as_str(), "")))
-    {
-        return Err(CompileError::new(
-            "missing current defaults or signer list".into(),
-        ));
-    }
     let mut proposed = BTreeMap::new();
     for &document in proposals {
-        if !versioned(document.kind()) && document.kind() != Kind::Grant {
+        if document.kind() == Kind::Signers
+            || (!versioned(document.kind()) && document.kind() != Kind::Grant)
+        {
             return Err(CompileError::new(format!(
                 "unexpected shadow document kind {}",
                 document.kind()

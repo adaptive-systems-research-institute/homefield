@@ -1,6 +1,7 @@
 use std::{
     collections::BTreeSet,
-    fs, io,
+    fs::{self, File},
+    io,
     os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
     sync::Arc,
@@ -8,12 +9,16 @@ use std::{
 };
 
 use rmcp::{ServiceExt, transport::async_rw::AsyncRwTransport};
-use rustix::process::geteuid;
+use rustix::{
+    fs::{Mode, OFlags, open},
+    process::geteuid,
+};
 use serde::Deserialize;
 use subtle::ConstantTimeEq;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{UnixListener, UnixStream},
+    signal::unix::{SignalKind, signal},
     sync::Semaphore,
     task::JoinSet,
     time::timeout,
@@ -47,7 +52,6 @@ pub(super) struct Principal {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Config {
-    pub(super) installer: String,
     pub(super) reference_key: String,
     principals: Vec<Principal>,
 }
@@ -57,11 +61,7 @@ impl Config {
         let value: Self = serde_json::from_slice(&fs::read(root.join("mcp.json"))?)?;
         let mut digests = BTreeSet::new();
         let mut identities = BTreeSet::new();
-        if !value
-            .installer
-            .strip_prefix("person:")
-            .is_some_and(identifier)
-            || !hex_token(&value.reference_key)
+        if !hex_token(&value.reference_key)
             || value.principals.is_empty()
             || value.principals.iter().any(|principal| {
                 !principal
@@ -110,27 +110,54 @@ pub(super) struct Socket {
     listener: UnixListener,
     path: PathBuf,
     inode: (u64, u64),
+    _lock: File,
 }
 
 impl Socket {
-    pub(super) fn bind(path: &Path) -> io::Result<Self> {
-        let path = socket_path(path, geteuid().as_raw())?;
+    pub(super) async fn bind(path: &Path) -> io::Result<Self> {
+        let uid = geteuid().as_raw();
+        let path = socket_path(path, uid)?;
+        let mut lock_path = path.as_os_str().to_os_string();
+        lock_path.push(".lock");
+        let lock = File::from(open(
+            Path::new(&lock_path),
+            OFlags::RDWR | OFlags::CREATE | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK,
+            Mode::RUSR | Mode::WUSR,
+        )?);
+        let metadata = lock.metadata()?;
+        if !metadata.is_file()
+            || metadata.uid() != uid
+            || metadata.mode() & 0o022 != 0
+            || metadata.nlink() != 1
+        {
+            return Err(denied());
+        }
+        // A persistent lock inode serializes socket recovery and bind across
+        // installations using the same path.
+        lock.try_lock().map_err(io::Error::from)?;
+        remove_stale_socket(&path, uid).await?;
+
         let listener = UnixListener::bind(&path)?;
         let metadata = fs::symlink_metadata(&path)?;
         let socket = Self {
             listener,
             path,
             inode: (metadata.dev(), metadata.ino()),
+            _lock: lock,
         };
         fs::set_permissions(&socket.path, fs::Permissions::from_mode(0o666))?;
         Ok(socket)
     }
 
     pub(super) async fn serve(self, config: Arc<Config>, state: Arc<State>) -> io::Result<()> {
+        let mut interrupt = signal(SignalKind::interrupt())?;
+        let mut terminate = signal(SignalKind::terminate())?;
         let sessions = Arc::new(Semaphore::new(MAX_SESSIONS));
         let mut connections = JoinSet::new();
         loop {
             tokio::select! {
+                _ = interrupt.recv() => return Ok(()),
+                _ = terminate.recv() => return Ok(()),
                 Some(_) = connections.join_next(), if !connections.is_empty() => {},
                 accepted = self.listener.accept() => {
                     let (mut stream, _) = accepted?;
@@ -155,6 +182,27 @@ impl Socket {
             }
         }
     }
+}
+
+async fn remove_stale_socket(path: &Path, uid: u32) -> io::Result<()> {
+    let prior = match fs::symlink_metadata(path) {
+        Ok(prior) => prior,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    let occupied = || io::Error::new(io::ErrorKind::AddrInUse, "MCP socket path is in use");
+    if !prior.file_type().is_socket() || prior.uid() != uid {
+        return Err(occupied());
+    }
+    match timeout(AUTH_TIMEOUT, UnixStream::connect(path)).await {
+        Ok(Err(error)) if error.kind() == io::ErrorKind::ConnectionRefused => {}
+        _ => return Err(occupied()),
+    }
+    let current = fs::symlink_metadata(path)?;
+    if (prior.dev(), prior.ino()) != (current.dev(), current.ino()) {
+        return Err(occupied());
+    }
+    fs::remove_file(path)
 }
 
 impl Drop for Socket {

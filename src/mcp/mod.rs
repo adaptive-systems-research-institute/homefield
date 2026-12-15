@@ -9,12 +9,26 @@ mod tools;
 use std::{
     cell::OnceCell,
     collections::BTreeMap,
-    fs, io,
-    path::{Path, PathBuf},
+    io,
+    path::Path,
     sync::{Arc, Mutex},
     time::{SystemTime, UNIX_EPOCH},
 };
 
+use crate::{
+    authority::{
+        canonical::sha256,
+        store::{AuthorityStore, PolicyRequest},
+    },
+    cli::install::Installation,
+    estate::{snapshot::Snapshot, store::EstateStore},
+    formats::{Document, FormatError, Kind, Problem, Value},
+    gate::{
+        decide::{RequestInput, RuntimeSnapshot},
+        facts::FactSchema,
+    },
+    ledger::Attribution,
+};
 use chrono::{DateTime, Utc};
 use rmcp::{
     ErrorData, RoleServer, ServerHandler,
@@ -25,22 +39,6 @@ use rmcp::{
     service::RequestContext,
 };
 use serde_json::{Map, json};
-use ssh_key::PrivateKey;
-
-use crate::{
-    authority::{
-        canonical::sha256,
-        signatures::LedgerKey,
-        store::{AuthorityStore, PolicyRequest},
-    },
-    estate::{snapshot::Snapshot, store::EstateStore},
-    formats::{Document, FormatError, Kind, Problem, Value},
-    gate::{
-        decide::{RequestInput, RuntimeSnapshot},
-        facts::FactSchema,
-    },
-    ledger::Attribution,
-};
 
 use self::{
     findings::Findings,
@@ -54,20 +52,22 @@ use self::{
 pub async fn serve(root: &Path, socket: &Path, schema: FactSchema) -> io::Result<()> {
     let root = local::private_root(root)?;
     let config = Arc::new(Config::load(&root)?);
-    let public = LedgerKey::from_openssh(&fs::read_to_string(root.join("ledger-key.pub"))?)
-        .map_err(io::Error::other)?;
-    let private =
-        PrivateKey::read_openssh_file(root.join("ledger-key")).map_err(io::Error::other)?;
-    let authority = AuthorityStore::open(&root, &config.installer, [], &public, private)?;
+    let installation =
+        Installation::read(&root).map_err(|error| io::Error::other(error.to_string()))?;
+    let authority = installation
+        .open_store()
+        .map_err(|error| io::Error::other(error.to_string()))?;
+    let estate = installation
+        .estate()
+        .map_err(|error| io::Error::other(error.to_string()))?;
     let state = Arc::new(State {
         schema,
         authority: Mutex::new(authority),
-        estate: EstateStore::open(root.join("estate"))?,
+        estate,
         findings: Findings::open(&root)?,
         projector: Projector::new(config.reference_key.as_bytes()),
-        pause: root.join("pause"),
     });
-    Socket::bind(socket)?.serve(config, state).await
+    Socket::bind(socket).await?.serve(config, state).await
 }
 
 /// Adapt a local Unix socket to an MCP harness that launches a stdio child.
@@ -153,7 +153,6 @@ struct State {
     estate: EstateStore,
     findings: Findings,
     projector: Projector,
-    pause: PathBuf,
 }
 
 type ToolOutput = Result<Value, &'static str>;
@@ -279,13 +278,8 @@ impl State {
                     now,
                     request: RequestInput::Decoded(&request),
                     runtime: RuntimeSnapshot {
-                        pause: fs::read_to_string(&self.pause).ok().and_then(|value| {
-                            match value.trim() {
-                                "true" => Some(true),
-                                "false" => Some(false),
-                                _ => None,
-                            }
-                        }),
+                        // Owner pause and lift are committed authority records.
+                        pause: Some(false),
                         // The rate counter and deterministic verifier own these inputs.
                         hourly_count: None,
                         ledger_writable: true,

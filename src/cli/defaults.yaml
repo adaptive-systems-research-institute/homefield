@@ -1,0 +1,18 @@
+kind: defaults
+spec: adf/0.1
+signatures_needed: 1
+decision_valid_for: 5m
+bands: {short_lease: 15m, small_reach: 1, wide_reach: 25}
+matrix:
+  low: {mechanical: A3, corroborated: A2, single: A2}
+  moderate: {mechanical: A2, corroborated: A2, single: A1}
+  high: {mechanical: A1, corroborated: A1, single: A0}
+approval:
+  low: {approvers: [person:owner], needed: 1, deadline: 30m}
+  moderate: {approvers: [person:owner], needed: 1, deadline: 30m}
+  high: {approvers: [person:owner], needed: 1, deadline: 1h}
+record_copy: null
+locks: []
+protected: []
+replaces: null
+signatures: []
