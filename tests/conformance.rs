@@ -1,12 +1,17 @@
-//! Exercises the published vector harness. Gate evaluation belongs to TASK-013.
+//! Exercises the vector harness and the available gate stages.
 
 #[path = "support/vectors/mod.rs"]
 mod vectors;
 
-use std::{convert::Infallible, fs, path::Path};
+use std::{cell::Cell, convert::Infallible, fs, path::Path};
 
 use chrono::DateTime;
-use homefield::{authority::canonical, formats::decode_signing_draft};
+use homefield::{
+    authority::canonical,
+    estate::snapshot::Snapshot,
+    formats::{Document, Kind, decode_signing_draft, parse_document_as},
+    gate::reach::{ReachRefusal, ReachStage, evaluate_reach},
+};
 use serde_json::{Value, json};
 use vectors::{Assumptions, Pass, Read, Recheck, State, Vector};
 
@@ -33,6 +38,122 @@ fn published(name: &str) -> Value {
 fn hash_answers() -> serde_yaml_ng::Value {
     let contents = fs::read_to_string(Path::new(CONFORMANCE).join("hashes.yaml")).unwrap();
     serde_yaml_ng::from_str(&contents).unwrap()
+}
+
+fn reach_inputs(vector: &Value) -> (Document, Document, Snapshot) {
+    let request = parse_document_as(&vector["request"].to_string(), Kind::ActionRequest).unwrap();
+    let action_id = &request.value()["action_type"];
+    let action = vector["catalog"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|action| action["id"] == *action_id)
+        .unwrap();
+    let action = parse_document_as(&action.to_string(), Kind::ActionType).unwrap();
+    let estate = vector["estate"].as_array().unwrap().iter().map(|asset| {
+        parse_document_as(&asset.to_string(), Kind::Asset)
+            .unwrap_or_else(|error| panic!("{error} on {}", asset["id"]))
+    });
+    (request, action, Snapshot::new(estate).unwrap())
+}
+
+#[test]
+fn reach_matches_published_computed_fields() {
+    for name in [
+        "block-registered-partner-address",
+        "block-registered-partner-address-unprotected",
+        "stale-asset-record",
+        "dependent-not-in-map",
+        "count-argument-widens-reach",
+    ] {
+        let vector = published(name);
+        let (request, action, map) = reach_inputs(&vector);
+        let now = vector["state"]["now"].as_str().unwrap().parse().unwrap();
+        let result = evaluate_reach(
+            &request,
+            &action,
+            now,
+            || vector["state"]["pause"].as_bool(),
+            || Ok(Some(&map)),
+        );
+        let ReachStage::Ready { target, reach } = result.unwrap() else {
+            panic!("{name}: missing reach facts");
+        };
+        let expected = &vector["expected"]["computed"];
+        let actual_count = reach.count().map_or(json!("unknown"), |count| {
+            count.to_string().parse::<Value>().unwrap()
+        });
+        assert_eq!(json!(target.resolved_asset()), expected["target"], "{name}");
+        assert_eq!(actual_count, expected["reach"]["count"], "{name}");
+        assert_eq!(
+            reach.highest_criticality(),
+            expected["reach"]["highest_criticality"],
+            "{name}"
+        );
+
+        if name == "stale-asset-record" {
+            assert_eq!(target.attribute("type"), None);
+            assert_eq!(
+                target.attribute("isolation_supported").as_deref(),
+                Some(&json!(true))
+            );
+        }
+    }
+}
+
+#[test]
+fn pause_stops_before_the_missing_asset_argument_is_read() {
+    let unpaused = published("argument-asset-not-in-map");
+    let paused = published("argument-asset-not-in-map-while-paused");
+    assert_eq!(unpaused["request"], paused["request"]);
+    for vector in [&paused, &unpaused] {
+        let (request, action, map) = reach_inputs(vector);
+        let reads = Cell::new(0);
+        let now = vector["state"]["now"].as_str().unwrap().parse().unwrap();
+        let result = evaluate_reach(
+            &request,
+            &action,
+            now,
+            || vector["state"]["pause"].as_bool(),
+            || {
+                reads.set(reads.get() + 1);
+                Ok(Some(&map))
+            },
+        );
+        let expected = &vector["expected"];
+        match result {
+            Ok(ReachStage::AdviseA0 {
+                pause_unreadable: false,
+            }) => {
+                assert_eq!(reads.get(), 0);
+                assert_eq!(expected["outcome"], "advise");
+                assert_eq!(expected["autonomy"], "A0");
+                assert!(expected["computed"].is_null());
+            }
+            Err(error @ ReachRefusal::UnreadableArgumentAsset { .. }) => {
+                assert_eq!(reads.get(), 1);
+                assert_eq!(expected["outcome"], "refuse");
+                assert_eq!(expected["refusal"], error.code());
+                assert!(expected["computed"].is_null());
+            }
+            other => panic!("unexpected outcome: {other:?}"),
+        }
+    }
+    let (request, action, _) = reach_inputs(&unpaused);
+    let now = unpaused["state"]["now"].as_str().unwrap().parse().unwrap();
+    let result = evaluate_reach(
+        &request,
+        &action,
+        now,
+        || None,
+        || panic!("read estate while paused"),
+    );
+    assert!(matches!(
+        result,
+        Ok(ReachStage::AdviseA0 {
+            pause_unreadable: true
+        })
+    ));
 }
 
 #[test]
