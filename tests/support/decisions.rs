@@ -559,7 +559,7 @@ fn records_failed_permits_and_forbids_alongside_every_ceiling() {
     let Read::Readable(grants) = &mut input.grants else {
         unreachable!()
     };
-    grants[0]["scope"] = json!("resource.managed_by_it");
+    grants[0]["scope"] = json!("resource has criticality && resource.managed_by_it");
     let Read::Readable(defaults) = &mut input.defaults else {
         unreachable!()
     };
@@ -568,7 +568,7 @@ fn records_failed_permits_and_forbids_alongside_every_ceiling() {
         "locks".into(),
         json!([
             {"id": "full-ceiling", "band": "moderate", "highest": "A3"},
-            {"id": "stale-lock", "scope": "resource.isolation_supported", "highest": "A2"}
+            {"id": "stale-lock", "scope": "resource has criticality && resource[\"isolation_supported\"]", "highest": "A2"}
         ]),
     );
     let Read::Readable(catalog) = &mut input.catalog else {

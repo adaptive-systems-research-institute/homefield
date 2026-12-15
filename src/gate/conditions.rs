@@ -262,11 +262,17 @@ impl CompiledCondition<'_> {
 
 pub(super) fn classify(error: &EvaluationError, snapshot: &FactSnapshot<'_>) -> ConditionFailure {
     // Only the attempted read determines whether the missing attribute was stale.
+    // A diagnostic source may return a snippet wider than its label.
     if let EvaluationError::EntityAttrDoesNotExist(error) = error
         && let Some(label) = error.labels().and_then(|mut labels| labels.next())
         && let Some(source) = error.source_code()
         && let Ok(span) = source.read_span(label.inner(), 0, 0)
-        && let Ok(read) = std::str::from_utf8(span.data())
+        && let Some(start) = label.offset().checked_sub(span.span().offset())
+        && let Some(token) = span
+            .data()
+            .get(start..)
+            .and_then(|bytes| bytes.get(..label.len()))
+        && let Ok(read) = std::str::from_utf8(token)
         && let Some(name) = condition::read_attribute(read)
     {
         return if snapshot.stale.contains(&name) {
