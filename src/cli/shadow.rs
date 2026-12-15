@@ -5,8 +5,11 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use crate::{
-    authority::{canonical::sha256, store::AuthorityStore},
-    formats::decode_signing_draft,
+    authority::{
+        canonical::{document_hash, sha256},
+        store::AuthorityStore,
+    },
+    formats::{Document, decode_signing_draft},
     gate::{
         decide::{RequestInput, RuntimeSnapshot},
         facts::FactSchema,
@@ -18,13 +21,41 @@ use crate::{
 
 use super::{
     CliResult,
-    install::{INVENTORY_SOURCE, Installation, OWNER},
+    install::{INVENTORY_SOURCE, Installation, OWNER, initial_proposals},
     invalid,
     owner::{now, print_json},
     read_input,
 };
 
-const FIRST_RUN: &str = "First run after signer-list activation";
+const FIRST_RUN_DRAFTS: &str = "First run evaluated installation drafts ";
+
+fn policy_activated(record: &Document) -> bool {
+    record.value()["event"] == "activated" && record.value()["document"]["kind"] != "signers"
+}
+
+fn evaluated_drafts(authority: &AuthorityStore) -> Option<Vec<String>> {
+    authority
+        .records()
+        .iter()
+        .take_while(|record| !policy_activated(record))
+        .filter(|record| {
+            record.value()["event"] == "decided" && record.value()["document"]["shadow"] == true
+        })
+        .filter_map(|record| record.value()["document"]["reasons"].as_array())
+        .flatten()
+        .filter_map(Value::as_str)
+        .find_map(|reason| reason.strip_prefix(FIRST_RUN_DRAFTS))
+        .and_then(|hashes| serde_json::from_str(hashes).ok())
+}
+
+pub(super) fn observed_installation_draft(
+    authority: &AuthorityStore,
+    document: &Document,
+) -> CliResult<bool> {
+    let hash = document_hash(document.value())?;
+    Ok(document.value()["replaces"].is_null()
+        && evaluated_drafts(authority).is_some_and(|drafts| drafts.contains(&hash)))
+}
 
 pub(super) fn first_run(
     installation: &Installation<'_>,
@@ -32,15 +63,7 @@ pub(super) fn first_run(
     schema: &FactSchema,
     now: DateTime<Utc>,
 ) -> CliResult<()> {
-    if authority.records().iter().any(|record| {
-        let record = record.value();
-        (record["event"] == "activated" && record["document"]["kind"] != "signers")
-            || (record["event"] == "decided"
-                && record["document"]["shadow"] == true
-                && record["document"]["reasons"]
-                    .as_array()
-                    .is_some_and(|reasons| reasons.iter().any(|reason| reason == FIRST_RUN)))
-    }) {
+    if authority.records().iter().any(policy_activated) || evaluated_drafts(authority).is_some() {
         return Ok(());
     }
     let estate = installation.estate()?;
@@ -60,6 +83,22 @@ pub(super) fn first_run(
         .find(|asset| asset.id().starts_with("service:") && asset.is_fresh())
         .map_or("service:first-run", |asset| asset.id());
     properties::preview(policy.catalog(), schema, &snapshot, INVENTORY_SOURCE, now)?;
+    let initial = initial_proposals()?;
+    let mut observed_drafts = proposals
+        .iter()
+        .filter(|proposal| {
+            initial.iter().any(|document| {
+                document.kind() == proposal.kind()
+                    && document.value()["id"] == proposal.value()["id"]
+            })
+        })
+        .map(|proposal| document_hash(proposal.value()))
+        .collect::<Result<Vec<_>, _>>()?;
+    observed_drafts.sort_unstable();
+    let provenance = format!(
+        "{FIRST_RUN_DRAFTS}{}",
+        serde_json::to_string(&observed_drafts)?
+    );
     let request = json!({
         "kind": "action_request", "spec": "adf/0.1", "action_type": "inspect_service",
         "target": target, "arguments": {}, "findings": [], "requested_by": OWNER,
@@ -90,7 +129,7 @@ pub(super) fn first_run(
         },
         || Ok(snapshot.as_ref().ok()),
         |_| None,
-        Some(FIRST_RUN),
+        Some(&provenance),
     )?;
     Ok(())
 }

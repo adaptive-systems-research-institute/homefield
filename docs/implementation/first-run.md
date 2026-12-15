@@ -33,6 +33,9 @@ The install writes the first signer list for `person:owner` and puts it
 alongside the drafts in `"$state/drafts"`. Sign the canonical bytes using the
 external owner key, then give Homefield the signed document.
 
+Make any initial policy edits before bootstrap so the first run evaluates
+the same drafts that you plan to sign.
+
 ```sh
 sign_adf() {
     homefield canonicalize "$1" > "$demo/canonical"
@@ -84,7 +87,7 @@ effect, an active decision records `policy_unreadable`.
 
 ## Put policy in force
 
-Edit the drafts before signing. Activate a finding class before its properties.
+Activate a finding class before its properties.
 The first defaults take one valid signature. Their chosen threshold applies to
 later changes, including signer rotations and lifts.
 
@@ -156,8 +159,9 @@ decision resolves to the selected asset with a reach of one. Each invocation
 starts its own hourly count. An allow enters that count at decision time
 and drops out exactly one hour later.
 
-To replace signed catalog, defaults or property content, supply the report
-with `homefield activate "$state" signed-policy.json --stage "$demo/stage.json"`.
+For catalog, defaults or property content beyond the installation drafts
+evaluated at bootstrap, supply the report with
+`homefield activate "$state" signed-policy.json --stage "$demo/stage.json"`.
 If the replacement needs witnesses, put `--witnesses request-list.json` after
 `--stage`. Activation still checks the owner's signature and current policy.
 A wider content rollout can check the exact artifact and harness using

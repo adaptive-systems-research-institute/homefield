@@ -288,6 +288,20 @@ impl Fixture {
 #[tokio::test]
 async fn shadow_socket_records_the_configured_harness_and_cost() {
     let fixture = Fixture::new();
+    let mut proposal = open_store(&fixture.root)
+        .version(homefield::formats::Kind::ActionType, ACTION)
+        .unwrap()
+        .value()
+        .clone();
+    proposal["id"] = json!("draft_inspection");
+    proposal["signatures"] = json!([]);
+    fs::write(
+        fixture
+            .root
+            .join("drafts/action_type-draft_inspection.json"),
+        proposal.to_string(),
+    )
+    .unwrap();
     let mut previous = None;
     for (model, version) in [
         ("fixture-local", "replay 1"),
@@ -307,6 +321,7 @@ async fn shadow_socket_records_the_configured_harness_and_cost() {
         let mut planner = Client::connect(&fixture.socket, 2).await.unwrap();
         let mut other = Client::connect(&fixture.socket, 3).await.unwrap();
         let mut request = fixture.request(TARGET, &[]);
+        request["action_type"] = json!("draft_inspection");
         planner
             .rejected("request_action", request.clone(), "missing_shadow_cost")
             .await;
@@ -318,13 +333,27 @@ async fn shadow_socket_records_the_configured_harness_and_cost() {
                 "shadow_harness_identity_mismatch",
             )
             .await;
+        let preview = planner.success("preview_action", request.clone()).await;
         let shadow = planner.success("request_action", request).await;
         assert_eq!(shadow["shadow"], true);
+        assert_eq!(preview["shadow"], true);
+        assert_eq!(preview["computed"]["band"], "low");
+        assert_eq!(preview["request_hash"], shadow["request_hash"]);
+        assert_eq!(preview["policy_digest"], shadow["policy_digest"]);
         drop(planner);
         drop(other);
         drop(server);
         let store = open_store(&fixture.root);
         let record = store.records().last().unwrap().value();
+        let preview_record = store.records()[store.records().len() - 2].value();
+        assert_eq!(preview["id"], preview_record["document"]["id"]);
+        assert_eq!(preview_record["agent"], record["agent"]);
+        assert_eq!(preview_record["cost"], record["cost"]);
+        assert!(
+            store
+                .version(homefield::formats::Kind::ActionType, "draft_inspection")
+                .is_none()
+        );
         assert_eq!(shadow["id"], record["document"]["id"]);
         assert_eq!(record["agent"]["model"], model);
         assert_eq!(record["agent"]["harness"], version);

@@ -108,7 +108,7 @@ impl Operation {
                 json!(["id"]),
             ),
         };
-        if shadow && matches!(self, Self::RequestAction) {
+        if shadow && matches!(self, Self::PreviewAction | Self::RequestAction) {
             properties["cost"] = json!({
                 "type": "object",
                 "properties": {

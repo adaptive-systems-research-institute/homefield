@@ -441,6 +441,14 @@ fn contains_private_key(directory: &Path, key: &[u8]) -> bool {
 fn first_defaults_apply_the_new_threshold_to_subsequent_changes() {
     let fixture = Fixture::new();
     success(fixture.install(&fixture.owner));
+    let defaults_path = fixture.draft("defaults");
+    let mut defaults = documents(&defaults_path);
+    defaults["signatures_needed"] = json!(2);
+    fs::write(&defaults_path, defaults.to_string()).unwrap();
+    let action_path = fixture.draft("action_type-inspect_service");
+    let mut action = documents(&action_path);
+    action["lock"] = json!("A1");
+    fs::write(&action_path, action.to_string()).unwrap();
     let first = fixture.sign_draft("signers");
     success(fixture.use_install("bootstrap", &[first.as_os_str()]));
 
@@ -455,19 +463,13 @@ fn first_defaults_apply_the_new_threshold_to_subsequent_changes() {
     let signers = fixture.sign(&fixture.owner, "person:owner", &signers);
     success(fixture.use_install("activate", &[signers.as_os_str()]));
 
-    let mut defaults = documents(&fixture.draft("defaults"));
-    defaults["signatures_needed"] = json!(2);
-    let defaults = fixture.draft_file("higher-defaults.json", defaults);
-    let defaults = fixture.sign(&fixture.owner, "person:owner", &defaults);
+    let defaults = fixture.sign_draft("defaults");
     assert_eq!(
         value(fixture.use_install("activate", &[defaults.as_os_str()]))["event"],
         "activated"
     );
 
-    let mut draft = documents(&fixture.draft("action_type-inspect_service"));
-    draft["lock"] = json!("A1");
-    let action = fixture.draft_file("locked-action.json", draft);
-    let action = fixture.sign(&fixture.owner, "person:owner", &action);
+    let action = fixture.sign_draft("action_type-inspect_service");
     rejected(fixture.use_install("activate", &[action.as_os_str()]), "2");
     let action = fixture.sign(&fixture.other, "person:second", &action);
     rejected(
@@ -533,6 +535,27 @@ fn rollout_requires_current_scoped_comparisons_and_external_policy_signatures() 
     }
     let before = value(fixture.use_install("map", &[]));
     let initial_policy = value(fixture.use_install("inspect", &[]))["policy_digest"].clone();
+    let mut new_action = documents(&fixture.draft("action_type-inspect_service"));
+    new_action["id"] = json!("inspect_new_service");
+    fs::write(
+        fixture.draft("action_type-inspect_new_service"),
+        new_action.to_string(),
+    )
+    .unwrap();
+    let new_action = fixture.sign_draft("action_type-inspect_new_service");
+    rejected(
+        fixture.use_install("activate", &[new_action.as_os_str()]),
+        "requires a passing",
+    );
+    let property_path = fixture.draft("property-no-public-management");
+    let mut edited_property = documents(&property_path);
+    edited_property["statement"] = json!("A new statement after the bootstrap observation.");
+    fs::write(&property_path, edited_property.to_string()).unwrap();
+    let edited_property = fixture.sign_draft("property-no-public-management");
+    rejected(
+        fixture.use_install("activate", &[edited_property.as_os_str()]),
+        "requires a passing",
+    );
     let mut draft = documents(&fixture.draft("action_type-inspect_service"));
     draft["replaces"] = json!(document_hash(&draft).unwrap());
     draft["effect"] = json!("Read the current service record.");
@@ -656,6 +679,30 @@ fn rollout_requires_current_scoped_comparisons_and_external_policy_signatures() 
         ],
     ));
     rejected(verify(&detection, &config), "policy in force changed");
+    let mut request = documents(&fixture.request);
+    request["action_type"] = json!("inspect_new_service");
+    let plan = fixture.draft_file(
+        "new-content-stage.json",
+        json!({
+            "target": "service:website",
+            "harness": harness(1),
+            "candidate": {"policy": documents(&new_action)},
+            "trials": [{
+                "request": request, "owner_outcome": "allow",
+                "cost": {"tokens": 123, "seconds": 4},
+            }],
+        }),
+    );
+    let report = value(fixture.use_install("shadow-stage", &[plan.as_os_str()]));
+    let report = fixture.draft_file("new-content-report.json", report);
+    success(fixture.use_install(
+        "activate",
+        &[
+            new_action.as_os_str(),
+            OsStr::new("--stage"),
+            report.as_os_str(),
+        ],
+    ));
     assert!(
         fixture
             .records()
@@ -672,19 +719,20 @@ fn parsed(value: &Value) -> Document {
 fn shadow_rates_follow_each_run_and_leave_the_live_history_unchanged() {
     let fixture = Fixture::new();
     success(fixture.install(&fixture.owner));
-    success(fixture.use_install("bootstrap", &[fixture.sign_draft("signers").as_os_str()]));
-    let mut defaults = documents(&fixture.draft("defaults"));
+    let defaults_path = fixture.draft("defaults");
+    let mut defaults = documents(&defaults_path);
     defaults["matrix"]["moderate"]["single"] = json!("A2");
-    let defaults = fixture.draft_file("rate-defaults.json", defaults);
-    let defaults = fixture.sign(&fixture.owner, "person:owner", &defaults);
-    success(fixture.use_install("activate", &[defaults.as_os_str()]));
-    let mut action = documents(&fixture.draft("action_type-inspect_service"));
+    fs::write(&defaults_path, defaults.to_string()).unwrap();
+    let action_path = fixture.draft("action_type-inspect_service");
+    let mut action = documents(&action_path);
     action["changes_state"] = json!(true);
     action["lease"] = json!("10m");
     action["rate_limit"] = json!(4);
     action["reversibility"]["tested_on"] = json!(["service"]);
-    let draft = fixture.draft_file("rate-action.json", action);
-    let signed = fixture.sign(&fixture.owner, "person:owner", &draft);
+    fs::write(&action_path, action.to_string()).unwrap();
+    success(fixture.use_install("bootstrap", &[fixture.sign_draft("signers").as_os_str()]));
+    success(fixture.use_install("activate", &[fixture.sign_draft("defaults").as_os_str()]));
+    let signed = fixture.sign_draft("action_type-inspect_service");
     let request = documents(&fixture.request);
     let witnesses = fixture.draft_file("witnesses.json", json!([request.clone()]));
     success(fixture.use_install(

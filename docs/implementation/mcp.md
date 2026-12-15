@@ -28,7 +28,7 @@ Use the target and finding references from the same connection's map and finding
 
 The planner receives all A.4 fields. Asset IDs and finding IDs become opaque references. Rule conditions, requester and approver IDs, malformed caller values and free-text reasons also become opaque references. The gate-issued decision ID, request and policy digests, and hashes of counted approvals retain their ledger values. Owners can use the decision ID to locate the full evidence record. Tool descriptions and errors use fixed text.
 
-Previews follow the same policy readability, pause and preparation rules as requests. The ledger marks them with `shadow: true` and the `local-mcp-preview` harness value. They are excluded from staged rate counts and approval intake. The selected request receives its own recorded decision, linked to the chosen preview by its request hash. The [planner skill](../../agents/planner/SKILL.md) defines the comparison and selection.
+Previews follow the same policy readability, pause and preparation rules as requests. The ledger marks them with `shadow: true` and a preview reason. They have their own evaluation and cannot enter approval intake. The selected request receives its own recorded decision, linked to the chosen preview by its request hash. The [planner skill](../../agents/planner/SKILL.md) defines the comparison and selection.
 
 ## Shadow harness runs
 
@@ -38,9 +38,9 @@ using the same MCP interface. The owner configuration supplies `agent`
 and `settings_digest` (SHA-256 of the recorded harness settings). Use the
 same harness fields in the [shadow stage plan](first-run.md#stage-a-change).
 
-In this mode, `request_action` also takes a `cost` object with `tokens` and
-`seconds` from the harness. It evaluates the installation's drafts alongside
-the policy and restrictions in force. The ledger records each request as a
+In this mode, both `preview_action` and `request_action` take a `cost` object
+with `tokens` and `seconds` from the harness. They evaluate the installation's
+drafts alongside the policy and restrictions in force. The ledger records each request as a
 shadow decision and includes the harness fields, cost and run reference.
 The service keeps one counter for the run. Restart it for a new model, version
 or settings. Preview decisions have their own one-request evaluations.

@@ -127,6 +127,13 @@ fn change(
                     invalid("the local installer supports only a local evidence ledger").into(),
                 );
             }
+            let policy_content = matches!(
+                document.kind(),
+                Kind::Defaults | Kind::ActionType | Kind::FindingClass | Kind::Property
+            );
+            if policy_content && authority.version(Kind::Signers, "").is_some() {
+                shadow::first_run(&installation, &mut authority, &schema, now)?;
+            }
             if let Some(report) = stage {
                 let report: StageReport = shadow::load(report)?;
                 report.require(
@@ -135,15 +142,11 @@ fn change(
                     &Candidate::Policy(document_hash(document.value())?),
                     None,
                 )?;
-            } else if document.kind() != Kind::Signers && !document.value()["replaces"].is_null() {
-                return Err(invalid("a policy replacement requires a passing shadow stage").into());
-            }
-            if matches!(
-                document.kind(),
-                Kind::Defaults | Kind::ActionType | Kind::FindingClass | Kind::Property
-            ) && authority.version(Kind::Signers, "").is_some()
+            } else if policy_content
+                && authority.version(Kind::Signers, "").is_some()
+                && !shadow::observed_installation_draft(&authority, &document)?
             {
-                shadow::first_run(&installation, &mut authority, &schema, now)?;
+                return Err(invalid("a policy change requires a passing shadow stage").into());
             }
             authority
                 .activate_version(&schema, &document, now, &seeds)?

@@ -43,9 +43,15 @@ use history::{ENDED_PASS, History};
 use storage::Storage;
 
 pub(crate) const ACTION_PREVIEW_HARNESS: &str = "local-mcp-preview";
+pub(crate) const ACTION_PREVIEW_REASON: &str = "MCP action preview";
 
 pub(crate) fn is_action_preview(record: &Value) -> bool {
-    record["document"]["shadow"] == true && record["agent"]["harness"] == ACTION_PREVIEW_HARNESS
+    let decision = &record["document"];
+    decision["shadow"] == true
+        && (record["agent"]["harness"] == ACTION_PREVIEW_HARNESS
+            || decision["reasons"].as_array().is_some_and(|reasons| {
+                reasons.iter().any(|reason| reason == ACTION_PREVIEW_REASON)
+            }))
 }
 
 pub struct GateRequest<'a, const SHADOW: bool = false> {

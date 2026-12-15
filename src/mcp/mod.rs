@@ -27,7 +27,7 @@ use crate::{
         decide::{RequestInput, RuntimeSnapshot},
         facts::FactSchema,
     },
-    ledger::{ACTION_PREVIEW_HARNESS, Attribution, GateRequest},
+    ledger::{ACTION_PREVIEW_HARNESS, ACTION_PREVIEW_REASON, Attribution, GateRequest},
     shadow::{Cost, Evaluation, Harness},
 };
 use chrono::{DateTime, Utc};
@@ -303,13 +303,13 @@ impl State {
         refs: &References,
         preview: bool,
     ) -> ToolOutput {
-        let shadow = self.shadow.as_ref().filter(|_| !preview);
-        let cost = if let Some(shadow) = shadow {
+        let shadow = if let Some(shadow) = &self.shadow {
             if shadow.harness.agent != identity {
                 return Err("shadow_harness_identity_mismatch");
             }
             let cost = arguments.remove("cost").ok_or("missing_shadow_cost")?;
-            Some(serde_json::from_value::<Cost>(cost).map_err(|_| "invalid_shadow_cost")?)
+            let cost = serde_json::from_value::<Cost>(cost).map_err(|_| "invalid_shadow_cost")?;
+            Some((shadow, cost))
         } else {
             None
         };
@@ -339,14 +339,16 @@ impl State {
             "local-mcp"
         };
         let settings_digest = sha256(b"homefield local MCP");
-        let attribution = Attribution {
-            agent: identity,
-            model: "unreported",
-            harness,
-            settings_digest: &settings_digest,
-            tokens: 0,
-            seconds: 0,
-        };
+        let attribution = shadow
+            .map(|(mode, cost)| mode.harness.attribution(cost))
+            .unwrap_or(Attribution {
+                agent: identity,
+                model: "unreported",
+                harness,
+                settings_digest: &settings_digest,
+                tokens: 0,
+                seconds: 0,
+            });
         let runtime = RuntimeSnapshot {
             // Owner pause and lift are committed authority records.
             pause: Some(false),
@@ -381,52 +383,47 @@ impl State {
             Some((&entry.document, entry.producer.as_str()))
         };
         let request = RequestInput::Decoded(&request);
-        let record = if let (Some(shadow), Some(cost)) = (shadow, cost) {
-            let proposals: Vec<_> = shadow.proposals.iter().collect();
+        let record = if preview || shadow.is_some() {
+            let proposals: Vec<_> = self
+                .shadow
+                .iter()
+                .flat_map(|mode| &mode.proposals)
+                .collect();
             let policy = authority.compile_shadow(&self.schema, now, &proposals);
             let policy = match policy {
                 Ok(ref policy) => Ok(policy),
                 Err(error) => Err(error),
             };
-            shadow
-                .evaluation
-                .lock()
-                .map_err(|_| "service_unavailable")?
-                .decide(
+            let input = GateRequest {
+                now,
+                policy,
+                request,
+                runtime,
+                asking: None,
+            };
+            if preview {
+                Evaluation::default().decide(
                     &mut authority,
-                    GateRequest {
-                        now,
-                        policy,
-                        request,
-                        runtime,
-                        asking: None,
-                    },
-                    &shadow.harness.attribution(cost),
+                    input,
+                    &attribution,
                     read_snapshot,
                     read_finding,
-                    Some(&shadow.provenance),
+                    Some(ACTION_PREVIEW_REASON),
                 )
-        } else if preview {
-            let policy = authority.compile_shadow(&self.schema, now, &[]);
-            let policy = match policy {
-                Ok(ref policy) => Ok(policy),
-                Err(error) => Err(error),
-            };
-            authority.record_policy_decision(
-                GateRequest {
-                    now,
-                    policy,
-                    request,
-                    runtime: RuntimeSnapshot {
-                        hourly_count: Some(0),
-                        ..runtime
-                    },
-                    asking: None,
-                },
-                &attribution,
-                read_snapshot,
-                read_finding,
-            )
+            } else {
+                let (mode, _) = shadow.expect("configured shadow request");
+                mode.evaluation
+                    .lock()
+                    .map_err(|_| "service_unavailable")?
+                    .decide(
+                        &mut authority,
+                        input,
+                        &attribution,
+                        read_snapshot,
+                        read_finding,
+                        Some(&mode.provenance),
+                    )
+            }
         } else {
             authority.decide(
                 &self.schema,
