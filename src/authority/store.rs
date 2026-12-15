@@ -450,6 +450,37 @@ impl AuthorityStore {
             .map_err(PolicyUnavailable::Compilation)
     }
 
+    pub fn compile_shadow<'schema>(
+        &self,
+        schema: &'schema FactSchema,
+        now: DateTime<Utc>,
+        proposals: &[&Document],
+    ) -> Result<CompiledPolicy<'schema, true>, PolicyUnavailable> {
+        self.current_signers()
+            .map_err(|_| PolicyUnavailable::Signers)?;
+        let now = policy_time(now);
+        let inputs = self.inputs(now, false)?;
+        compiler::compile_shadow(
+            schema,
+            &inputs.revision(self.state.generation).inputs,
+            now,
+            proposals,
+        )
+        .map_err(PolicyUnavailable::Compilation)
+    }
+
+    /// Record a local decision with its already-read policy. The CLI holds
+    /// this store's exclusive writer lock across compilation and recording.
+    pub(crate) fn record_local_decision<'inputs, 'estate: 'inputs, const SHADOW: bool>(
+        &mut self,
+        input: GateRequest<'inputs, SHADOW>,
+        attribution: &Attribution<'_>,
+        read_snapshot: impl FnOnce() -> Result<Option<&'estate Snapshot>, FormatError>,
+    ) -> io::Result<Document> {
+        self.ledger
+            .decide(input, attribution, read_snapshot, |_| None)
+    }
+
     /// Evaluate and record either pass using the same policy read and the current
     /// signer list for approval evidence. This service has no execution callback.
     pub fn decide<'inputs>(
