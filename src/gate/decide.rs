@@ -8,7 +8,7 @@ use serde_json::{Number, json};
 
 use crate::{
     authority::canonical::{canonical_document, request_hash},
-    catalog::Recheck,
+    catalog::{ActionType, Recheck},
     estate::snapshot::{ResolvedTarget, Snapshot},
     formats::{Document, FormatError, Kind, Value, decode_signing_draft, identifier},
 };
@@ -74,7 +74,7 @@ pub struct DecisionInput<'a, const SHADOW: bool = false> {
 }
 
 #[derive(Debug)]
-enum Refusal {
+pub(crate) enum Refusal {
     PolicyUnreadable,
     InvalidRequest,
     UnknownActionType,
@@ -85,7 +85,7 @@ enum Refusal {
 }
 
 impl Refusal {
-    fn code(&self) -> &'static str {
+    pub(crate) fn code(&self) -> &'static str {
         match self {
             Self::PolicyUnreadable => "policy_unreadable",
             Self::InvalidRequest => "invalid_request",
@@ -111,6 +111,7 @@ pub fn decide<'a, const SHADOW: bool>(
     read_finding: impl FnMut(&str) -> Option<(&'a Document, &'a str)>,
 ) -> Value {
     let policy = match input.policy {
+        Ok(policy) if policy.defaults.is_none() => Err(PolicyUnavailable::Defaults.reason()),
         Ok(policy) if policy.decided == input.now => Ok(policy),
         Ok(_) => Err("the compiled policy is for a different decision time".into()),
         Err(error) => Err(error.reason()),
@@ -210,33 +211,13 @@ fn evaluate<'a, const SHADOW: bool>(
 
     let declaration = action.document().value();
     let estate = read_snapshot().map_err(|error| Refusal::Facts.with(error))?;
-    let (target, reach) =
-        resolve_reach(&request, action.document(), now, estate).map_err(|error| match error {
-            ReachRefusal::InvalidRequest(error) => Refusal::InvalidRequest.with(error),
-            ReachRefusal::InvalidFacts(error) => Refusal::Facts.with(error),
-            ReachRefusal::UnreadableArgumentAsset { argument, id } => {
-                Refusal::Facts.with(format!("argument {argument} names unreadable asset {id}"))
-            }
-        })?;
-    let target_facts = policy
-        .facts
-        .snapshot(target)
-        .map_err(|error| Refusal::Facts.with(error))?;
-    let counted = count_findings(&policy.catalog, &request, target, read_finding);
-    let strength = counted.strength(estate, now, runtime.rechecks);
-    let thresholds = BandThresholds::from_authenticated_defaults(&policy.defaults)
-        .expect("the compiled policy carries validated defaults");
-    let regret = grade_regret(action, target, &reach, &counted, strength, &thresholds);
-    let band = regret.predicate.band();
-    let computed = computed(target, &reach, strength, &regret);
-    canonical_document(&computed).map_err(|error| Refusal::Facts.with(error))?;
-    let inputs = PolicyFacts {
-        action_type: action_id,
-        band,
-        strength,
-        reach_known: reach.count().is_some(),
-        hourly_count: runtime.hourly_count,
-    };
+    let RuleInputs {
+        target: target_facts,
+        facts: inputs,
+        computed,
+        regret,
+    } = rule_inputs(policy, action, &request, estate, runtime, read_finding)?;
+    let band = inputs.band;
     let requester = text(&request.value()["requested_by"]);
     // At 0 no forbid masks the matching permits in Cedar's reasons, and
     // the A0 default can match. At 4 even an A3 lock can be attributed.
@@ -271,7 +252,11 @@ fn evaluate<'a, const SHADOW: bool>(
         return Err(Refusal::Ledger.with("the evidence ledger cannot be written"));
     }
 
-    let defaults = policy.defaults.value();
+    let defaults = policy
+        .defaults
+        .as_ref()
+        .expect("defaults read before evaluation")
+        .value();
     let mut approval = Value::Null;
     let mut valid_until = Value::Null;
     let outcome = match level {
@@ -316,7 +301,62 @@ fn evaluate<'a, const SHADOW: bool>(
     Ok(())
 }
 
-fn check_preconditions(
+pub(crate) struct RuleInputs<'a> {
+    pub(crate) target: FactSnapshot<'a>,
+    pub(crate) facts: PolicyFacts<'a>,
+    computed: Value,
+    regret: Regret<'a>,
+}
+
+/// B.3 step 3 after request validation. Candidate checks exercise these same
+/// inputs without letting the pause switch mask the rules under test.
+pub(crate) fn rule_inputs<'a, const SHADOW: bool>(
+    policy: &'a CompiledPolicy<'_, SHADOW>,
+    action: &'a ActionType,
+    request: &Document,
+    estate: Option<&'a Snapshot>,
+    runtime: &RuntimeSnapshot<'_>,
+    read_finding: impl FnMut(&str) -> Option<(&'a Document, &'a str)>,
+) -> Result<RuleInputs<'a>, (Refusal, String)> {
+    let now = policy.decided;
+    let (target, reach) =
+        resolve_reach(request, action.document(), now, estate).map_err(|error| match error {
+            ReachRefusal::InvalidRequest(error) => Refusal::InvalidRequest.with(error),
+            ReachRefusal::InvalidFacts(error) => Refusal::Facts.with(error),
+            ReachRefusal::UnreadableArgumentAsset { argument, id } => {
+                Refusal::Facts.with(format!("argument {argument} names unreadable asset {id}"))
+            }
+        })?;
+    let target_facts = policy
+        .facts
+        .snapshot(target)
+        .map_err(|error| Refusal::Facts.with(error))?;
+    let counted = count_findings(&policy.catalog, request, target, read_finding);
+    let strength = counted.strength(estate, now, runtime.rechecks);
+    let defaults = policy
+        .defaults
+        .as_ref()
+        .ok_or_else(|| Refusal::PolicyUnreadable.with(PolicyUnavailable::Defaults.reason()))?;
+    let thresholds = BandThresholds::from_authenticated_defaults(defaults)
+        .expect("the compiled policy carries validated defaults");
+    let regret = grade_regret(action, target, &reach, &counted, strength, &thresholds);
+    let computed = computed(target, &reach, strength, &regret);
+    canonical_document(&computed).map_err(|error| Refusal::Facts.with(error))?;
+    Ok(RuleInputs {
+        target: target_facts,
+        facts: PolicyFacts {
+            action_type: text(&action.document().value()["id"]),
+            band: regret.predicate.band(),
+            strength,
+            reach_known: reach.count().is_some(),
+            hourly_count: runtime.hourly_count,
+        },
+        computed,
+        regret,
+    })
+}
+
+pub(crate) fn check_preconditions(
     target: &FactSnapshot<'_>,
     declaration: &Value,
 ) -> Result<(), (Refusal, String)> {

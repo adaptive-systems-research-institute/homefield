@@ -297,6 +297,12 @@ impl FactSchema {
     }
 }
 
+impl FactSnapshot<'_> {
+    pub(crate) fn entities(&self) -> &Entities {
+        &self.entities
+    }
+}
+
 fn encode(name: &str, kind: &FactType, value: &Value) -> Result<Value, FactError> {
     kind.encode(value)
         .ok_or_else(|| FactError(format!("fact {name:?} does not conform to {kind:?}")))

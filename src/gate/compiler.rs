@@ -32,17 +32,20 @@ use super::{
 };
 
 /// Authority established at admission is retained when signers or quorum change.
+#[derive(Clone, Copy)]
 pub struct Version<'a> {
     pub document: AuthenticatedDocument<'a>,
     pub current: bool,
 }
 
+#[derive(Clone, Copy)]
 pub struct Grant<'a> {
     pub document: AuthenticatedDocument<'a>,
     pub status: GrantStatus,
 }
 
 /// The gate supplies accepted restrictions and the instant of any verified lift.
+#[derive(Clone, Copy)]
 pub struct Restriction<'a> {
     pub document: &'a Document,
     pub lifted: Option<DateTime<Utc>>,
@@ -56,7 +59,17 @@ pub struct PolicyInputs<'a> {
 }
 
 #[derive(Debug)]
-pub struct CompileError(String);
+pub struct CompileError(String, BTreeSet<String>);
+
+impl CompileError {
+    fn new(reason: String) -> Self {
+        Self(reason, BTreeSet::new())
+    }
+
+    pub(crate) fn rules(&self) -> &BTreeSet<String> {
+        &self.1
+    }
+}
 
 impl fmt::Display for CompileError {
     fn fmt(&self, message: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -97,7 +110,7 @@ impl RuleOrigin {
 pub struct CompiledPolicy<'schema, const SHADOW: bool = false> {
     pub(super) facts: &'schema FactSchema,
     pub(super) catalog: Catalog,
-    pub(super) defaults: Document,
+    pub(super) defaults: Option<Document>,
     pub(super) decided: DateTime<Utc>,
     policies: PolicySet,
     index: BTreeMap<String, RuleOrigin>,
@@ -125,8 +138,21 @@ pub struct PolicyFacts<'a> {
 }
 
 impl<const SHADOW: bool> CompiledPolicy<'_, SHADOW> {
+    pub(crate) fn schema(&self) -> &FactSchema {
+        self.facts
+    }
+
+    pub(crate) fn catalog(&self) -> &Catalog {
+        &self.catalog
+    }
+
     pub fn policies(&self) -> &PolicySet {
         &self.policies
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_policies_mut(&mut self) -> &mut PolicySet {
+        &mut self.policies
     }
 
     pub fn rule_index(&self) -> &BTreeMap<String, RuleOrigin> {
@@ -166,7 +192,7 @@ impl<const SHADOW: bool> CompiledPolicy<'_, SHADOW> {
         Ok(self.authorize(target, &request))
     }
 
-    pub(super) fn prepare_candidate(
+    pub(crate) fn prepare_candidate(
         &self,
         target: &FactSnapshot<'_>,
         facts: &PolicyFacts<'_>,
@@ -215,6 +241,12 @@ impl<const SHADOW: bool> CompiledPolicy<'_, SHADOW> {
             .any(|limit| limit.action_type == action_type)
     }
 
+    pub(crate) fn rate_limit(&self, rule: &str) -> Option<(&str, &BigUint)> {
+        self.limits
+            .get(rule)
+            .map(|limit| (limit.action_type.as_str(), &limit.threshold))
+    }
+
     pub(super) fn pause_restricted(&self) -> bool {
         self.index.values().any(|rule| rule.kind == RuleKind::Pause)
     }
@@ -241,19 +273,24 @@ pub fn compile_shadow<'schema>(
 
 type DocumentKey<'a> = (&'static str, &'a str);
 
-fn compile_selected<'schema, const SHADOW: bool>(
-    facts: &'schema FactSchema,
-    inputs: &PolicyInputs<'_>,
+pub(crate) struct PolicyProjection<'a> {
+    pub(crate) documents: BTreeMap<DocumentKey<'a>, &'a Document>,
+    pub(crate) member_hashes: Vec<String>,
+    pub(crate) digest: String,
+}
+
+pub(crate) fn project<'a>(
+    inputs: &PolicyInputs<'a>,
     decided: DateTime<Utc>,
-    proposals: &[&Document],
-) -> Result<CompiledPolicy<'schema, SHADOW>, CompileError> {
+    proposals: &[&'a Document],
+) -> Result<PolicyProjection<'a>, CompileError> {
     let mut documents = BTreeMap::new();
     let mut member_hashes = Vec::new();
     let mut grant_states = BTreeMap::new();
     for version in inputs.versions {
         let document = version.document.document();
         if !versioned(document.kind()) {
-            return Err(CompileError(format!(
+            return Err(CompileError::new(format!(
                 "unexpected version kind {}",
                 document.kind()
             )));
@@ -268,18 +305,18 @@ fn compile_selected<'schema, const SHADOW: bool>(
     }
     for restriction in inputs.restrictions {
         if restriction.document.kind() != Kind::Restriction {
-            return Err(CompileError("expected accepted restriction".into()));
+            return Err(CompileError::new("expected accepted restriction".into()));
         }
     }
     for grant in inputs.grants {
         let document = grant.document.document();
         if document.kind() != Kind::Grant {
-            return Err(CompileError("expected authenticated grant".into()));
+            return Err(CompileError::new("expected authenticated grant".into()));
         }
         let (_, id) = key(document);
         let state = grant_state(document, grant.status, inputs.restrictions, decided)?;
         if grant_states.insert(id, state).is_some() {
-            return Err(CompileError(format!("multiple states for grant {id}")));
+            return Err(CompileError::new(format!("multiple states for grant {id}")));
         }
         if PolicyState::Grant(state).in_force_at(decided) {
             member_hashes.push(hash(document)?);
@@ -303,18 +340,18 @@ fn compile_selected<'schema, const SHADOW: bool>(
             select(&mut documents, &mut member_hashes, document)?;
         }
     }
-    if !documents.contains_key(&(Kind::Defaults.as_str(), ""))
-        || !documents.contains_key(&(Kind::Signers.as_str(), ""))
+    if !proposals.is_empty()
+        && (!documents.contains_key(&(Kind::Defaults.as_str(), ""))
+            || !documents.contains_key(&(Kind::Signers.as_str(), "")))
     {
-        return Err(CompileError(
+        return Err(CompileError::new(
             "missing current defaults or signer list".into(),
         ));
     }
-
     let mut proposed = BTreeMap::new();
     for &document in proposals {
         if !versioned(document.kind()) && document.kind() != Kind::Grant {
-            return Err(CompileError(format!(
+            return Err(CompileError::new(format!(
                 "unexpected shadow document kind {}",
                 document.kind()
             )));
@@ -331,7 +368,7 @@ fn compile_selected<'schema, const SHADOW: bool>(
                 && (grant.status != GrantStatus::Proposed
                     || hash(grant.document.document())? != digest)
             {
-                return Err(CompileError(format!(
+                return Err(CompileError::new(format!(
                     "shadow grant ID is already reserved: {}",
                     key.1
                 )));
@@ -347,9 +384,47 @@ fn compile_selected<'schema, const SHADOW: bool>(
     }
 
     member_hashes.sort_unstable();
-    let policy_digest =
-        sha256(canonical_hash_list(member_hashes.iter().map(String::as_str)).as_bytes());
-    let defaults = documents[&(Kind::Defaults.as_str(), "")].clone();
+    let digest = sha256(canonical_hash_list(member_hashes.iter().map(String::as_str)).as_bytes());
+    Ok(PolicyProjection {
+        documents,
+        member_hashes,
+        digest,
+    })
+}
+
+fn compile_selected<'schema, const SHADOW: bool>(
+    facts: &'schema FactSchema,
+    inputs: &PolicyInputs<'_>,
+    decided: DateTime<Utc>,
+    proposals: &[&Document],
+) -> Result<CompiledPolicy<'schema, SHADOW>, CompileError> {
+    let projection = project(inputs, decided, proposals)?;
+    if !projection
+        .documents
+        .contains_key(&(Kind::Defaults.as_str(), ""))
+    {
+        return Err(CompileError::new(
+            "missing current defaults or signer list".into(),
+        ));
+    }
+    compile_projection(facts, &projection, decided)
+}
+
+pub(crate) fn compile_projection<'schema, const SHADOW: bool>(
+    facts: &'schema FactSchema,
+    projection: &PolicyProjection<'_>,
+    decided: DateTime<Utc>,
+) -> Result<CompiledPolicy<'schema, SHADOW>, CompileError> {
+    let documents = &projection.documents;
+    if !documents.contains_key(&(Kind::Signers.as_str(), "")) {
+        return Err(CompileError::new(
+            "missing current defaults or signer list".into(),
+        ));
+    }
+    let defaults = documents
+        .get(&(Kind::Defaults.as_str(), ""))
+        .copied()
+        .cloned();
     let catalog = Catalog::from_policy_projection(
         documents
             .values()
@@ -362,12 +437,18 @@ fn compile_selected<'schema, const SHADOW: bool>(
             })
             .cloned(),
     )
-    .map_err(|error| CompileError(error.to_string()))?;
+    .map_err(|error| CompileError::new(error.to_string()))?;
     let mut builder = Rules::new(facts);
-    for document in documents.into_values() {
-        builder.document(document, &policy_digest)?;
+    for document in documents.values() {
+        builder.document(document, &projection.digest)?;
     }
-    builder.finish(member_hashes, policy_digest, catalog, defaults, decided)
+    builder.finish(
+        projection.member_hashes.clone(),
+        projection.digest.clone(),
+        catalog,
+        defaults,
+        decided,
+    )
 }
 
 fn versioned(kind: Kind) -> bool {
@@ -385,7 +466,7 @@ fn key(document: &Document) -> DocumentKey<'_> {
 }
 
 fn hash(document: &Document) -> Result<String, CompileError> {
-    document_hash(document.value()).map_err(|error| CompileError(error.to_string()))
+    document_hash(document.value()).map_err(|error| CompileError::new(error.to_string()))
 }
 
 fn select<'a>(
@@ -395,7 +476,7 @@ fn select<'a>(
 ) -> Result<(), CompileError> {
     let key = key(document);
     if documents.insert(key, document).is_some() {
-        return Err(CompileError(format!(
+        return Err(CompileError::new(format!(
             "multiple selected {} documents for {:?}",
             key.0, key.1
         )));
@@ -419,7 +500,7 @@ fn grant_state(
         }
         if target["effect"] == "revoke" {
             if restriction.lifted.is_some() {
-                return Err(CompileError("revocation cannot be lifted".into()));
+                return Err(CompileError::new("revocation cannot be lifted".into()));
             }
             status = GrantStatus::Revoked;
         } else if status == GrantStatus::Active
@@ -508,7 +589,7 @@ impl<'schema> Rules<'schema> {
             }
             Kind::ActionType => {
                 let action = ActionType::from_authenticated(document.clone())
-                    .map_err(|error| CompileError(error.to_string()))?;
+                    .map_err(|error| CompileError::new(error.to_string()))?;
                 let id = string(&value["id"]);
                 if action.has_nothing_to_end() {
                     self.rule(
@@ -649,7 +730,7 @@ impl<'schema> Rules<'schema> {
             .insert(id.clone(), (source, origin, scope.map(str::to_owned)))
             .is_some()
         {
-            return Err(CompileError(format!("duplicate rule {id}")));
+            return Err(CompileError::new(format!("duplicate rule {id}")));
         }
         Ok(())
     }
@@ -659,7 +740,7 @@ impl<'schema> Rules<'schema> {
         member_hashes: Vec<String>,
         policy_digest: String,
         catalog: Catalog,
-        defaults: Document,
+        defaults: Option<Document>,
         decided: DateTime<Utc>,
     ) -> Result<CompiledPolicy<'schema, SHADOW>, CompileError> {
         let mut policies = PolicySet::new();
@@ -668,7 +749,9 @@ impl<'schema> Rules<'schema> {
         let mut bytes = String::new();
         for (id, (source, origin, scope)) in self.rules {
             let policy_id = PolicyId::new(&id);
-            let failure = |error: String| CompileError(format!("{id}: {error}"));
+            let failure = |error: String| {
+                CompileError(format!("{id}: {error}"), BTreeSet::from([id.clone()]))
+            };
             let policy = Policy::parse(Some(policy_id.clone()), &source)
                 .map_err(|error| failure(error.to_string()))?;
             let validation = if let Some(scope) = scope {
@@ -707,6 +790,10 @@ impl<'schema> Rules<'schema> {
                     .map(ToString::to_string)
                     .collect::<Vec<_>>()
                     .join("\n"),
+                validation
+                    .validation_errors()
+                    .map(|error| error.policy_id().to_string())
+                    .collect(),
             ));
         }
         Ok(CompiledPolicy {
