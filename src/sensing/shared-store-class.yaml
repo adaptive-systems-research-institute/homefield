@@ -1,0 +1,9 @@
+kind: finding_class
+spec: adf/0.1
+id: store.agent-exchange
+subject: [store]
+producers:
+  - id: rule:shared-store-exchange
+    deterministic: true
+replaces: null
+signatures: []

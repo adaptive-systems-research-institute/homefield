@@ -343,6 +343,7 @@ fn scenario<'a>(
                 .find(|finding| finding.document.value()["id"].as_str() == Some(id))
                 .map(|finding| (finding.document, finding.authenticated_producer))
         },
+        None,
     )
     .map_err(|(kind, error)| format!("{}: {error}", kind.code()))?;
     check_preconditions(&inputs.target, action.document().value())

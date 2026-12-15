@@ -10,6 +10,8 @@ mod decisions;
 mod estate_store;
 #[path = "support/gate_properties.rs"]
 mod gate_properties;
+#[path = "support/sensing.rs"]
+mod sensing;
 #[path = "support/vector_inputs.rs"]
 mod vector_inputs;
 

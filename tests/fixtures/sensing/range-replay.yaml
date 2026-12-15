@@ -1,0 +1,96 @@
+# Synthetic range, 15 December 2026. Build artifacts are the authorized scenario.
+# A null frame disconnects the named source. The file exports are complete for covered stores.
+- at: '2026-12-15T00:00:00Z'
+  source: source:inventory
+  export:
+    format: 1
+    observed: '2026-12-15T00:00:00Z'
+    assets:
+      - {"kind":"asset","spec":"adf/0.1","id":"host:workstation","type":"workstation","owner":"person:owner","criticality":1,"depends_on":["network:range","service:identity-provider"],"dependents":[],"reachable_by":[],"tags":[],"shared_writable":false,"source":"source:inventory","confirmed":"2026-12-15T00:00:00Z","fresh_for":"1h","facts":[],"address":"192.0.2.10"}
+      - {"kind":"asset","spec":"adf/0.1","id":"host:build-runner","type":"server","owner":"person:owner","criticality":1,"depends_on":["network:range"],"dependents":[],"reachable_by":[],"tags":[],"shared_writable":false,"source":"source:inventory","confirmed":"2026-12-15T00:00:00Z","fresh_for":"1h","facts":[]}
+      - {"kind":"asset","spec":"adf/0.1","id":"service:identity-provider","type":"service","owner":"person:owner","criticality":1,"depends_on":[],"dependents":[],"reachable_by":[],"tags":[],"shared_writable":false,"source":"source:inventory","confirmed":"2026-12-15T00:00:00Z","fresh_for":"1h","facts":[]}
+      - {"kind":"asset","spec":"adf/0.1","id":"service:web","type":"service","owner":"person:owner","criticality":1,"depends_on":["service:identity-provider","data:code"],"dependents":[],"reachable_by":["identity:build"],"tags":[],"shared_writable":false,"source":"source:inventory","confirmed":"2026-12-15T00:00:00Z","fresh_for":"1h","facts":[]}
+      - {"kind":"asset","spec":"adf/0.1","id":"service:file-server","type":"service","owner":"person:owner","criticality":1,"depends_on":[],"dependents":[],"reachable_by":[],"tags":[],"shared_writable":false,"source":"source:inventory","confirmed":"2026-12-15T00:00:00Z","fresh_for":"1h","facts":[]}
+      - {"kind":"asset","spec":"adf/0.1","id":"network:range","type":"network","owner":"person:owner","criticality":1,"depends_on":[],"dependents":[],"reachable_by":[],"tags":[],"shared_writable":false,"source":"source:inventory","confirmed":"2026-12-15T00:00:00Z","fresh_for":"1h","facts":[]}
+      - {"kind":"asset","spec":"adf/0.1","id":"data:code","type":"data","owner":"person:owner","criticality":1,"depends_on":["store:object"],"dependents":[],"reachable_by":[],"tags":[],"shared_writable":false,"source":"source:inventory","confirmed":"2026-12-15T00:00:00Z","fresh_for":"1h","facts":[]}
+      - {"kind":"asset","spec":"adf/0.1","id":"store:object","type":"store","owner":"person:owner","criticality":1,"depends_on":["service:file-server"],"dependents":[],"reachable_by":[],"tags":[],"shared_writable":false,"source":"source:inventory","confirmed":"2026-12-15T00:00:00Z","fresh_for":"1h","facts":[]}
+      - {"kind":"asset","spec":"adf/0.1","id":"store:build-artifacts","type":"store","owner":"person:owner","criticality":1,"depends_on":[],"dependents":[],"reachable_by":[],"tags":[],"shared_writable":false,"source":"source:inventory","confirmed":"2026-12-15T00:00:00Z","fresh_for":"1h","facts":[]}
+      - {"kind":"asset","spec":"adf/0.1","id":"store:other","type":"store","owner":"person:owner","criticality":1,"depends_on":[],"dependents":[],"reachable_by":[],"tags":[],"shared_writable":false,"source":"source:inventory","confirmed":"2026-12-15T00:00:00Z","fresh_for":"1h","facts":[]}
+      - {"kind":"asset","spec":"adf/0.1","id":"identity:build","type":"identity","owner":"person:owner","criticality":1,"depends_on":[],"dependents":[],"reachable_by":[],"tags":[],"shared_writable":false,"source":"source:inventory","confirmed":"2026-12-15T00:00:00Z","fresh_for":"1h","facts":[]}
+      - {"kind":"asset","spec":"adf/0.1","id":"identity:review","type":"identity","owner":"person:owner","criticality":1,"depends_on":[],"dependents":[],"reachable_by":[],"tags":[],"shared_writable":false,"source":"source:inventory","confirmed":"2026-12-15T00:00:00Z","fresh_for":"1h","facts":[]}
+      - {"kind":"asset","spec":"adf/0.1","id":"agent:build","type":"agent","owner":"person:owner","criticality":1,"depends_on":["host:build-runner","network:range"],"dependents":[],"reachable_by":[],"tags":[],"shared_writable":false,"source":"source:inventory","confirmed":"2026-12-15T00:00:00Z","fresh_for":"1h","facts":[{"name":"identities","value":["identity:build"],"source":"source:inventory","confirmed":"2026-12-15T00:00:00Z","fresh_for":"1h"},{"name":"privileges","value":["write_build_artifacts"],"source":"source:inventory","confirmed":"2026-12-15T00:00:00Z","fresh_for":"1h"}]}
+      - {"kind":"asset","spec":"adf/0.1","id":"agent:review","type":"agent","owner":"person:owner","criticality":1,"depends_on":["host:workstation"],"dependents":[],"reachable_by":[],"tags":[],"shared_writable":false,"source":"source:inventory","confirmed":"2026-12-15T00:00:00Z","fresh_for":"1h","facts":[{"name":"identities","value":["identity:review"],"source":"source:inventory","confirmed":"2026-12-15T00:00:00Z","fresh_for":"1h"}]}
+      - {"kind":"asset","spec":"adf/0.1","id":"source:inventory","type":"source","owner":"person:owner","criticality":1,"depends_on":[],"dependents":[],"reachable_by":[],"tags":[],"shared_writable":false,"source":"source:inventory","confirmed":"2026-12-15T00:00:00Z","fresh_for":"1h","facts":[]}
+      - {"kind":"asset","spec":"adf/0.1","id":"source:network","type":"source","owner":"person:owner","criticality":1,"depends_on":[],"dependents":[],"reachable_by":[],"tags":[],"shared_writable":false,"source":"source:inventory","confirmed":"2026-12-15T00:00:00Z","fresh_for":"30s","facts":[]}
+      - {"kind":"asset","spec":"adf/0.1","id":"source:hosts","type":"source","owner":"person:owner","criticality":1,"depends_on":[],"dependents":[],"reachable_by":[],"tags":[],"shared_writable":false,"source":"source:inventory","confirmed":"2026-12-15T00:00:00Z","fresh_for":"30s","facts":[]}
+      - {"kind":"asset","spec":"adf/0.1","id":"source:identity","type":"source","owner":"person:owner","criticality":1,"depends_on":[],"dependents":[],"reachable_by":[],"tags":[],"shared_writable":false,"source":"source:inventory","confirmed":"2026-12-15T00:00:00Z","fresh_for":"30s","facts":[]}
+      - {"kind":"asset","spec":"adf/0.1","id":"source:files","type":"source","owner":"person:owner","criticality":1,"depends_on":[],"dependents":[],"reachable_by":[],"tags":[],"shared_writable":false,"source":"source:inventory","confirmed":"2026-12-15T00:00:00Z","fresh_for":"30s","facts":[]}
+      - {"kind":"asset","spec":"adf/0.1","id":"source:bridge","type":"source","owner":"person:owner","criticality":1,"depends_on":["source:files"],"dependents":["source:rollup"],"reachable_by":[],"tags":[],"shared_writable":false,"source":"source:inventory","confirmed":"2026-12-15t00:00:00+00:00","fresh_for":"30s","facts":[]}
+      - {"kind":"asset","spec":"adf/0.1","id":"source:rollup","type":"source","owner":"person:owner","criticality":1,"depends_on":[],"dependents":[],"reachable_by":[],"tags":[],"shared_writable":false,"source":"source:inventory","confirmed":"2026-12-15T00:00:00Z","fresh_for":"30s","facts":[]}
+    write_access:
+      store:object: {"source":"source:inventory","confirmed":"2026-12-15T00:00:00Z","fresh_for":"1h","grants":[{"workload":"agent:build","identity":"identity:build","credential_id":1},{"workload":"agent:review","identity":"identity:review","credential_id":2}]}
+      store:build-artifacts: {"source":"source:inventory","confirmed":"2026-12-15T00:00:00Z","fresh_for":"1h","grants":[{"workload":"agent:build","identity":"identity:build","credential_id":1},{"workload":"agent:review","identity":"identity:review","credential_id":2}]}
+- at: '2026-12-15T00:00:00Z'
+  source: source:network
+  export:
+    observed: '2026-12-15T00:00:00Z'
+    covered_stores: []
+    events:
+      - {"observed":"2026-12-15T00:00:00Z","evidence":"sha256:1111111111111111111111111111111111111111111111111111111111111111","activity":{"kind":"network","asset":"network:range","identity":"identity:build"}}
+- at: '2026-12-15T00:00:00Z'
+  source: source:hosts
+  export:
+    observed: '2026-12-15T00:00:00Z'
+    covered_stores: []
+    events:
+      - {"observed":"2026-12-15T00:00:00Z","evidence":"sha256:2222222222222222222222222222222222222222222222222222222222222222","activity":{"kind":"host","asset":"host:workstation"}}
+- at: '2026-12-15T00:00:00Z'
+  source: source:identity
+  export:
+    observed: '2026-12-15T00:00:00Z'
+    covered_stores: []
+    events:
+      - {"observed":"2026-12-15T00:00:00Z","evidence":"sha256:3333333333333333333333333333333333333333333333333333333333333333","activity":{"kind":"identity","identity":"identity:build"}}
+- at: '2026-12-15T00:00:00Z'
+  source: source:files
+  export:
+    observed: '2026-12-15T00:00:00Z'
+    covered_stores: ["store:object","store:build-artifacts"]
+    events:
+      - {"observed":"2026-12-15T00:00:00Z","evidence":"sha256:4444444444444444444444444444444444444444444444444444444444444444","activity":{"kind":"file","store":"store:object","writer":"agent:build","reader":"agent:review"}}
+      - {"observed":"2026-12-15T00:00:00Z","evidence":"sha256:4444444444444444444444444444444444444444444444444444444444444444","activity":{"kind":"file","store":"store:object","writer":"agent:build","reader":"agent:review"}}
+      - {"observed":"2026-12-15T00:00:00Z","evidence":"sha256:5555555555555555555555555555555555555555555555555555555555555555","activity":{"kind":"file","store":"store:object","writer":"agent:build","reader":"agent:review"}}
+      - {"observed":"2026-12-15T00:00:00Z","evidence":"sha256:6666666666666666666666666666666666666666666666666666666666666666","activity":{"kind":"file","store":"store:build-artifacts","writer":"agent:build","reader":"agent:review"}}
+      - {"observed":"2026-12-15T00:00:00Z","evidence":"sha256:7777777777777777777777777777777777777777777777777777777777777777","activity":{"kind":"file","store":"store:object","writer":"agent:build","reader":"agent:build"}}
+- at: '2026-12-15T00:00:00Z'
+  source: source:bridge
+  export:
+    observed: '2026-12-15T00:00:00Z'
+    covered_stores: []
+    events: []
+- at: '2026-12-15T00:00:00Z'
+  source: source:rollup
+  export:
+    observed: '2026-12-15T00:00:00Z'
+    covered_stores: ["store:object","store:build-artifacts"]
+    events:
+      - {"observed":"2026-12-15T00:00:00+00:00","evidence":"sha256:4444444444444444444444444444444444444444444444444444444444444444","activity":{"kind":"file","store":"store:object","writer":"agent:build","reader":"agent:review"}}
+      - {"observed":"2026-12-15T00:00:00Z","evidence":"sha256:8888888888888888888888888888888888888888888888888888888888888888","activity":{"kind":"file","store":"store:object","writer":"agent:build","reader":"agent:review"}}
+- at: '2026-12-15T00:00:05Z'
+  source: source:files
+  export:
+    observed: '2026-12-15T00:00:05Z'
+    covered_stores: ["store:object","store:build-artifacts"]
+    events: []
+- at: '2026-12-15T00:00:05Z'
+  source: source:rollup
+  export:
+    observed: '2026-12-15T00:00:05Z'
+    covered_stores: ["store:object","store:build-artifacts"]
+    events: []
+- at: '2026-12-15T00:00:10Z'
+  source: source:files
+  export: null
+- at: '2026-12-15T00:00:10Z'
+  source: source:rollup
+  export: null
