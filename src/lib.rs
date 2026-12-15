@@ -5,3 +5,4 @@ pub mod formats;
 pub mod gate;
 
 pub mod ledger;
+pub mod properties;

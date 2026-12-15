@@ -144,6 +144,30 @@ impl AuthorityStore {
         self.state.version(kind, id).map(|entry| &entry.document)
     }
 
+    /// Recover superseded checks from verified activation history. A task
+    /// retains the signed document hash, never an executable rule of its own.
+    pub(crate) fn activated_properties(
+        &self,
+        hashes: &BTreeSet<&str>,
+    ) -> Result<BTreeMap<String, Document>, FormatError> {
+        let mut properties = BTreeMap::new();
+        for record in self.records().iter().rev() {
+            if properties.len() == hashes.len() {
+                break;
+            }
+            let event = record.value();
+            let value = &event["document"];
+            if event["event"] == "activated" && value["kind"] == "property" {
+                let hash = super::canonical::document_hash(value)
+                    .expect("verified activation has a document hash");
+                if hashes.contains(hash.as_str()) {
+                    properties.insert(hash, Document::from_value(value.clone(), Kind::Property)?);
+                }
+            }
+        }
+        Ok(properties)
+    }
+
     pub fn bootstrap(
         &mut self,
         schema: &FactSchema,
