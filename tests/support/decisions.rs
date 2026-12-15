@@ -9,7 +9,8 @@ use homefield::{
     gate::{
         compiler::{Grant, PolicyInputs, Restriction, Version, compile, compile_shadow},
         decide::{
-            DecisionId, DecisionInput, PolicyUnavailable, RequestInput, RuntimeSnapshot, decide,
+            ApprovalEvidence, ApprovalPass, DecisionId, DecisionInput, PolicyUnavailable,
+            RequestInput, RuntimeSnapshot, decide, decide_with_approvals,
         },
         facts::{FactSchema, FactType},
     },
@@ -17,6 +18,10 @@ use homefield::{
 use ssh_key::{HashAlg, LineEnding, PrivateKey, private::Ed25519Keypair};
 
 const OWNER: &str = "person:owner";
+const BACKUP: &str = "person:backup";
+
+#[path = "approval_pass.rs"]
+mod approval_pass;
 
 fn fixture_key(seed: u8) -> PrivateKey {
     PrivateKey::new(Ed25519Keypair::from_seed(&[seed; 32]).into(), "").unwrap()
@@ -54,6 +59,7 @@ struct Replay<'a> {
     findings_reads: Cell<usize>,
     ledger_writable: bool,
     restrictions: Vec<Document>,
+    approval_pass: Option<ApprovalPass<'a>>,
 }
 
 impl<'a> Replay<'a> {
@@ -64,6 +70,24 @@ impl<'a> Replay<'a> {
             findings_reads: Cell::new(0),
             ledger_writable: true,
             restrictions: Vec::new(),
+            approval_pass: None,
+        }
+    }
+
+    fn with_approval_pass(mut self, pass: ApprovalPass<'a>) -> Self {
+        self.approval_pass = Some(pass);
+        self
+    }
+
+    fn evaluate<'b, const SHADOW: bool>(
+        &self,
+        input: DecisionInput<'b, SHADOW>,
+        read_estate: impl FnOnce() -> Result<Option<&'b Snapshot>, homefield::formats::FormatError>,
+        read_finding: impl FnMut(&str) -> Option<(&'b Document, &'b str)>,
+    ) -> Value {
+        match self.approval_pass {
+            Some(pass) => decide_with_approvals(input, pass, read_estate, read_finding),
+            None => decide(input, read_estate, read_finding),
         }
     }
 
@@ -110,7 +134,7 @@ impl<'a> Replay<'a> {
             matches!(input.defaults, Read::Unreadable).then_some(PolicyUnavailable::Defaults)
         });
         if let Some(error) = unreadable {
-            return decide(
+            return self.evaluate(
                 DecisionInput::<SHADOW> {
                     id,
                     now,
@@ -131,7 +155,10 @@ impl<'a> Replay<'a> {
             json!({
                 "kind": "signers",
                 "spec": "adf/0.1",
-                "people": [{"id": OWNER, "key": owner.public_key().to_openssh().unwrap(), "signs": ["rules", "approvals"]}],
+                "people": [
+                    {"id": OWNER, "key": owner.public_key().to_openssh().unwrap(), "signs": ["rules", "approvals"]},
+                    {"id": BACKUP, "key": fixture_key(3).public_key().to_openssh().unwrap(), "signs": ["approvals"]}
+                ],
                 "replaces": null,
             }),
         );
@@ -235,7 +262,7 @@ impl<'a> Replay<'a> {
         // selects their entry points just as the external caller does.
         if SHADOW {
             let compiled = compile_shadow(&schema, &policy, now, &[]).unwrap();
-            decide(
+            self.evaluate(
                 DecisionInput {
                     id,
                     now,
@@ -248,7 +275,7 @@ impl<'a> Replay<'a> {
             )
         } else {
             let compiled = compile(&schema, &policy, now).unwrap();
-            decide(
+            self.evaluate(
                 DecisionInput {
                     id,
                     now,
