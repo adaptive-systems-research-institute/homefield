@@ -1,4 +1,4 @@
-//! Pure first-pass evaluation and the A.4 decision projection.
+//! Pure B.3 evaluation and the A.4 decision projection.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -7,7 +7,7 @@ use chrono::{DateTime, SecondsFormat, TimeDelta, Utc};
 use serde_json::{Number, json};
 
 use crate::{
-    authority::canonical::{canonical_document, request_hash},
+    authority::canonical::{canonical_document, document_hash, request_hash},
     catalog::{ActionType, Recheck},
     estate::snapshot::{ResolvedTarget, Snapshot},
     formats::{Document, FormatError, Kind, Value, decode_signing_draft, identifier},
@@ -73,6 +73,57 @@ pub struct DecisionInput<'a, const SHADOW: bool = false> {
     pub runtime: RuntimeSnapshot<'a>,
 }
 
+/// Evidence supplied by the approval service for one presented A.8 document.
+pub struct ApprovalEvidence<'a> {
+    pub document: &'a Value,
+    /// The signature verifies for the named person with an approval-capable
+    /// key in the current signer list.
+    pub signature_verified: bool,
+    /// The answer was given before the asking decision's expiry.
+    pub before_asking_deadline: bool,
+}
+
+#[derive(Clone, Copy)]
+pub struct ApprovalPass<'a> {
+    pub asking_decision: &'a str,
+    pub approvals: &'a [ApprovalEvidence<'a>],
+}
+
+impl ApprovalPass<'_> {
+    fn counted(self, request_hash: &Value, terms: &Value) -> Option<Vec<String>> {
+        let approvers = terms["approvers"].as_array().expect("validated approvers");
+        let mut counted = BTreeMap::<&str, String>::new();
+        for evidence in self.approvals {
+            let approval = evidence.document;
+            if !evidence.signature_verified
+                || !evidence.before_asking_deadline
+                || approval["kind"] != "approval"
+                || approval["answer"] != "approve"
+                || approval["decision"] != self.asking_decision
+                || approval["request_hash"] != *request_hash
+                || !approvers.contains(&approval["approver"])
+            {
+                continue;
+            }
+            let approver = text(&approval["approver"]);
+            if let Ok(hash) = document_hash(approval) {
+                // A person counts once. Pick the same hash for repeated votes
+                // regardless of the order they were presented in.
+                counted
+                    .entry(approver)
+                    .and_modify(|current| {
+                        if hash < *current {
+                            current.clone_from(&hash);
+                        }
+                    })
+                    .or_insert(hash);
+            }
+        }
+        let needed = terms["needed"].as_u64()?;
+        (counted.len() as u64 >= needed).then(|| counted.into_values().collect())
+    }
+}
+
 #[derive(Debug)]
 pub(crate) enum Refusal {
     PolicyUnreadable,
@@ -107,6 +158,26 @@ impl Refusal {
 /// means its data was read but fails the schema.
 pub fn decide<'a, const SHADOW: bool>(
     input: DecisionInput<'a, SHADOW>,
+    read_snapshot: impl FnOnce() -> Result<Option<&'a Snapshot>, FormatError>,
+    read_finding: impl FnMut(&str) -> Option<(&'a Document, &'a str)>,
+) -> Value {
+    decide_pass(input, None, read_snapshot, read_finding)
+}
+
+/// Re-evaluate the same request with a fresh gate-issued ID, current inputs,
+/// and evidence for answers presented for the asking decision.
+pub fn decide_with_approvals<'a, const SHADOW: bool>(
+    input: DecisionInput<'a, SHADOW>,
+    approvals: ApprovalPass<'_>,
+    read_snapshot: impl FnOnce() -> Result<Option<&'a Snapshot>, FormatError>,
+    read_finding: impl FnMut(&str) -> Option<(&'a Document, &'a str)>,
+) -> Value {
+    decide_pass(input, Some(approvals), read_snapshot, read_finding)
+}
+
+fn decide_pass<'a, const SHADOW: bool>(
+    input: DecisionInput<'a, SHADOW>,
+    approvals: Option<ApprovalPass<'_>>,
     read_snapshot: impl FnOnce() -> Result<Option<&'a Snapshot>, FormatError>,
     read_finding: impl FnMut(&str) -> Option<(&'a Document, &'a str)>,
 ) -> Value {
@@ -159,6 +230,7 @@ pub fn decide<'a, const SHADOW: bool>(
                 policy,
                 decoded,
                 &input.runtime,
+                approvals,
                 read_snapshot,
                 read_finding,
                 &mut decision,
@@ -179,6 +251,7 @@ fn evaluate<'a, const SHADOW: bool>(
     policy: &'a CompiledPolicy<'_, SHADOW>,
     decoded: Result<Value, FormatError>,
     runtime: &RuntimeSnapshot<'_>,
+    approvals: Option<ApprovalPass<'_>>,
     read_snapshot: impl FnOnce() -> Result<Option<&'a Snapshot>, FormatError>,
     read_finding: impl FnMut(&str) -> Option<(&'a Document, &'a str)>,
     decision: &mut Value,
@@ -257,18 +330,26 @@ fn evaluate<'a, const SHADOW: bool>(
         .as_ref()
         .expect("defaults read before evaluation")
         .value();
+    let terms = &defaults["approval"][band.as_str()];
+    let counted = approvals
+        .filter(|_| level != Level::A0)
+        .and_then(|pass| pass.counted(&decision["request_hash"], terms));
     let mut approval = Value::Null;
     let mut valid_until = Value::Null;
-    let outcome = match level {
-        Level::A0 => "advise",
-        Level::A1 => {
-            approval = defaults["approval"][band.as_str()].clone();
-            approval["expires"] = expiry(now, text(&approval["deadline"]))?.into();
-            "require_approval"
-        }
-        Level::A2 | Level::A3 => {
+    let (outcome, level) = match (level, counted.as_ref()) {
+        (_, Some(_)) => {
             valid_until = expiry(now, text(&defaults["decision_valid_for"]))?.into();
-            "allow"
+            ("allow", Level::A1)
+        }
+        (Level::A0, None) => ("advise", Level::A0),
+        (Level::A1, None) => {
+            approval = terms.clone();
+            approval["expires"] = expiry(now, text(&approval["deadline"]))?.into();
+            ("require_approval", Level::A1)
+        }
+        (Level::A2 | Level::A3, None) => {
+            valid_until = expiry(now, text(&defaults["decision_valid_for"]))?.into();
+            ("allow", level)
         }
     };
 
@@ -296,6 +377,7 @@ fn evaluate<'a, const SHADOW: bool>(
         Value::Null
     };
     decision["approval"] = approval;
+    decision["approvals"] = json!(counted.unwrap_or_default());
     decision["valid_until"] = valid_until;
     decision["reasons"] = json!(reasons);
     Ok(())
