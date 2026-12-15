@@ -1,0 +1,261 @@
+# A complete observation. Tests import it both before and after a revised observation.
+format: 1
+observed: '2026-12-12T13:00:00Z'
+assets:
+  - kind: asset
+    spec: "adf/0.1"
+    id: "host:ws-0412"
+    type: "workstation"
+    owner: "person:owner"
+    criticality: 1
+    depends_on: []
+    dependents: []
+    reachable_by: ["identity:automation"]
+    tags: []
+    shared_writable: false
+    source: "source:inventory"
+    confirmed: "2026-12-12T13:00:00Z"
+    fresh_for: "1h"
+    facts: [{"name":"isolation_supported","value":true,"source":"source:edr","confirmed":"2026-12-12T13:00:00Z","fresh_for":"1d"}]
+    address: "192.0.2.10"
+  - kind: asset
+    spec: "adf/0.1"
+    id: "gateway:partner-billing"
+    type: "outside_address"
+    owner: "person:owner"
+    criticality: 2
+    depends_on: []
+    dependents: ["service:billing"]
+    reachable_by: []
+    tags: ["partner"]
+    shared_writable: false
+    source: "source:inventory"
+    confirmed: "2026-12-12T13:00:00Z"
+    fresh_for: "1d"
+    facts: []
+    address: "198.51.100.7"
+  - kind: asset
+    spec: "adf/0.1"
+    id: "gateway:vpn"
+    type: "outside_address"
+    owner: "person:owner"
+    criticality: 1
+    depends_on: []
+    dependents: []
+    reachable_by: []
+    tags: ["vpn"]
+    shared_writable: false
+    source: "source:inventory"
+    confirmed: "2026-12-12T13:00:00Z"
+    fresh_for: "1d"
+    facts: []
+    address: "2001:db8::8"
+  - kind: asset
+    spec: "adf/0.1"
+    id: "service:billing"
+    type: "service"
+    owner: "person:owner"
+    criticality: null
+    depends_on: []
+    dependents: []
+    reachable_by: []
+    tags: []
+    shared_writable: false
+    source: "source:inventory"
+    confirmed: "2026-12-12T13:00:00Z"
+    fresh_for: "30m"
+    facts: []
+  - kind: asset
+    spec: "adf/0.1"
+    id: "source:edr"
+    type: "source"
+    owner: "person:owner"
+    criticality: 0
+    depends_on: ["source:collector"]
+    dependents: []
+    reachable_by: []
+    tags: []
+    shared_writable: false
+    source: "source:inventory"
+    confirmed: "2026-12-12T13:00:00Z"
+    fresh_for: "1d"
+    facts: []
+  - kind: asset
+    spec: "adf/0.1"
+    id: "source:collector"
+    type: "source"
+    owner: "person:owner"
+    criticality: 0
+    depends_on: []
+    dependents: []
+    reachable_by: []
+    tags: []
+    shared_writable: false
+    source: "source:inventory"
+    confirmed: "2026-12-12T13:00:00Z"
+    fresh_for: "1d"
+    facts: []
+  - kind: asset
+    spec: "adf/0.1"
+    id: "source:origin"
+    type: "source"
+    owner: "person:owner"
+    criticality: 0
+    depends_on: []
+    dependents: ["source:collector"]
+    reachable_by: []
+    tags: []
+    shared_writable: false
+    source: "source:inventory"
+    confirmed: "2026-12-12T13:00:00Z"
+    fresh_for: "10m"
+    facts: []
+  - kind: asset
+    spec: "adf/0.1"
+    id: "source:proxy-log"
+    type: "source"
+    owner: "person:owner"
+    criticality: 0
+    depends_on: []
+    dependents: []
+    reachable_by: []
+    tags: []
+    shared_writable: false
+    source: "source:inventory"
+    confirmed: "2026-12-12T13:00:00Z"
+    fresh_for: "1d"
+    facts: []
+  - kind: asset
+    spec: "adf/0.1"
+    id: "identity:automation"
+    type: "identity"
+    owner: "person:owner"
+    criticality: 0
+    depends_on: []
+    dependents: []
+    reachable_by: []
+    tags: []
+    shared_writable: false
+    source: "source:inventory"
+    confirmed: "2026-12-12T13:00:00Z"
+    fresh_for: "1d"
+    facts: []
+  - kind: asset
+    spec: "adf/0.1"
+    id: "agent:reader"
+    type: "agent"
+    owner: "person:owner"
+    criticality: 0
+    depends_on: []
+    dependents: []
+    reachable_by: []
+    tags: []
+    shared_writable: false
+    source: "source:inventory"
+    confirmed: "2026-12-12T13:00:00Z"
+    fresh_for: "1d"
+    facts: [{"name":"identities","value":["identity:automation"],"source":"source:inventory","confirmed":"2026-12-12T13:00:00Z","fresh_for":"15m"},{"name":"privileges","value":["read_inventory"],"source":"source:inventory","confirmed":"2026-12-12T13:00:00Z","fresh_for":"15m"}]
+  - kind: asset
+    spec: "adf/0.1"
+    id: "agent:writer"
+    type: "agent"
+    owner: "person:owner"
+    criticality: 0
+    depends_on: []
+    dependents: []
+    reachable_by: []
+    tags: []
+    shared_writable: false
+    source: "source:inventory"
+    confirmed: "2026-12-12T13:00:00Z"
+    fresh_for: "1d"
+    facts: []
+  - kind: asset
+    spec: "adf/0.1"
+    id: "store:repository"
+    type: "store"
+    owner: "person:owner"
+    criticality: 0
+    depends_on: []
+    dependents: []
+    reachable_by: []
+    tags: ["repository"]
+    shared_writable: false
+    source: "source:inventory"
+    confirmed: "2026-12-12T13:00:00Z"
+    fresh_for: "1d"
+    facts: []
+  - kind: asset
+    spec: "adf/0.1"
+    id: "store:object-store"
+    type: "store"
+    owner: "person:owner"
+    criticality: 0
+    depends_on: []
+    dependents: []
+    reachable_by: []
+    tags: ["object-store"]
+    shared_writable: false
+    source: "source:inventory"
+    confirmed: "2026-12-12T13:00:00Z"
+    fresh_for: "1d"
+    facts: []
+  - kind: asset
+    spec: "adf/0.1"
+    id: "store:dataset"
+    type: "store"
+    owner: "person:owner"
+    criticality: 0
+    depends_on: []
+    dependents: []
+    reachable_by: []
+    tags: ["dataset"]
+    shared_writable: false
+    source: "source:inventory"
+    confirmed: "2026-12-12T13:00:00Z"
+    fresh_for: "1d"
+    facts: []
+  - kind: asset
+    spec: "adf/0.1"
+    id: "store:package-proxy"
+    type: "store"
+    owner: "person:owner"
+    criticality: 0
+    depends_on: []
+    dependents: []
+    reachable_by: []
+    tags: ["package-proxy"]
+    shared_writable: false
+    source: "source:inventory"
+    confirmed: "2026-12-12T13:00:00Z"
+    fresh_for: "1d"
+    facts: []
+write_access:
+  store:repository:
+    source: source:inventory
+    confirmed: '2026-12-12T13:00:00Z'
+    fresh_for: 20m
+    grants:
+      - {workload: 'agent:reader', identity: 'identity:automation', credential_id: 1}
+      - {workload: 'agent:writer', identity: 'identity:automation', credential_id: 1}
+  store:object-store:
+    source: source:inventory
+    confirmed: '2026-12-12T13:00:00Z'
+    fresh_for: 20m
+    grants:
+      - {workload: 'agent:reader', identity: 'identity:automation', credential_id: 1}
+      - {workload: 'agent:writer', identity: 'identity:automation', credential_id: 1}
+  store:dataset:
+    source: source:inventory
+    confirmed: '2026-12-12T13:00:00Z'
+    fresh_for: 20m
+    grants:
+      - {workload: 'agent:reader', identity: 'identity:automation', credential_id: 1}
+      - {workload: 'agent:writer', identity: 'identity:automation', credential_id: 1}
+  store:package-proxy:
+    source: source:inventory
+    confirmed: '2026-12-12T13:00:00Z'
+    fresh_for: 20m
+    grants:
+      - {workload: 'agent:reader', identity: 'identity:automation', credential_id: 1}
+      - {workload: 'agent:writer', identity: 'identity:automation', credential_id: 2}

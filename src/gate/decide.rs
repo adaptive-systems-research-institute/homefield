@@ -423,7 +423,9 @@ pub(crate) fn rule_inputs<'a, const SHADOW: bool>(
         .snapshot(target)
         .map_err(|error| Refusal::Facts.with(error))?;
     let counted = count_findings(&policy.catalog, request, target, read_finding);
-    let strength = counted.strength(estate, now, runtime.rechecks);
+    let strength = counted
+        .checked_strength(estate, now, runtime.rechecks)
+        .map_err(|error| Refusal::Facts.with(error))?;
     let defaults = policy
         .defaults
         .as_ref()

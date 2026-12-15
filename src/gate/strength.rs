@@ -7,7 +7,7 @@ use chrono::{DateTime, Utc};
 use crate::{
     catalog::{BoundFinding, Catalog, Recheck, SensingChecks},
     estate::snapshot::{ResolvedTarget, Snapshot},
-    formats::Document,
+    formats::{Document, FormatError},
 };
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -90,29 +90,39 @@ impl<'a> CountedFindings<'a> {
         now: DateTime<Utc>,
         rechecks: &BTreeMap<String, Recheck>,
     ) -> Strength {
+        self.checked_strength(snapshot, now, rechecks)
+            .unwrap_or(Strength::Single)
+    }
+
+    pub(super) fn checked_strength(
+        &self,
+        snapshot: Option<&Snapshot>,
+        now: DateTime<Utc>,
+        rechecks: &BTreeMap<String, Recheck>,
+    ) -> Result<Strength, FormatError> {
         if self.findings.iter().any(|(&id, finding)| {
             finding.is_deterministic() && rechecks.get(id) == Some(&Recheck::Holds)
         }) {
-            return Strength::Mechanical;
+            return Ok(Strength::Mechanical);
         }
 
         let Some(snapshot) = snapshot else {
-            return Strength::Single;
+            return Ok(Strength::Single);
         };
         let mut complete_lineages = Vec::new();
         for document in self.documents() {
-            let Some(lineage) = source_lineage(snapshot, document, now) else {
+            let Some(lineage) = source_lineage(snapshot, document, now)? else {
                 continue;
             };
             if complete_lineages
                 .iter()
                 .any(|other| lineage.is_disjoint(other))
             {
-                return Strength::Corroborated;
+                return Ok(Strength::Corroborated);
             }
             complete_lineages.push(lineage);
         }
-        Strength::Single
+        Ok(Strength::Single)
     }
 }
 
@@ -122,23 +132,33 @@ fn source_lineage<'a>(
     snapshot: &'a Snapshot,
     finding: &'a Document,
     now: DateTime<Utc>,
-) -> Option<BTreeSet<&'a str>> {
+) -> Result<Option<BTreeSet<&'a str>>, FormatError> {
     let mut pending: Vec<_> = finding.value()["sources"]
         .as_array()
         .expect("validated source list")
         .iter()
         .map(|id| id.as_str().expect("validated source ID"))
         .collect();
+    let direct: BTreeSet<_> = pending.iter().copied().collect();
     let mut lineage = BTreeSet::new();
+    let mut complete = true;
     while let Some(id) = pending.pop() {
         if lineage.insert(id) {
-            let asset = snapshot.asset(id, now)?;
-            if !asset.is_fresh() {
-                return None;
+            if snapshot
+                .fresh_asset(id, now)
+                .map_err(Clone::clone)?
+                .is_some_and(|asset| {
+                    !direct.contains(id)
+                        || asset.attribute("type").and_then(|value| value.as_str())
+                            == Some("source")
+                })
+            {
+                pending.extend(snapshot.dependency_ids(id));
+            } else {
+                complete = false;
             }
-            pending.extend(snapshot.dependency_ids(id));
         }
     }
     // An empty source list supplies no evidence of independence.
-    (!lineage.is_empty()).then_some(lineage)
+    Ok((complete && !lineage.is_empty()).then_some(lineage))
 }

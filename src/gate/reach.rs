@@ -1,7 +1,5 @@
 //! The estate inputs to B.3. The caller reads policy before invoking this stage.
 
-use std::collections::BTreeSet;
-
 use chrono::{DateTime, Utc};
 use num_bigint::BigUint;
 
@@ -115,7 +113,9 @@ pub(super) fn resolve_reach<'a>(
                 .expect("validated asset argument");
             // The argument names an asset. Freshness grades the affected
             // assets and their facts, while the argument only needs identity.
-            if snapshot.and_then(|map| map.asset(id, now)).is_none() {
+            let asset = snapshot.and_then(|map| map.asset(id, now));
+            check_asset(asset)?;
+            if asset.is_none() {
                 return Err(ReachRefusal::UnreadableArgumentAsset {
                     argument: name.clone(),
                     id: id.to_owned(),
@@ -130,8 +130,9 @@ pub(super) fn resolve_reach<'a>(
     });
     let mut reach = match target {
         ResolvedTarget::Registered(asset) => {
+            check_asset(Some(asset))?;
             let map = snapshot.expect("registered target came from the snapshot");
-            registered_reach(map, asset, action["reach"] == "dependents", now)
+            registered_reach(map, asset, action["reach"] == "dependents", now)?
         }
         ResolvedTarget::UnregisteredAddress(_) => Reach::Known {
             count: BigUint::from(1u8),
@@ -151,37 +152,39 @@ pub(super) fn resolve_reach<'a>(
     Ok((target, reach))
 }
 
+fn check_asset(asset: Option<Asset<'_>>) -> Result<(), ReachRefusal> {
+    if let Some(error) = asset.and_then(Asset::validation_error) {
+        return Err(ReachRefusal::InvalidFacts(error.clone()));
+    }
+    Ok(())
+}
+
 fn registered_reach(
     snapshot: &Snapshot,
     target: Asset<'_>,
     include_dependents: bool,
     now: DateTime<Utc>,
-) -> Reach {
+) -> Result<Reach, ReachRefusal> {
     if !target.is_fresh() {
-        return Reach::Unknown;
+        return Ok(Reach::Unknown);
     }
     let mut highest_criticality = target.criticality().unwrap_or(3);
-    let mut visited = BTreeSet::from([target.id()]);
+    let mut count = 1;
     if include_dependents {
-        let mut pending = vec![target.id()];
-        while let Some(id) = pending.pop() {
-            for dependent in snapshot.dependent_ids(id) {
-                if !visited.insert(dependent) {
-                    continue;
-                }
-                let Some(asset) = snapshot
-                    .asset(dependent, now)
-                    .filter(|asset| asset.is_fresh())
-                else {
-                    return Reach::Unknown;
-                };
-                highest_criticality = highest_criticality.max(asset.criticality().unwrap_or(3));
-                pending.push(dependent);
-            }
+        let Some(dependents) = snapshot
+            .dependents(target.id(), now)
+            .map_err(|error| ReachRefusal::InvalidFacts(error.clone()))?
+        else {
+            return Ok(Reach::Unknown);
+        };
+        count += dependents.len();
+        for id in dependents {
+            let asset = snapshot.asset(id, now).expect("fresh dependent");
+            highest_criticality = highest_criticality.max(asset.criticality().unwrap_or(3));
         }
     }
-    Reach::Known {
-        count: BigUint::from(visited.len()),
+    Ok(Reach::Known {
+        count: BigUint::from(count),
         highest_criticality,
-    }
+    })
 }
