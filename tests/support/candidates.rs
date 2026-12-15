@@ -427,3 +427,80 @@ fn bootstrap_checks_first_signers_before_defaults_take_effect() {
         )
     );
 }
+
+#[test]
+fn conditions_are_typed_without_any_ceiling_witnesses() {
+    let owner = Owner::new();
+    let action = owner.sign(vector("read-on-critical-host")["catalog"][0].clone());
+    let defaults = owner.sign(defaults(1));
+    let class = owner.sign(json!({
+        "kind":"finding_class", "spec":"adf/0.1", "id":"property.violated",
+        "subject":["property"], "producers":[{"id":"check:property", "deterministic":true}],
+        "replaces":null
+    }));
+    let versions = owner.versions(&defaults, &[&action, &class]);
+    let current = PolicyRevision {
+        generation: 1,
+        inputs: PolicyInputs {
+            versions: &versions,
+            grants: &[],
+            restrictions: &[],
+        },
+    };
+    let schema = FactSchema::new(Vec::<(&str, FactType)>::new()).unwrap();
+    let now = at(NOW);
+    let declared = replacement(&owner, &action, |value| {
+        value["preconditions"] = json!([r#"resource.criticality > 0"#]);
+    });
+    assert!(prepare(&schema, &current, &owner.signers, &declared, now, &[]).is_ok());
+
+    let invalid = r#"resource.criticality > "high""#;
+    let precondition = replacement(&owner, &action, |value| {
+        value["preconditions"] = json!([invalid]);
+    });
+    let verification = replacement(&owner, &action, |value| {
+        value["verification"] = json!(invalid);
+        value["unverifiable"] = Value::Null;
+    });
+    let property = |scope: &str, check: &str| {
+        owner.sign(json!({
+            "kind":"property","spec":"adf/0.1","id":"synthetic-property",
+            "statement":"Check a field on a synthetic asset.",
+            "scope":scope,"check":check,"owner":OWNER,"verify_every":"1h","severity":"high",
+            "finding_class":"property.violated","replaces":null
+        }))
+    };
+    assert!(
+        prepare(
+            &schema,
+            &current,
+            &owner.signers,
+            &property("true", "true"),
+            now,
+            &[]
+        )
+        .is_ok()
+    );
+
+    for (candidate, path) in [
+        (precondition, "/preconditions/0"),
+        (verification, "/verification"),
+        (property(invalid, "true"), "/scope"),
+        (property("true", invalid), "/check"),
+    ] {
+        let CandidateRejection::Checks { binding, failures } =
+            prepare(&schema, &current, &owner.signers, &candidate, now, &[]).unwrap_err()
+        else {
+            panic!("expected schema rejection")
+        };
+        assert_eq!(
+            binding.document_hash,
+            document_hash(candidate.value()).unwrap()
+        );
+        assert_eq!(failures.len(), 1);
+        let rule = failures[0].rule.as_ref().expect("source condition");
+        assert_eq!(rule.path, path);
+        assert_eq!(rule.document_hash, binding.document_hash);
+        assert_eq!(rule.value, invalid);
+    }
+}

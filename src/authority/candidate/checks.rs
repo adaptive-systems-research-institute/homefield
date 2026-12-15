@@ -18,6 +18,7 @@ use crate::{
         compiler::{CompiledPolicy, PolicyFacts, PolicyInputs, RuleKind},
         conditions::{ConditionUse, ConditionValue, Level},
         decide::{RuleInputs, RuntimeSnapshot, check_preconditions, rule_inputs},
+        facts::FactSchema,
     },
 };
 
@@ -39,7 +40,7 @@ pub struct WitnessSeed<'a> {
 }
 
 #[derive(Clone, Debug)]
-pub struct CeilingSource {
+pub struct RuleSource {
     pub id: String,
     pub document_hash: String,
     /// JSON Pointer into the source document.
@@ -59,7 +60,7 @@ pub struct RuleWitness {
 }
 
 pub(super) struct Ceiling<'a> {
-    pub(super) source: CeilingSource,
+    pub(super) source: RuleSource,
     kind: RuleKind,
     highest: Level,
     action: Option<&'a str>,
@@ -90,7 +91,7 @@ fn source_rules<'a>(documents: impl IntoIterator<Item = &'a Document>) -> Vec<Ce
         let value = document.value();
         let digest = document_hash(value).expect("effective document hash");
         let ceiling = |id, path, declaration: &'a Value, kind, highest| Ceiling {
-            source: CeilingSource {
+            source: RuleSource {
                 id,
                 document_hash: digest.clone(),
                 path,
@@ -208,6 +209,65 @@ fn source_rules<'a>(documents: impl IntoIterator<Item = &'a Document>) -> Vec<Ce
     }
     rules.sort_by(|a, b| a.source.id.cmp(&b.source.id));
     rules
+}
+
+/// Schema-check catalog conditions even when no ceiling needs a witness for
+/// the action or property that declares them.
+pub(super) fn validate_catalog_conditions<'a>(
+    schema: &FactSchema,
+    documents: impl IntoIterator<Item = &'a Document>,
+) -> Result<(), Vec<CheckFailure>> {
+    let mut failures = Vec::new();
+    for document in documents {
+        let value = document.value();
+        let mut check = |path: String, field: &Value, usage| {
+            if let Some(source) = field.as_str()
+                && let Err(reason) = schema.compile(source, usage)
+            {
+                failures.push(CheckFailure {
+                    rule: Some(RuleSource {
+                        id: format!("{}:{}{path}", document.kind(), text(&value["id"])),
+                        document_hash: document_hash(value).expect("effective document hash"),
+                        path,
+                        value: field.clone(),
+                    }),
+                    witness: None,
+                    reason,
+                });
+            }
+        };
+        match document.kind() {
+            Kind::ActionType => {
+                for (index, source) in value["preconditions"]
+                    .as_array()
+                    .expect("validated preconditions")
+                    .iter()
+                    .enumerate()
+                {
+                    check(
+                        format!("/preconditions/{index}"),
+                        source,
+                        ConditionUse::Precondition,
+                    );
+                }
+                check(
+                    "/verification".into(),
+                    &value["verification"],
+                    ConditionUse::Verification,
+                );
+            }
+            Kind::Property => {
+                check("/scope".into(), &value["scope"], ConditionUse::Property);
+                check("/check".into(), &value["check"], ConditionUse::Property);
+            }
+            _ => {}
+        }
+    }
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(failures)
+    }
 }
 
 pub(super) fn verify(

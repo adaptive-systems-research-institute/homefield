@@ -20,7 +20,7 @@ use super::{
     signatures::{AuthenticatedDocument, LedgerKey, SignerList},
 };
 
-pub use checks::{CeilingSource, RuleWitness, WitnessFinding, WitnessSeed};
+pub use checks::{RuleSource, RuleWitness, WitnessFinding, WitnessSeed};
 
 /// The gate supplies a revision number that changes on every state mutation,
 /// even when the set of B.4 policy hashes is unchanged.
@@ -40,7 +40,7 @@ pub struct CandidateBinding {
 
 #[derive(Debug)]
 pub struct CheckFailure {
-    pub rule: Option<CeilingSource>,
+    pub rule: Option<RuleSource>,
     pub witness: Option<RuleWitness>,
     pub reason: String,
 }
@@ -322,6 +322,7 @@ fn check_result<'schema>(
         .catalog()
         .validate_relationships()
         .map_err(|error| vec![failure(error)])?;
+    checks::validate_catalog_conditions(schema, resulting.documents.values().copied())?;
     let witnesses = checks::verify(&policy, &inventory, seeds)?;
     Ok((policy, witnesses))
 }
