@@ -9,12 +9,9 @@ use std::{
 #[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
 
-use crate::{
-    authority::signatures::LedgerKey,
-    formats::{Kind, parse_document_as},
-};
+use crate::authority::signatures::LedgerKey;
 
-use super::{History, invalid};
+use super::{History, invalid, verify::read_record};
 
 const LOCK: &str = ".lock";
 const PENDING: &str = ".pending";
@@ -29,13 +26,14 @@ pub(super) struct Storage {
 
 impl Storage {
     pub(super) fn open(path: &Path, key: &LedgerKey) -> io::Result<(Self, History)> {
-        let directory = File::open(path)?;
+        let path = path.canonicalize()?;
+        let directory = File::open(&path)?;
         let lock = new_options()
             .create(true)
             .truncate(false)
             .open(path.join(LOCK))?;
         lock.try_lock().map_err(io::Error::from)?;
-        let history = load(path, key)?;
+        let history = load(&path, key)?;
         match fs::remove_file(path.join(PENDING)) {
             Ok(()) => {}
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
@@ -46,7 +44,7 @@ impl Storage {
         directory.sync_all()?;
         Ok((
             Self {
-                path: path.to_owned(),
+                path,
                 directory,
                 _lock: lock,
                 #[cfg(test)]
@@ -56,7 +54,31 @@ impl Storage {
         ))
     }
 
+    pub(super) fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub(super) fn bytes(&self, sequence: u64) -> io::Result<Vec<u8>> {
+        let path = self.path.join(filename(sequence));
+        if !fs::symlink_metadata(&path)?.is_file() {
+            return Err(invalid("expected a regular evidence file"));
+        }
+        fs::read(path)
+    }
+
+    pub(super) fn is_directory(&self, path: &Path) -> io::Result<bool> {
+        let current = fs::metadata(path)?;
+        #[cfg(unix)]
+        let original = same_directory(&self.directory.metadata()?, &current);
+        #[cfg(not(unix))]
+        let original = current.is_dir();
+        Ok(path == self.path && original)
+    }
+
     pub(super) fn append(&self, sequence: u64, bytes: &[u8]) -> io::Result<()> {
+        if !self.is_directory(&self.path)? {
+            return Err(invalid("evidence directory changed while open"));
+        }
         let pending = self.path.join(PENDING);
         let mut file = new_options().create_new(true).open(&pending)?;
         #[cfg(test)]
@@ -83,9 +105,55 @@ impl Storage {
 }
 
 pub(super) fn read(path: &Path, key: &LedgerKey) -> io::Result<History> {
-    let lock = File::open(path.join(LOCK))?;
-    lock.try_lock_shared().map_err(io::Error::from)?;
+    // Detached archives can contain only the record files. A live writer
+    // always creates the lock, and must be closed before an offline read.
+    let _lock = match File::open(path.join(LOCK)) {
+        Ok(lock) => {
+            lock.try_lock_shared().map_err(io::Error::from)?;
+            Some(lock)
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(error) => return Err(error),
+    };
     load(path, key)
+}
+
+/// Resolve symlinks and reject a shared directory or an ancestor in either
+/// direction. Directory identity also handles filesystem aliases on Unix.
+pub(super) fn separate_copy_path(local: &Path, copy: &Path) -> io::Result<PathBuf> {
+    let copy = copy.canonicalize()?;
+    if local.starts_with(&copy)
+        || copy.starts_with(local)
+        || contains_directory(local, &copy)?
+        || contains_directory(&copy, local)?
+    {
+        return Err(invalid(
+            "ledger and record copy require separate directories",
+        ));
+    }
+    Ok(copy)
+}
+
+fn contains_directory(path: &Path, directory: &Path) -> io::Result<bool> {
+    let directory = fs::metadata(directory)?;
+    for ancestor in path.ancestors() {
+        if same_directory(&fs::metadata(ancestor)?, &directory) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+#[cfg(unix)]
+fn same_directory(left: &fs::Metadata, right: &fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    (left.dev(), left.ino()) == (right.dev(), right.ino())
+}
+
+#[cfg(not(unix))]
+fn same_directory(_: &fs::Metadata, _: &fs::Metadata) -> bool {
+    // For other platforms the caller also checks the canonical paths.
+    false
 }
 
 fn new_options() -> OpenOptions {
@@ -112,11 +180,9 @@ fn load(path: &Path, key: &LedgerKey) -> io::Result<History> {
         if name != filename(history.sequence()).as_str() || !entry.file_type()?.is_file() {
             return Err(invalid("unexpected ledger entry or sequence gap"));
         }
-        let record = parse_document_as(&fs::read_to_string(entry.path())?, Kind::Evidence)
-            .map_err(invalid)?;
-        key.verify_evidence(&record).map_err(invalid)?;
-        history.check(record.value())?;
-        history.push(record)?;
+        read_record(&entry.path(), key, &mut history).map_err(|error| {
+            io::Error::new(error.kind(), format!("{}: {error}", entry.path().display()))
+        })?;
     }
     Ok(history)
 }

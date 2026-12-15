@@ -52,6 +52,9 @@ action results to Remediation Activity (7001). It uses the activated action
 type's D3FEND function when available and carries ADF evidence references in
 `unmapped.adf`. [OCSF 1.4.0 class definition](https://github.com/ocsf/ocsf-schema/blob/v1.4.0/events/remediation/remediation_activity.json)
 
+Use `homefield ledger-verify` to validate the chain offline and compare its head
+with an independently retained hash or record copy. [Ledger verification and copy setup](docs/implementation/ledger-verification.md)
+
 The [Cedar probe](experiments/cedar-probe/) has its own manifest and lockfile.
 
 ```sh

@@ -22,7 +22,7 @@ use crate::{
         decide::{PolicyUnavailable, RequestInput, RuntimeSnapshot},
         facts::FactSchema,
     },
-    ledger::{Attribution, GateRequest, Ledger, Transition},
+    ledger::{Attribution, CopyStatus, GateRequest, Ledger, Transition},
 };
 
 use super::{
@@ -115,6 +115,9 @@ impl AuthorityStore {
         if let Some(signers) = &state.signers {
             ledger.install_signers(signers.clone());
         }
+        if let Some(defaults) = state.defaults() {
+            ledger.configure_record_copy(AuthenticatedDocument::from_store(defaults))?;
+        }
         Ok(Self {
             ledger,
             files,
@@ -127,6 +130,14 @@ impl AuthorityStore {
 
     pub fn records(&self) -> &[Document] {
         self.ledger.records()
+    }
+
+    pub fn copy_status(&self) -> Option<CopyStatus> {
+        self.ledger.copy_status()
+    }
+
+    pub fn retry_record_copies(&mut self) -> Option<CopyStatus> {
+        self.ledger.retry_record_copies()
     }
 
     pub fn version(&self, kind: Kind, id: &str) -> Option<&Document> {

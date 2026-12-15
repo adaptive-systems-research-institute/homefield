@@ -230,6 +230,53 @@ impl Fixture {
 }
 
 #[test]
+fn reopens_the_configured_record_copy_from_committed_defaults() {
+    let fixture = Fixture::new();
+    let independent = tempfile::tempdir_in("target").unwrap();
+    let destination = independent.path().canonicalize().unwrap().join("copy");
+    let mut store = fixture.ready(1);
+    let mut defaults = store.version(Kind::Defaults, "").unwrap().value().clone();
+    defaults["replaces"] = hash(&defaults).into();
+    defaults["record_copy"] = destination.to_str().unwrap().into();
+    store
+        .activate_version(&fixture.schema, &sign(defaults, &[(OWNER, 1)]), at(1), &[])
+        .unwrap();
+    fixture.request(&mut store, 2);
+    let pending = store.copy_status().unwrap();
+    assert_eq!(pending.pending, store.records().len());
+    assert!(pending.error.is_some());
+    drop(store);
+
+    fs::create_dir(&destination).unwrap();
+    let mut store = fixture.open().unwrap();
+    assert_eq!(store.copy_status().unwrap().pending, 0);
+    fixture.request(&mut store, 3);
+    assert_eq!(
+        store.retry_record_copies().unwrap().delivered,
+        store.records().len()
+    );
+    let local = fixture.root.path().join("evidence");
+    for sequence in 1..=store.records().len() {
+        let file = format!("{sequence:020}.json");
+        assert_eq!(
+            fs::read(local.join(&file)).unwrap(),
+            fs::read(destination.join(&file)).unwrap()
+        );
+    }
+
+    let initial = store.records()[0].value()["document"].clone();
+    let signers = SignerList::verify_first(&document(&initial), OWNER, &store.ledger_key).unwrap();
+    drop(store);
+    let verified = crate::ledger::verify_ledger(
+        &local,
+        &signers,
+        crate::ledger::Checkpoint::Copy(&destination),
+    )
+    .unwrap();
+    assert_eq!(verified.comparison, crate::ledger::HeadComparison::Match);
+}
+
+#[test]
 fn installs_only_from_the_installer_and_checks_the_predecessor_for_rotation() {
     let f = Fixture::new();
     let mut empty = f.open().unwrap();

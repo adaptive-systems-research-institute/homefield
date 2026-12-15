@@ -20,6 +20,8 @@ use crate::{
 
 use super::{storage::Fault, *};
 
+mod verification;
+
 const NOW: &str = "2026-12-12T14:31:09Z";
 const OWNER: &str = "person:owner";
 const BACKUP: &str = "person:backup";
@@ -612,12 +614,20 @@ fn verify_event_shapes(records: &[Document], key: &LedgerKey) {
 #[test]
 fn all_transitions_round_trip_and_link_to_durable_authority() {
     let dir = directory();
+    let copy = directory();
     let signers = signers();
     let fixture = Fixture::new();
     let request = &fixture.input["request"];
     let ask = fixture.policy::<false>(&signers, true, now());
     let auto = fixture.policy::<false>(&signers, false, now());
-    let mut ledger = Ledger::open(dir.path(), &signers, key(2)).unwrap();
+    let defaults = copy_defaults(&fixture, &copy.path().canonicalize().unwrap());
+    let mut ledger = Ledger::open_with_defaults(
+        dir.path(),
+        &signers,
+        key(2),
+        signers.authenticate_rules(&defaults, None).unwrap(),
+    )
+    .unwrap();
     let action = sign(&key(1), fixture.input["catalog"][0].clone());
     ledger
         .transition(
@@ -879,7 +889,15 @@ fn all_transitions_round_trip_and_link_to_durable_authority() {
         .iter()
         .map(|doc| doc.value().clone())
         .collect();
+    assert_eq!(ledger.copy_status().unwrap().delivered, expected.len());
     drop(ledger);
+    verification::assert_exact_copy(dir.path(), copy.path(), expected.len());
+    assert_eq!(
+        verify_ledger(dir.path(), &signers, Checkpoint::Copy(copy.path()))
+            .unwrap()
+            .comparison,
+        HeadComparison::Match,
+    );
 
     let mut a9 = Vec::new();
     export_a9(dir.path(), signers.ledger_key(), &mut a9).unwrap();
@@ -922,6 +940,20 @@ fn all_transitions_round_trip_and_link_to_durable_authority() {
     );
     assert!(first.get("signature").is_none());
 
+    for (index, original) in expected.iter().enumerate() {
+        let path = dir.path().join(format!("{:020}.json", index + 1));
+        let mut corrupted = original.clone();
+        corrupted["signature"] = signature(&key(3), original);
+        fs::write(&path, corrupted.to_string()).unwrap();
+        assert!(
+            verify_ledger(dir.path(), &signers, Checkpoint::None)
+                .unwrap_err()
+                .to_string()
+                .contains("signature")
+        );
+        fs::write(&path, original.to_string()).unwrap();
+    }
+
     let mut tampered = approved.into_value();
     tampered["document"]["signature"] = signature(&key(3), approval.value());
     let sequence = tampered["sequence"].as_u64().unwrap();
@@ -933,6 +965,54 @@ fn all_transitions_round_trip_and_link_to_durable_authority() {
     fs::write(
         dir.path().join(format!("{sequence:020}.json")),
         tampered.to_string(),
+    )
+    .unwrap();
+    assert!(
+        verify_ledger(dir.path(), &signers, Checkpoint::None)
+            .unwrap_err()
+            .to_string()
+            .contains("signature")
+    );
+    assert!(Ledger::open(dir.path(), &signers, key(2)).is_err());
+}
+
+fn copy_defaults(fixture: &Fixture, path: &Path) -> Document {
+    let mut defaults = fixture.input["defaults"].clone();
+    defaults["record_copy"] = path.to_str().unwrap().into();
+    sign(&key(1), defaults)
+}
+
+#[test]
+fn a_signed_allow_must_name_an_earlier_counted_approval() {
+    let dir = directory();
+    let signers = signers();
+    let fixture = Fixture::new();
+    let policy = fixture.policy::<false>(&signers, true, now());
+    let request = &fixture.input["request"];
+    let mut ledger = Ledger::open(dir.path(), &signers, key(2)).unwrap();
+    let asked = fixture.decide(&mut ledger, fixture.input(&policy, request));
+    let approval = answer(&asked, "approve");
+    ledger
+        .transition(Transition::Answer(&approval), now())
+        .unwrap();
+    let allow = fixture.decide(
+        &mut ledger,
+        GateRequest {
+            asking: Some(decision_hash(&asked)),
+            ..fixture.input(&policy, request)
+        },
+    );
+    assert_eq!(allow.value()["document"]["outcome"], "allow");
+    drop(ledger);
+
+    let mut wrong = allow.into_value();
+    wrong["document"]["approvals"][0] = document_hash(asked.value()).unwrap().into();
+    wrong["decision"] = document_hash(&wrong["document"]).unwrap().into();
+    wrong["signature"] = signature(&key(2), &wrong);
+    let sequence = wrong["sequence"].as_u64().unwrap();
+    fs::write(
+        dir.path().join(format!("{sequence:020}.json")),
+        wrong.to_string(),
     )
     .unwrap();
     assert!(Ledger::open(dir.path(), &signers, key(2)).is_err());

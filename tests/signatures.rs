@@ -488,7 +488,7 @@ fn cli_emits_the_exact_bytes_used_by_external_openssh() {
 mod compiler;
 
 #[test]
-fn cli_exports_a_committed_decision_with_the_ledger_public_key() {
+fn cli_exports_and_verifies_a_committed_decision_with_public_keys() {
     use homefield::{
         gate::decide::{PolicyUnavailable, RequestInput, RuntimeSnapshot},
         ledger::{Attribution, GateRequest, Ledger},
@@ -502,6 +502,8 @@ fn cli_exports_a_committed_decision_with_the_ledger_public_key() {
     let signers =
         SignerList::verify_first(&document(&list), OWNER, &ledger(&evidence_key)).unwrap();
     let records = dir.path().join("records");
+    let initial_signers = dir.path().join("signers.json");
+    fs::write(&initial_signers, list.to_string()).unwrap();
     fs::create_dir(&records).unwrap();
     let mut writer = Ledger::open(
         &records,
@@ -555,4 +557,35 @@ fn cli_exports_a_committed_decision_with_the_ledger_public_key() {
             .arg(&public_key),
     );
     assert!(output.stdout.is_empty());
+
+    let verify = || {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_homefield"));
+        command
+            .arg("ledger-verify")
+            .arg(&records)
+            .arg(&public_key)
+            .arg(&initial_signers)
+            .arg(OWNER);
+        command
+    };
+    let output = checked(&mut verify());
+    let output = String::from_utf8(output.stdout).unwrap();
+    let head = document_hash(signed.value()).unwrap();
+    assert!(output.contains(&head));
+    assert!(output.contains("Suffix completeness cannot be established"));
+    let output = checked(verify().args(["--head", &head]));
+    assert!(
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .contains("Head matches")
+    );
+
+    fs::remove_file(records.join("00000000000000000001.json")).unwrap();
+    let output = verify().args(["--head", &head]).output().unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        String::from_utf8(output.stderr)
+            .unwrap()
+            .contains("absent from the valid local chain")
+    );
 }

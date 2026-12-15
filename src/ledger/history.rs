@@ -29,6 +29,7 @@ pub(super) struct History {
     decisions: BTreeMap<String, usize>,
     ids: BTreeSet<String>,
     results: BTreeMap<String, usize>,
+    approvals: BTreeMap<String, usize>,
     closed_questions: BTreeSet<String>,
     pub used_approvals: BTreeSet<String>,
 }
@@ -36,6 +37,14 @@ pub(super) struct History {
 impl History {
     pub(super) fn sequence(&self) -> u64 {
         self.records.len() as u64 + 1
+    }
+
+    pub(super) fn hash_at(&self, count: usize) -> Option<&str> {
+        match self.records.get(count) {
+            Some(next) => next.value()["previous"].as_str(),
+            None if count == self.records.len() => self.head.as_deref(),
+            None => None,
+        }
     }
 
     pub(super) fn decision(&self, hash: &str) -> io::Result<&Value> {
@@ -122,19 +131,10 @@ impl History {
                         "decision hash or identifier does not match a new decision",
                     ));
                 }
-                if let Some(expected) = document["request_hash"].as_str()
-                    && request_hash(document).map_err(invalid)? != expected
-                {
+                if document["request_hash"] != request_hash(document).map_err(invalid)? {
                     return Err(invalid("embedded request does not match its hash"));
                 }
-                if document["approvals"]
-                    .as_array()
-                    .expect("validated approval hashes")
-                    .iter()
-                    .any(|hash| self.used_approvals.contains(string(hash)))
-                {
-                    return Err(invalid("an approval already counted toward an allow"));
-                }
+                self.check_counted_approvals(document)?;
                 if let Some(asking_hash) = ended_pass(document) {
                     let asked = self.asking(asking_hash)?;
                     if !matches!(string(&document["outcome"]), "advise" | "refuse")
@@ -149,6 +149,10 @@ impl History {
                 let asking = self.asking(hash)?;
                 if document["decision"] != hash
                     || document["request_hash"] != asking["request_hash"]
+                    || !asking["approval"]["approvers"]
+                        .as_array()
+                        .expect("validated approvers")
+                        .contains(&document["approver"])
                 {
                     return Err(invalid(
                         "answer does not bind to the asking decision and request",
@@ -214,6 +218,38 @@ impl History {
         Ok(())
     }
 
+    fn check_counted_approvals(&self, decision: &Value) -> io::Result<()> {
+        let mut question = None;
+        let mut people = BTreeSet::new();
+        for hash in decision["approvals"]
+            .as_array()
+            .expect("validated approvals")
+        {
+            let hash = string(hash);
+            let &index = self
+                .approvals
+                .get(hash)
+                .ok_or_else(|| invalid("counted approval is missing from earlier records"))?;
+            let record = self.records[index].value();
+            let approval = &record["document"];
+            let asking_hash = string(&record["decision"]);
+            let asking = self.asking(asking_hash)?;
+            if self.used_approvals.contains(hash)
+                || approval["request_hash"] != decision["request_hash"]
+                || asking["shadow"] != decision["shadow"]
+                || time(&record["recorded"])? > time(&decision["decided"])?
+                || question.is_some_and(|prior| prior != asking_hash)
+                || !people.insert(string(&approval["approver"]))
+            {
+                return Err(invalid(
+                    "counted approvals must bind one request and open asking decision, once per person",
+                ));
+            }
+            question = Some(asking_hash);
+        }
+        Ok(())
+    }
+
     pub(super) fn push(&mut self, record: Document) -> io::Result<()> {
         let value = record.value();
         self.head = Some(document_hash(value).map_err(invalid)?);
@@ -236,6 +272,10 @@ impl History {
             }
             "carried_out" => {
                 self.results.insert(hash.to_owned(), index);
+            }
+            "approved" => {
+                let approval = document_hash(&value["document"]).map_err(invalid)?;
+                self.approvals.entry(approval).or_insert(index);
             }
             "undone" => {
                 if let Some(undo) = value["undo_decision"].as_str() {
