@@ -1,0 +1,118 @@
+use rmcp::model::Tool;
+use serde_json::{Value, json};
+
+use super::local::Role;
+
+#[derive(Clone, Copy)]
+pub(super) enum Operation {
+    SubmitFinding,
+    ReadMap,
+    ReadFindings,
+    RequestAction,
+    ReadDecision,
+}
+
+impl Operation {
+    pub(super) const fn for_role(role: Role) -> &'static [Self] {
+        match role {
+            Role::Reader => &[Self::SubmitFinding],
+            Role::Planner => &[
+                Self::ReadMap,
+                Self::ReadFindings,
+                Self::RequestAction,
+                Self::ReadDecision,
+            ],
+        }
+    }
+
+    pub(super) const fn name(self) -> &'static str {
+        match self {
+            Self::SubmitFinding => "submit_finding",
+            Self::ReadMap => "read_map",
+            Self::ReadFindings => "read_findings",
+            Self::RequestAction => "request_action",
+            Self::ReadDecision => "read_decision",
+        }
+    }
+
+    pub(super) fn schema(self) -> Tool {
+        let string = || json!({"type":"string"});
+        let (description, properties, required) = match self {
+            Self::SubmitFinding => (
+                "Submit an ADF finding from the authenticated reader.",
+                json!({
+                    "kind": {"const":"finding"},
+                    "spec": {"const":"adf/0.1"},
+                    "id": string(),
+                    "class": string(),
+                    "subject": string(),
+                    "assets": {"type":"array","items":string()},
+                    "property": {"type":["string","null"]},
+                    "produced_by": string(),
+                    "sources": {"type":"array","items":string()},
+                    "observed": string(),
+                    "evidence_ref": {"type":"string","pattern":"^sha256:[0-9a-f]{64}$"},
+                }),
+                json!([
+                    "kind",
+                    "spec",
+                    "id",
+                    "class",
+                    "subject",
+                    "assets",
+                    "property",
+                    "produced_by",
+                    "sources",
+                    "observed",
+                    "evidence_ref"
+                ]),
+            ),
+            Self::ReadMap => (
+                "List current estate references, criticality and dependencies.",
+                json!({}),
+                json!([]),
+            ),
+            Self::ReadFindings => (
+                "List structured findings and their citations.",
+                json!({}),
+                json!([]),
+            ),
+            Self::RequestAction => (
+                "Send a typed action request to the gate and record its decision.",
+                json!({
+                    "action_type": string(),
+                    "target": string(),
+                    "arguments": {"type":"object","additionalProperties":{"type":["string","integer"]}},
+                    "findings": {"type":"array","items":string()},
+                    "requested": string(),
+                }),
+                json!([
+                    "action_type",
+                    "target",
+                    "arguments",
+                    "findings",
+                    "requested"
+                ]),
+            ),
+            Self::ReadDecision => (
+                "Read one of this planner's recorded decisions by gate-issued ID.",
+                json!({"id": {"type":"string","pattern":"^d-[0-9]+$"}}),
+                json!(["id"]),
+            ),
+        };
+        let schema = json!({
+            "type": "object",
+            "properties": properties,
+            "required": required,
+            "additionalProperties": false,
+        });
+        Tool::new(self.name(), description, as_object(schema))
+    }
+}
+
+fn as_object(value: Value) -> serde_json::Map<String, Value> {
+    match value {
+        Value::Object(object) => object,
+        _ => unreachable!("tool input schema must be an object"),
+    }
+}

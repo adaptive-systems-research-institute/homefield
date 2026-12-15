@@ -26,6 +26,17 @@ fn main() -> ExitCode {
         [command, path] if command == "validate" || command == "canonicalize" => {
             run(command == "canonicalize", Path::new(path)).map(|()| ExitCode::SUCCESS)
         }
+        #[cfg(unix)]
+        [command, root, socket] if command == "mcp-serve" => {
+            run_mcp(Path::new(root), Path::new(socket)).map(|()| ExitCode::SUCCESS)
+        }
+        #[cfg(unix)]
+        [command, socket, token, uid] if command == "mcp-connect" => {
+            let Some(uid) = uid.to_str().and_then(|uid| uid.parse().ok()) else {
+                return usage();
+            };
+            run_mcp_client(Path::new(socket), Path::new(token), uid).map(|()| ExitCode::SUCCESS)
+        }
         [command, format, directory, public_key]
             if command == "ledger-export" && (format == "a9" || format == "ocsf") =>
         {
@@ -77,7 +88,35 @@ fn usage() -> ExitCode {
          homefield ledger-export <a9|ocsf> <directory> <ledger-public-key>\n       \
          homefield ledger-verify <directory> <ledger-public-key> <initial-signers> <installer> [--head <hash> | --copy <directory>]"
     );
+    #[cfg(unix)]
+    eprintln!(
+        "       homefield mcp-serve <installation> <socket>\n       \
+         homefield mcp-connect <socket> <token-file> <service-uid>"
+    );
     ExitCode::from(2)
+}
+
+#[cfg(unix)]
+fn run_mcp(root: &Path, socket: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let schema = homefield::properties::first_estate::fact_schema()?;
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?
+        .block_on(homefield::mcp::serve(root, socket, schema))?;
+    Ok(())
+}
+
+#[cfg(unix)]
+fn run_mcp_client(socket: &Path, token: &Path, uid: u32) -> Result<(), Box<dyn std::error::Error>> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let result = runtime.block_on(homefield::mcp::connect(socket, token, uid));
+    // Tokio's stdin reader may still be waiting in a blocking syscall when
+    // the server closes its side. The stdio child can exit immediately.
+    runtime.shutdown_background();
+    result?;
+    Ok(())
 }
 
 fn run_verify(
