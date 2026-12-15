@@ -303,6 +303,53 @@ impl<'a> Asset<'a> {
         is_fresh(fact, self.now)
     }
 
+    /// Source IDs for the observed inputs a condition may use. Include
+    /// stale inputs so a verification gap keeps its evidence attribution.
+    pub(crate) fn condition_sources(self, attributes: &BTreeSet<String>) -> BTreeSet<&'a str> {
+        let source = |record: &'a Value| record["source"].as_str().expect("validated source");
+        let mut sources = BTreeSet::from([source(self.record)]);
+        for fact in facts(self.record) {
+            if attributes.contains("facts") || attributes.contains(fact["name"].as_str().unwrap()) {
+                sources.insert(source(fact));
+            }
+        }
+        if attributes.contains("dependent_count") {
+            let mut visited = BTreeSet::from([self.id()]);
+            let mut pending = vec![self.id()];
+            while let Some(id) = pending.pop() {
+                for dependent in self.snapshot.dependent_ids(id) {
+                    if visited.insert(dependent)
+                        && let Some(asset) = self.snapshot.asset(dependent, self.now)
+                    {
+                        sources.insert(source(asset.record));
+                        if asset.is_fresh() {
+                            pending.push(dependent);
+                        }
+                    }
+                }
+            }
+        }
+        if [
+            "shared_writable",
+            "writers",
+            "agent_writers_sharing_a_credential",
+        ]
+        .iter()
+        .any(|name| attributes.contains(*name))
+            && let Some(inventory) = self.snapshot.write_access.get(self.id())
+        {
+            sources.insert(&inventory.source);
+            for grant in &inventory.grants {
+                for id in [grant.workload(), grant.identity()] {
+                    if let Some(asset) = self.snapshot.asset(id, self.now) {
+                        sources.insert(source(asset.record));
+                    }
+                }
+            }
+        }
+        sources
+    }
+
     /// Return a named fact with its own provenance and confirmation time.
     pub fn fact(self, name: &str) -> Option<&'a Value> {
         if self.error.is_some() {
