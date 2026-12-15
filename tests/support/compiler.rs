@@ -834,3 +834,6 @@ fn strict_validation_preserves_scoped_diagnostic_and_selector_order() {
     request.strength = Strength::Corroborated;
     assert!(allowed(&policy, &target, &request, Level::A2));
 }
+
+#[path = "candidates.rs"]
+mod candidates;

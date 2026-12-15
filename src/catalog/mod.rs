@@ -73,7 +73,7 @@ impl Catalog {
         }
     }
 
-    fn validate_relationships(&self) -> Result<(), FormatError> {
+    pub(crate) fn validate_relationships(&self) -> Result<(), FormatError> {
         for (id, action) in &self.actions {
             let value = action.0.value();
             if let Some(undo) = value["reversibility"]["undo"].as_str() {
