@@ -26,7 +26,7 @@ use super::{permissions::WriteInventory, snapshot::Snapshot};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Observation {
+pub(crate) struct Observation {
     format: u8,
     observed: String,
     assets: Vec<Value>,
@@ -35,7 +35,7 @@ struct Observation {
 }
 
 impl Observation {
-    fn read(input: &str) -> io::Result<(DateTime<Utc>, Value, Snapshot)> {
+    pub(crate) fn read(input: &str) -> io::Result<(DateTime<Utc>, Value, Snapshot)> {
         let value = decode_signing_draft(input).map_err(invalid)?;
         let record: Self = serde_json::from_value(value.clone()).map_err(|_| {
             invalid("expected a complete estate observation with numeric credential IDs")

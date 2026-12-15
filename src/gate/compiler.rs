@@ -142,7 +142,8 @@ impl<const SHADOW: bool> CompiledPolicy<'_, SHADOW> {
         self.facts
     }
 
-    pub(crate) fn catalog(&self) -> &Catalog {
+    /// The effective catalog for this evaluation.
+    pub fn catalog(&self) -> &Catalog {
         &self.catalog
     }
 

@@ -1,6 +1,9 @@
 //! Pure B.3 evaluation and the A.4 decision projection.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, BTreeSet},
+};
 
 use cedar_policy::{AuthorizationError, Decision as CedarDecision, Response};
 use chrono::{DateTime, SecondsFormat, TimeDelta, Utc};
@@ -8,7 +11,7 @@ use serde_json::{Number, json};
 
 use crate::{
     authority::canonical::{canonical_document, document_hash, request_hash},
-    catalog::{ActionType, Recheck},
+    catalog::{ActionType, Recheck, SensingChecks},
     estate::snapshot::{ResolvedTarget, Snapshot},
     formats::{Document, FormatError, Kind, Value, decode_signing_draft, identifier},
 };
@@ -175,7 +178,7 @@ pub fn decide<'a, const SHADOW: bool>(
     read_snapshot: impl FnOnce() -> Result<Option<&'a Snapshot>, FormatError>,
     read_finding: impl FnMut(&str) -> Option<(&'a Document, &'a str)>,
 ) -> Value {
-    decide_pass(input, None, read_snapshot, read_finding)
+    decide_pass(input, None, read_snapshot, read_finding, None)
 }
 
 /// Re-evaluate the same request with a fresh gate-issued ID, current inputs,
@@ -186,7 +189,20 @@ pub fn decide_with_approvals<'a, const SHADOW: bool>(
     read_snapshot: impl FnOnce() -> Result<Option<&'a Snapshot>, FormatError>,
     read_finding: impl FnMut(&str) -> Option<(&'a Document, &'a str)>,
 ) -> Value {
-    decide_pass(input, Some(approvals), read_snapshot, read_finding)
+    decide_pass(input, Some(approvals), read_snapshot, read_finding, None)
+}
+
+/// Evaluate a pass with deterministic sensing checks over observations
+/// captured for this pass. Only counted findings are rechecked, after policy,
+/// request, pause and target validation. The checks run offline.
+pub fn decide_with_sensing<'a, const SHADOW: bool>(
+    input: DecisionInput<'a, SHADOW>,
+    approvals: Option<ApprovalPass<'_>>,
+    read_snapshot: impl FnOnce() -> Result<Option<&'a Snapshot>, FormatError>,
+    read_finding: impl FnMut(&str) -> Option<(&'a Document, &'a str)>,
+    checks: &SensingChecks,
+) -> Value {
+    decide_pass(input, approvals, read_snapshot, read_finding, Some(checks))
 }
 
 fn decide_pass<'a, const SHADOW: bool>(
@@ -194,6 +210,7 @@ fn decide_pass<'a, const SHADOW: bool>(
     approvals: Option<ApprovalPass<'_>>,
     read_snapshot: impl FnOnce() -> Result<Option<&'a Snapshot>, FormatError>,
     read_finding: impl FnMut(&str) -> Option<(&'a Document, &'a str)>,
+    checks: Option<&SensingChecks>,
 ) -> Value {
     let policy = input.checked_policy();
     // From here the request can be decoded for the evidence projection. A
@@ -241,7 +258,7 @@ fn decide_pass<'a, const SHADOW: bool>(
                 &input.runtime,
                 approvals,
                 read_snapshot,
-                read_finding,
+                (read_finding, checks),
                 &mut decision,
             )
         }
@@ -262,7 +279,10 @@ fn evaluate<'a, const SHADOW: bool>(
     runtime: &RuntimeSnapshot<'_>,
     approvals: Option<ApprovalPass<'_>>,
     read_snapshot: impl FnOnce() -> Result<Option<&'a Snapshot>, FormatError>,
-    read_finding: impl FnMut(&str) -> Option<(&'a Document, &'a str)>,
+    findings: (
+        impl FnMut(&str) -> Option<(&'a Document, &'a str)>,
+        Option<&SensingChecks>,
+    ),
     decision: &mut Value,
 ) -> Result<(), (Refusal, String)> {
     let now = policy.decided;
@@ -298,7 +318,9 @@ fn evaluate<'a, const SHADOW: bool>(
         facts: inputs,
         computed,
         regret,
-    } = rule_inputs(policy, action, &request, estate, runtime, read_finding)?;
+    } = rule_inputs(
+        policy, action, &request, estate, runtime, findings.0, findings.1,
+    )?;
     let band = inputs.band;
     let requester = text(&request.value()["requested_by"]);
     // At 0 no forbid masks the matching permits in Cedar's reasons, and
@@ -408,6 +430,7 @@ pub(crate) fn rule_inputs<'a, const SHADOW: bool>(
     estate: Option<&'a Snapshot>,
     runtime: &RuntimeSnapshot<'_>,
     read_finding: impl FnMut(&str) -> Option<(&'a Document, &'a str)>,
+    checks: Option<&SensingChecks>,
 ) -> Result<RuleInputs<'a>, (Refusal, String)> {
     let now = policy.decided;
     let (target, reach) =
@@ -423,8 +446,13 @@ pub(crate) fn rule_inputs<'a, const SHADOW: bool>(
         .snapshot(target)
         .map_err(|error| Refusal::Facts.with(error))?;
     let counted = count_findings(&policy.catalog, request, target, read_finding);
+    let rechecks = match checks {
+        Some(checks) if checks.is_current(now) => Cow::Owned(counted.collect_rechecks(checks)),
+        Some(_) => Cow::Owned(BTreeMap::new()),
+        None => Cow::Borrowed(runtime.rechecks),
+    };
     let strength = counted
-        .checked_strength(estate, now, runtime.rechecks)
+        .checked_strength(estate, now, &rechecks)
         .map_err(|error| Refusal::Facts.with(error))?;
     let defaults = policy
         .defaults

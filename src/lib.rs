@@ -6,3 +6,4 @@ pub mod gate;
 
 pub mod ledger;
 pub mod properties;
+pub mod sensing;

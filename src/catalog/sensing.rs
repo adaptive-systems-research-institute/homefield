@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
 
+use chrono::{DateTime, Utc};
+
 use super::{Catalog, admits_subject, invalid};
 use crate::formats::{Document, FormatError, Kind};
 
@@ -88,9 +90,21 @@ type ModelFreeCheck = Box<dyn Fn(&str) -> Recheck + Send + Sync>;
 #[derive(Default)]
 pub struct SensingChecks {
     checks: BTreeMap<String, BTreeMap<String, ModelFreeCheck>>,
+    observed_at: Option<DateTime<Utc>>,
 }
 
 impl SensingChecks {
+    pub(crate) fn for_observation(at: DateTime<Utc>) -> Self {
+        Self {
+            observed_at: Some(at),
+            ..Self::default()
+        }
+    }
+
+    pub(crate) fn is_current(&self, at: DateTime<Utc>) -> bool {
+        self.observed_at.is_none_or(|observed| observed == at)
+    }
+
     pub fn register(
         &mut self,
         class: &str,

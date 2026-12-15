@@ -22,6 +22,7 @@ pub struct Snapshot {
     dependencies: BTreeMap<String, BTreeSet<String>>,
     attributes: BTreeMap<&'static str, BTreeMap<String, BTreeSet<String>>>,
     write_access: BTreeMap<String, WriteInventory>,
+    unobserved: BTreeSet<String>,
 }
 
 impl Snapshot {
@@ -156,9 +157,14 @@ impl Snapshot {
             snapshot: self,
             record,
             now,
-            fresh: error.is_none() && is_fresh(record, now),
+            fresh: error.is_none() && !self.unobserved.contains(id) && is_fresh(record, now),
             error,
         })
+    }
+
+    /// Keep declared edges to a source whose feed has never been readable.
+    pub(crate) fn mark_unobserved(&mut self, id: String) {
+        self.unobserved.insert(id);
     }
 
     pub fn resolve_target(&self, target: &str, now: DateTime<Utc>) -> ResolvedTarget<'_> {

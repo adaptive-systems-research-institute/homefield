@@ -6,14 +6,14 @@ use homefield::{
         policy_digest::GrantStatus,
         signatures::{LedgerKey, SignerList},
     },
-    catalog::Recheck as SensingAnswer,
+    catalog::{Recheck as SensingAnswer, SensingChecks},
     estate::snapshot::Snapshot,
     formats::{Document, Kind, decode_signing_draft, parse_document_as},
     gate::{
         compiler::{Grant, PolicyInputs, Restriction, Version, compile, compile_shadow},
         decide::{
             ApprovalEvidence, ApprovalPass, DecisionId, DecisionInput, PolicyUnavailable,
-            RequestInput, RuntimeSnapshot, decide, decide_with_approvals,
+            RequestInput, RuntimeSnapshot, decide, decide_with_approvals, decide_with_sensing,
         },
         facts::{FactSchema, FactType},
     },
@@ -89,6 +89,7 @@ pub struct Replay<'a> {
     pub restrictions: Vec<Document>,
     approval_pass: Option<ApprovalPass<'a>>,
     estate_override: Option<&'a Snapshot>,
+    pub sensing: Option<&'a SensingChecks>,
 }
 
 impl<'a> Replay<'a> {
@@ -101,6 +102,7 @@ impl<'a> Replay<'a> {
             restrictions: Vec::new(),
             approval_pass: None,
             estate_override: None,
+            sensing: None,
         }
     }
 
@@ -120,6 +122,15 @@ impl<'a> Replay<'a> {
         read_estate: impl FnOnce() -> Result<Option<&'b Snapshot>, homefield::formats::FormatError>,
         read_finding: impl FnMut(&str) -> Option<(&'b Document, &'b str)>,
     ) -> Value {
+        if let Some(checks) = self.sensing {
+            return decide_with_sensing(
+                input,
+                self.approval_pass,
+                read_estate,
+                read_finding,
+                checks,
+            );
+        }
         match self.approval_pass {
             Some(pass) => decide_with_approvals(input, pass, read_estate, read_finding),
             None => decide(input, read_estate, read_finding),
