@@ -37,21 +37,23 @@ locking, hard links within the directory and directory sync. It can be on the
 same machine. Keep both evidence directories, their containing paths and the
 ledger key under an identity outside every catalog action's filesystem and
 management permissions. Keep the replica outside the primary ledger directory
-and its management boundary. A normal catalog adapter receives only its
-action-scoped credential and no evidence storage handle. Place the replica
+and its management boundary. Give each catalog adapter only its action-scoped
+credential and keep evidence storage handles in the ledger service. Place the replica
 elsewhere if catalog credentials can administer its host or storage.
 
 Set `record_copy` in the owner-signed defaults to the destination's absolute
-directory path, or use `null` for a local-only ledger. In an integration, pass
-the authenticated defaults in force to `Ledger::open_with_defaults`. Recording
-an authenticated defaults activation also applies its copy setting. A new
-destination receives the chain from sequence one. The service creates separate
-files with the original record bytes and syncs them in sequence order.
+directory path, or use `null` for a local-only ledger. `AuthorityStore` applies
+the setting on defaults activation and recovers it from committed defaults on
+startup. A standalone ledger integration passes its authenticated defaults to
+`Ledger::open_with_defaults`. A new destination receives the chain from sequence
+one. The service creates separate files with the original record bytes and
+syncs them in sequence order.
 
-`Ledger::copy_status` reports acknowledged records, pending records and the
-last delivery error. The service attempts delivery after each durable append,
-on startup and when called through `Ledger::retry_record_copies`. The retained
-local records are the retry source. A delivery failure leaves the local record
+The store and ledger both expose `copy_status` for acknowledged records,
+pending records and the last delivery error. The service attempts delivery
+after each durable append, on startup and when called through
+`retry_record_copies`. The retained local records are the retry source.
+A delivery failure leaves the local record
 committed and leaves any conflicting destination record in place. Retry only
 copies records and has no action execution path.
 

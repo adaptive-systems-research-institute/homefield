@@ -12,6 +12,16 @@ use crate::{
 
 use super::{invalid, string, time};
 
+pub(super) const ENDED_PASS: &str = "Approval pass ended the request from decision ";
+
+fn ended_pass(document: &Value) -> Option<&str> {
+    document["reasons"]
+        .as_array()?
+        .last()?
+        .as_str()?
+        .strip_prefix(ENDED_PASS)
+}
+
 #[derive(Default)]
 pub(super) struct History {
     pub records: Vec<Document>,
@@ -125,6 +135,15 @@ impl History {
                     return Err(invalid("embedded request does not match its hash"));
                 }
                 self.check_counted_approvals(document)?;
+                if let Some(asking_hash) = ended_pass(document) {
+                    let asked = self.asking(asking_hash)?;
+                    if !matches!(string(&document["outcome"]), "advise" | "refuse")
+                        || document["shadow"] != asked["shadow"]
+                        || document["request_hash"] != asked["request_hash"]
+                    {
+                        return Err(invalid("terminal pass does not match the asking decision"));
+                    }
+                }
             }
             "approved" | "rejected" => {
                 let asking = self.asking(hash)?;
@@ -241,6 +260,9 @@ impl History {
                 let decision = &value["document"];
                 self.decisions.insert(hash.to_owned(), index);
                 self.ids.insert(string(&decision["id"]).to_owned());
+                if let Some(hash) = ended_pass(decision) {
+                    self.closed_questions.insert(hash.to_owned());
+                }
                 for approval in decision["approvals"]
                     .as_array()
                     .expect("validated approval hashes")

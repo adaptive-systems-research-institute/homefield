@@ -1,0 +1,623 @@
+//! Gate-owned policy state and the durable boundary for signed changes and stops.
+
+mod history;
+mod storage;
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt, io,
+    path::Path,
+};
+
+use chrono::{DateTime, SecondsFormat, Utc};
+use num_bigint::BigUint;
+use serde_json::json;
+use ssh_key::PrivateKey;
+
+use crate::{
+    estate::snapshot::Snapshot,
+    formats::{Document, FormatError, Kind, Value},
+    gate::{
+        compiler::{self, CompiledPolicy, Grant, PolicyInputs, Restriction, Version},
+        decide::{PolicyUnavailable, RequestInput, RuntimeSnapshot},
+        facts::FactSchema,
+    },
+    ledger::{Attribution, CopyStatus, GateRequest, Ledger, Transition},
+};
+
+use super::{
+    candidate::{self, CandidateRejection, CheckReceipt, PolicyRevision, WitnessSeed},
+    canonical::canonical_document,
+    policy_digest::GrantStatus,
+    signatures::{AuthenticatedDocument, LedgerKey, SignerList},
+};
+use history::{Change, PolicyDocument, State};
+use storage::Storage;
+
+#[derive(Debug)]
+pub enum StoreError {
+    Storage(io::Error),
+    Policy(PolicyUnavailable),
+    Candidate(Box<CandidateRejection>),
+    Rejected(&'static str),
+}
+
+impl From<io::Error> for StoreError {
+    fn from(error: io::Error) -> Self {
+        Self::Storage(error)
+    }
+}
+
+impl From<CandidateRejection> for StoreError {
+    fn from(error: CandidateRejection) -> Self {
+        Self::Candidate(Box::new(error))
+    }
+}
+
+impl fmt::Display for StoreError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Storage(error) => error.fmt(formatter),
+            Self::Policy(error) => formatter.write_str(&error.reason()),
+            Self::Candidate(error) => write!(formatter, "{error:?}"),
+            Self::Rejected(reason) => formatter.write_str(reason),
+        }
+    }
+}
+
+impl std::error::Error for StoreError {}
+
+#[derive(Debug)]
+pub struct ActivationReceipt {
+    pub evidence: Document,
+    pub checks: CheckReceipt,
+}
+
+#[derive(Debug)]
+pub enum GrantSubmission {
+    Unchanged(GrantStatus),
+    Proposed { valid: usize, needed: usize },
+    Activated(Box<ActivationReceipt>),
+}
+
+pub struct PolicyRequest<'a> {
+    pub now: DateTime<Utc>,
+    pub request: RequestInput<'a>,
+    pub runtime: RuntimeSnapshot<'a>,
+    pub asking: Option<&'a str>,
+}
+
+/// The policy writer shares the ledger's exclusive lock. Transport handlers
+/// must share this store under a mutex, including request evaluation.
+pub struct AuthorityStore {
+    ledger: Ledger<'static>,
+    files: Storage,
+    state: State,
+    installer: String,
+    components: BTreeSet<String>,
+    ledger_key: LedgerKey,
+}
+
+impl AuthorityStore {
+    /// Open an existing local installation root, which must be writable only
+    /// by the service. Only the dedicated ledger private key is accepted.
+    /// Component identities come from the installation's trusted registry.
+    pub fn open(
+        root: &Path,
+        installer: &str,
+        components: impl IntoIterator<Item = String>,
+        ledger_key: &LedgerKey,
+        key: PrivateKey,
+    ) -> io::Result<Self> {
+        let files = Storage::open(root)?;
+        let mut ledger = Ledger::open_with_key(&files.evidence, ledger_key, key)?;
+        let state = State::recover(ledger.records(), installer, ledger_key)?;
+        if let Some(signers) = &state.signers {
+            ledger.install_signers(signers.clone());
+        }
+        if let Some(defaults) = state.defaults() {
+            ledger.configure_record_copy(AuthenticatedDocument::from_store(defaults))?;
+        }
+        Ok(Self {
+            ledger,
+            files,
+            state,
+            installer: installer.into(),
+            components: components.into_iter().collect(),
+            ledger_key: ledger_key.clone(),
+        })
+    }
+
+    pub fn records(&self) -> &[Document] {
+        self.ledger.records()
+    }
+
+    pub fn copy_status(&self) -> Option<CopyStatus> {
+        self.ledger.copy_status()
+    }
+
+    pub fn retry_record_copies(&mut self) -> Option<CopyStatus> {
+        self.ledger.retry_record_copies()
+    }
+
+    pub fn version(&self, kind: Kind, id: &str) -> Option<&Document> {
+        self.state.version(kind, id).map(|entry| &entry.document)
+    }
+
+    pub fn bootstrap(
+        &mut self,
+        schema: &FactSchema,
+        document: &Document,
+        now: DateTime<Utc>,
+    ) -> Result<ActivationReceipt, StoreError> {
+        let now = policy_time(now);
+        self.ledger.require_writable()?;
+        let inputs = self.inputs(now, true).map_err(StoreError::Policy)?;
+        let revision = inputs.revision(self.state.generation);
+        let checked = candidate::prepare_initial_signers(
+            schema,
+            &revision,
+            &self.installer,
+            &self.ledger_key,
+            document,
+            now,
+        )?
+        .for_activation(&revision, now)?;
+        self.commit_activation(checked, None, now)
+    }
+
+    pub fn activate_version(
+        &mut self,
+        schema: &FactSchema,
+        document: &Document,
+        now: DateTime<Utc>,
+        seeds: &[WitnessSeed<'_>],
+    ) -> Result<ActivationReceipt, StoreError> {
+        let now = policy_time(now);
+        if !compiler::versioned(document.kind()) {
+            return Err(StoreError::Rejected("expected a versioned policy document"));
+        }
+        let checked = self.check(schema, document, None, now, seeds)?;
+        self.commit_activation(checked, None, now)
+    }
+
+    /// A candidate error after signature admission leaves the proposal durable.
+    /// A resubmission checks the combined signatures against the current policy.
+    pub fn submit_grant(
+        &mut self,
+        schema: &FactSchema,
+        received: &Document,
+        statement: Option<&str>,
+        now: DateTime<Utc>,
+        seeds: &[WitnessSeed<'_>],
+    ) -> Result<GrantSubmission, StoreError> {
+        let now = policy_time(now);
+        self.ledger.require_writable()?;
+        if received.kind() != Kind::Grant {
+            return Err(StoreError::Rejected("expected a grant"));
+        }
+        let id = text(&received.value()["id"]);
+        let current = self.state.grants.get(id);
+        let pending = if current.is_none() {
+            self.files.proposal(id)?
+        } else {
+            None
+        };
+        if let Some(existing) = current.map(|entry| &entry.document).or(pending.as_ref())
+            && canonical_document(existing.value()).map_err(invalid)?
+                != canonical_document(received.value()).map_err(invalid)?
+        {
+            return Err(StoreError::Rejected("grant identifier is already reserved"));
+        }
+        if let Some(status) = self.status(current.map(|entry| &entry.document), true, now)? {
+            return Ok(GrantSubmission::Unchanged(status));
+        }
+        if let Some(status) = self.status(pending.as_ref(), false, now)?
+            && status != GrantStatus::Proposed
+        {
+            return Ok(GrantSubmission::Unchanged(status));
+        }
+
+        let signers = self.current_signers()?;
+        let valid = signers.valid_rule_signatures(received).map_err(invalid)?;
+        if valid.is_empty() {
+            return Err(StoreError::Rejected(
+                "no valid signature from a named rules signer",
+            ));
+        }
+        let mut merged = received.value().clone();
+        merged["state"] = json!("proposed");
+        let mut signatures = pending
+            .as_ref()
+            .into_iter()
+            .flat_map(|document| {
+                document.value()["signatures"]
+                    .as_array()
+                    .expect("signatures")
+            })
+            .map(|entry| (text(&entry["signer"]), text(&entry["signature"])))
+            .collect::<BTreeMap<_, _>>();
+        signatures.extend(valid);
+        merged["signatures"] = Value::Array(
+            signatures
+                .into_iter()
+                .map(|(id, sig)| json!({"signer": id, "signature": sig}))
+                .collect(),
+        );
+        let proposed = Document::from_value(merged, Kind::Grant).map_err(invalid)?;
+        if pending.as_ref() != Some(&proposed) {
+            self.files.save_proposal(id, &proposed)?;
+            self.state.generation += 1;
+        } else {
+            // A prior rename may have survived a failed directory sync.
+            self.files.sync_proposals()?;
+        }
+
+        let status = self
+            .status(Some(&proposed), false, now)?
+            .expect("grant exists");
+        if status != GrantStatus::Proposed {
+            return Ok(GrantSubmission::Unchanged(status));
+        }
+        match self
+            .current_signers()?
+            .verify_rules(&proposed, self.state.defaults())
+        {
+            Err(super::signatures::SignatureError::BelowThreshold { valid, needed }) => {
+                return Ok(GrantSubmission::Proposed { valid, needed });
+            }
+            result => result.map_err(invalid)?,
+        }
+
+        // Keep the whole document that takes effect, with state assigned by
+        // the gate. Previously valid signatures can survive a key rotation in
+        // the proposal, but only current eligible signatures go to activation.
+        let mut active = proposed.value().clone();
+        let restrictions = self.state.restrictions();
+        let effective = compiler::grant_state(&proposed, GrantStatus::Active, &restrictions, now)
+            .map_err(PolicyUnavailable::Compilation)
+            .map_err(StoreError::Policy)?;
+        active["state"] = json!(match effective.status {
+            GrantStatus::Paused => "paused",
+            _ => "active",
+        });
+        active["signatures"] = json!(
+            self.current_signers()?
+                .valid_rule_signatures(&proposed)
+                .map_err(invalid)?
+                .into_iter()
+                .map(|(id, sig)| json!({"signer": id, "signature": sig}))
+                .collect::<Vec<_>>()
+        );
+        let active = Document::from_value(active, Kind::Grant).map_err(invalid)?;
+        let checked = self.check(schema, &active, Some(&proposed), now, seeds)?;
+        let statement = (active.value()["highest_band"] == "high")
+            .then_some(statement)
+            .flatten();
+        let receipt = self.commit_activation(checked, statement, now)?;
+        Ok(GrantSubmission::Activated(Box::new(receipt)))
+    }
+
+    pub fn grant_status(
+        &self,
+        id: &str,
+        now: DateTime<Utc>,
+    ) -> Result<Option<GrantStatus>, StoreError> {
+        if !crate::formats::identifier(id) {
+            return Err(StoreError::Rejected("invalid grant identifier"));
+        }
+        if let Some(active) = self.state.grants.get(id) {
+            return self.status(Some(&active.document), true, now);
+        }
+        self.status(self.files.proposal(id)?.as_ref(), false, now)
+    }
+
+    fn status(
+        &self,
+        document: Option<&Document>,
+        activated: bool,
+        now: DateTime<Utc>,
+    ) -> Result<Option<GrantStatus>, StoreError> {
+        let initial = if activated {
+            GrantStatus::Active
+        } else {
+            GrantStatus::Proposed
+        };
+        document
+            .map(|document| {
+                compiler::grant_state(document, initial, &self.state.restrictions(), now)
+                    .map(|state| state.status)
+                    .map_err(PolicyUnavailable::Compilation)
+                    .map_err(StoreError::Policy)
+            })
+            .transpose()
+    }
+
+    /// The caller supplies the authenticated local identity. The gate supplies
+    /// the document's issuer and timestamp and commits the stop before returning.
+    pub fn restrict(
+        &mut self,
+        id: &str,
+        restricts: Value,
+        issuer: &str,
+        now: DateTime<Utc>,
+    ) -> Result<Document, StoreError> {
+        let now = policy_time(now);
+        if self.state.signers.is_none() {
+            return Err(StoreError::Policy(PolicyUnavailable::Signers));
+        }
+        let component = issuer.starts_with("component:") && self.components.contains(issuer);
+        if !component && !self.current_signers()?.contains_person(issuer) {
+            return Err(StoreError::Rejected("unregistered restriction issuer"));
+        }
+        if self.state.stops.contains_key(id) {
+            return Err(StoreError::Rejected(
+                "restriction identifier is already reserved",
+            ));
+        }
+        if let Some(rate) = restricts.get("rate_limit") {
+            let limit = self
+                .version(Kind::ActionType, text(&rate["action_type"]))
+                .and_then(|action| count(&action.value()["rate_limit"]));
+            if !count(&rate["limit"])
+                .zip(limit)
+                .is_some_and(|(lower, declared)| lower < declared)
+            {
+                return Err(StoreError::Rejected(
+                    "restriction must lower the declared rate limit",
+                ));
+            }
+        }
+        let document = Document::from_value(
+            json!({
+                "kind": "restriction", "spec": "adf/0.1", "id": id,
+                "restricts": restricts, "set_by": issuer, "set": timestamp(now)
+            }),
+            Kind::Restriction,
+        )
+        .map_err(invalid)?;
+        let change = Change::Restricted(PolicyDocument::new(document.clone())?);
+        let evidence = self
+            .ledger
+            .transition(Transition::Restricted(&document), now)?;
+        self.state.apply(change);
+        Ok(evidence)
+    }
+
+    pub fn lift(
+        &mut self,
+        schema: &FactSchema,
+        document: &Document,
+        now: DateTime<Utc>,
+        seeds: &[WitnessSeed<'_>],
+    ) -> Result<ActivationReceipt, StoreError> {
+        let now = policy_time(now);
+        if document.kind() != Kind::Lift {
+            return Err(StoreError::Rejected("expected a lift"));
+        }
+        let checked = self.check(schema, document, None, now, seeds)?;
+        let change = self.state.lift_change(&checked.document, now)?;
+        let verified = self
+            .current_signers()?
+            .authenticate_rules(
+                &checked.document,
+                self.state.defaults().map(AuthenticatedDocument::from_store),
+            )
+            .map_err(invalid)?;
+        let evidence = self.ledger.transition(Transition::Lifted(verified), now)?;
+        self.state.apply(change);
+        Ok(ActivationReceipt {
+            evidence,
+            checks: checked.receipt,
+        })
+    }
+
+    pub fn compile<'schema>(
+        &self,
+        schema: &'schema FactSchema,
+        now: DateTime<Utc>,
+    ) -> Result<CompiledPolicy<'schema>, PolicyUnavailable> {
+        let now = policy_time(now);
+        if self.state.signers.is_none() {
+            return Err(PolicyUnavailable::Signers);
+        }
+        let inputs = self.inputs(now, false)?;
+        compiler::compile(schema, &inputs.revision(self.state.generation).inputs, now)
+            .map_err(PolicyUnavailable::Compilation)
+    }
+
+    /// Evaluate and record either pass using the same policy read and the current
+    /// signer list for approval evidence. This service has no execution callback.
+    pub fn decide<'inputs>(
+        &mut self,
+        schema: &FactSchema,
+        input: PolicyRequest<'_>,
+        attribution: &Attribution<'_>,
+        read_snapshot: impl FnOnce() -> Result<Option<&'inputs Snapshot>, FormatError>,
+        read_finding: impl FnMut(&str) -> Option<(&'inputs Document, &'inputs str)>,
+    ) -> io::Result<Document> {
+        let now = policy_time(input.now);
+        let compiled = self.compile(schema, now);
+        let policy = match compiled {
+            Ok(ref policy) => Ok(policy),
+            Err(error) => Err(error),
+        };
+        self.ledger.decide(
+            GateRequest {
+                now,
+                policy,
+                request: input.request,
+                runtime: input.runtime,
+                asking: input.asking,
+            },
+            attribution,
+            read_snapshot,
+            read_finding,
+        )
+    }
+
+    /// Record an externally signed approval using the current signer list.
+    pub fn answer(
+        &mut self,
+        answer: &Document,
+        now: DateTime<Utc>,
+    ) -> Result<Document, StoreError> {
+        if answer.kind() != Kind::Approval {
+            return Err(StoreError::Rejected("expected an approval"));
+        }
+        self.files
+            .verify(
+                self.state
+                    .signer_document()
+                    .ok_or(StoreError::Policy(PolicyUnavailable::Signers))?,
+            )
+            .map_err(StoreError::Policy)?;
+        Ok(self.ledger.transition(Transition::Answer(answer), now)?)
+    }
+
+    fn current_signers(&self) -> Result<&SignerList, StoreError> {
+        let document = self
+            .state
+            .signer_document()
+            .ok_or(StoreError::Policy(PolicyUnavailable::Signers))?;
+        self.files.verify(document).map_err(StoreError::Policy)?;
+        Ok(self
+            .state
+            .signers
+            .as_ref()
+            .expect("signer list and authority are paired"))
+    }
+
+    fn check<'schema>(
+        &self,
+        schema: &'schema FactSchema,
+        document: &Document,
+        proposed: Option<&Document>,
+        now: DateTime<Utc>,
+        seeds: &[WitnessSeed<'_>],
+    ) -> Result<candidate::Activation<'schema>, StoreError> {
+        self.ledger.require_writable()?;
+        let mut inputs = self.inputs(now, true).map_err(StoreError::Policy)?;
+        if let Some(proposed) = proposed {
+            inputs.grants.push(Grant {
+                document: AuthenticatedDocument::from_store(proposed),
+                status: GrantStatus::Proposed,
+            });
+        }
+        let revision = inputs.revision(self.state.generation);
+        let checked = candidate::prepare(
+            schema,
+            &revision,
+            self.current_signers()?,
+            document,
+            now,
+            seeds,
+        )?;
+        Ok(checked.for_activation(&revision, now)?)
+    }
+
+    fn commit_activation(
+        &mut self,
+        checked: candidate::Activation<'_>,
+        statement: Option<&str>,
+        now: DateTime<Utc>,
+    ) -> Result<ActivationReceipt, StoreError> {
+        let document = checked.document;
+        let change =
+            self.state
+                .activation(document.clone(), &self.installer, &self.ledger_key, now)?;
+        self.files.stage(change.activated_document())?;
+        let evidence = self.ledger.transition(
+            Transition::Activated {
+                document: AuthenticatedDocument::from_store(&document),
+                statement,
+            },
+            now,
+        )?;
+        self.state.apply(change);
+        if document.kind() == Kind::Signers {
+            self.ledger
+                .install_signers(self.state.signers.as_ref().expect("just installed").clone());
+        }
+        Ok(ActivationReceipt {
+            evidence,
+            checks: checked.receipt,
+        })
+    }
+
+    fn inputs(&self, now: DateTime<Utc>, strict: bool) -> Result<Inputs<'_>, PolicyUnavailable> {
+        let mut versions = Vec::new();
+        for entry in self.state.versions.values() {
+            self.files.verify(entry)?;
+            versions.push(Version {
+                document: AuthenticatedDocument::from_store(&entry.document),
+                current: true,
+            });
+        }
+        let restrictions = self.state.restrictions();
+        let mut grants = Vec::new();
+        for entry in self.state.grants.values() {
+            let state =
+                compiler::grant_state(&entry.document, GrantStatus::Active, &restrictions, now)
+                    .map_err(PolicyUnavailable::Compilation)?;
+            if matches!(state.status, GrantStatus::Active | GrantStatus::Paused) {
+                match self.files.verify(entry) {
+                    Ok(()) => grants.push(Grant {
+                        document: AuthenticatedDocument::from_store(&entry.document),
+                        status: GrantStatus::Active,
+                    }),
+                    Err(error) if strict => return Err(error),
+                    Err(_) => {}
+                }
+            }
+        }
+        Ok(Inputs {
+            versions,
+            grants,
+            restrictions,
+        })
+    }
+}
+
+struct Inputs<'a> {
+    versions: Vec<Version<'a>>,
+    grants: Vec<Grant<'a>>,
+    restrictions: Vec<Restriction<'a>>,
+}
+
+impl Inputs<'_> {
+    fn revision(&self, generation: u64) -> PolicyRevision<'_> {
+        PolicyRevision {
+            generation,
+            inputs: PolicyInputs {
+                versions: &self.versions,
+                grants: &self.grants,
+                restrictions: &self.restrictions,
+            },
+        }
+    }
+}
+
+fn invalid(error: impl fmt::Display) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, error.to_string())
+}
+
+fn timestamp(time: DateTime<Utc>) -> String {
+    time.to_rfc3339_opts(SecondsFormat::Secs, true)
+}
+
+fn policy_time(time: DateTime<Utc>) -> DateTime<Utc> {
+    // B.5 policy instants have second precision, including on replay.
+    DateTime::from_timestamp(time.timestamp(), 0).expect("valid UTC instant")
+}
+
+fn text(value: &Value) -> &str {
+    value.as_str().unwrap_or_default()
+}
+
+fn count(value: &Value) -> Option<BigUint> {
+    value.as_number()?.to_string().parse().ok()
+}
+
+#[cfg(test)]
+mod tests;

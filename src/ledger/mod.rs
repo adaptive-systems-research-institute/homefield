@@ -7,7 +7,7 @@ mod history;
 mod storage;
 mod verify;
 
-use std::{io, path::Path, time::SystemTime};
+use std::{borrow::Cow, io, path::Path, time::SystemTime};
 
 use chrono::{DateTime, SecondsFormat, TimeDelta, Utc};
 use serde_json::{Value, json};
@@ -16,7 +16,7 @@ use ssh_key::PrivateKey;
 use crate::{
     authority::{
         canonical::{document_hash, null_unrepresentable_numbers, request_hash},
-        signatures::{AuthenticatedDocument, SignerList},
+        signatures::{AuthenticatedDocument, LedgerKey, SignerList},
     },
     estate::snapshot::Snapshot,
     formats::{Document, FormatError, Kind},
@@ -39,7 +39,7 @@ pub use export::{D3fendTactic, export_a9, export_ocsf};
 pub use verify::{Checkpoint, HeadComparison, VerifiedLedger, verify_ledger};
 
 use copy::RecordCopy;
-use history::History;
+use history::{ENDED_PASS, History};
 use storage::Storage;
 
 pub struct GateRequest<'a, const SHADOW: bool = false> {
@@ -56,7 +56,8 @@ pub struct GateRequest<'a, const SHADOW: bool = false> {
 pub struct Ledger<'a> {
     storage: Storage,
     history: History,
-    signers: &'a SignerList,
+    signers: Option<Cow<'a, SignerList>>,
+    public_key: LedgerKey,
     key: PrivateKey,
     write_failed: bool,
     record_copy: Option<RecordCopy>,
@@ -66,15 +67,23 @@ impl<'a> Ledger<'a> {
     /// The directory must already exist on a local filesystem and be reserved
     /// for evidence. Its owner supplies the separately configured evidence key.
     pub fn open(directory: &Path, signers: &'a SignerList, key: PrivateKey) -> io::Result<Self> {
-        signers
-            .ledger_key()
-            .check_private_key(&key)
-            .map_err(invalid)?;
-        let (storage, history) = Storage::open(directory, signers.ledger_key())?;
+        let mut ledger = Self::open_with_key(directory, signers.ledger_key(), key)?;
+        ledger.signers = Some(Cow::Borrowed(signers));
+        Ok(ledger)
+    }
+
+    pub(crate) fn open_with_key(
+        directory: &Path,
+        public_key: &LedgerKey,
+        key: PrivateKey,
+    ) -> io::Result<Self> {
+        public_key.check_private_key(&key).map_err(invalid)?;
+        let (storage, history) = Storage::open(directory, public_key)?;
         Ok(Self {
             storage,
             history,
-            signers,
+            signers: None,
+            public_key: public_key.clone(),
             key,
             write_failed: false,
             record_copy: None,
@@ -90,16 +99,24 @@ impl<'a> Ledger<'a> {
         key: PrivateKey,
         defaults: AuthenticatedDocument<'_>,
     ) -> io::Result<Self> {
+        let mut ledger = Self::open(directory, signers, key)?;
+        ledger.configure_record_copy(defaults)?;
+        Ok(ledger)
+    }
+
+    pub(crate) fn configure_record_copy(
+        &mut self,
+        defaults: AuthenticatedDocument<'_>,
+    ) -> io::Result<()> {
         let defaults = defaults.document();
         if defaults.kind() != Kind::Defaults {
             return Err(invalid(
                 "record_copy configuration requires active defaults",
             ));
         }
-        let mut ledger = Self::open(directory, signers, key)?;
-        ledger.record_copy = RecordCopy::from_defaults(defaults, ledger.storage.path())?;
-        ledger.retry_record_copies();
-        Ok(ledger)
+        self.record_copy = RecordCopy::from_defaults(defaults, self.storage.path())?;
+        self.retry_record_copies();
+        Ok(())
     }
 
     pub fn copy_status(&self) -> Option<CopyStatus> {
@@ -111,8 +128,23 @@ impl<'a> Ledger<'a> {
     /// Retry copying durable evidence. This cannot execute or retry an action.
     pub fn retry_record_copies(&mut self) -> Option<CopyStatus> {
         let copy = self.record_copy.as_mut()?;
-        copy.retry(&self.storage, &self.history, self.signers.ledger_key());
+        copy.retry(&self.storage, &self.history, &self.public_key);
         Some(copy.status(&self.history))
+    }
+
+    pub(crate) fn install_signers(&mut self, signers: SignerList) {
+        self.signers = Some(Cow::Owned(signers));
+    }
+
+    #[cfg(test)]
+    pub(crate) fn fail_directory_sync(&mut self) {
+        self.storage.fail_at = Some(storage::Fault::DirectorySync);
+    }
+
+    fn signers(&self) -> io::Result<&SignerList> {
+        self.signers
+            .as_deref()
+            .ok_or_else(|| invalid("no verified signer list"))
     }
 
     pub fn records(&self) -> &[Document] {
@@ -126,12 +158,12 @@ impl<'a> Ledger<'a> {
     }
 
     /// Evaluate the pure gate and return the signed, durable A.9 record.
-    pub fn decide<'inputs, const SHADOW: bool>(
+    pub fn decide<'inputs, 'estate: 'inputs, const SHADOW: bool>(
         &mut self,
         input: GateRequest<'inputs, SHADOW>,
         attribution: &Attribution<'_>,
-        read_snapshot: impl FnOnce() -> Result<Option<&'inputs Snapshot>, FormatError>,
-        read_finding: impl FnMut(&str) -> Option<(&'inputs Document, &'inputs str)>,
+        read_snapshot: impl FnOnce() -> Result<Option<&'estate Snapshot>, FormatError>,
+        mut read_finding: impl FnMut(&str) -> Option<(&'estate Document, &'estate str)>,
     ) -> io::Result<Document> {
         self.require_writable()?;
         let asking = input.asking;
@@ -143,6 +175,11 @@ impl<'a> Ledger<'a> {
             request: input.request,
             runtime: input.runtime,
         };
+        // The facts can outlive the compiled policy prepared for this pass.
+        let read_snapshot =
+            || -> Result<Option<&'inputs Snapshot>, FormatError> { read_snapshot() };
+        let read_finding =
+            |id: &str| -> Option<(&'inputs Document, &'inputs str)> { read_finding(id) };
         let mut document = if let Some(hash) = asking
             && gate_input.checked_policy().is_ok()
         {
@@ -189,6 +226,20 @@ impl<'a> Ledger<'a> {
             }
         }
         document["request_hash"] = request_hash(&document).map_err(invalid)?.into();
+        // An advice or refusal ends a matching approval pass. Put the
+        // reference in the signed decision's reasons so restart can close the
+        // same question without adding fields to the A.9 envelope.
+        if let Some(asking) = asking
+            && matches!(string(&document["outcome"]), "advise" | "refuse")
+            && self.history.asking(asking).is_ok_and(|asked| {
+                asked["shadow"] == SHADOW && asked["request_hash"] == document["request_hash"]
+            })
+        {
+            document["reasons"]
+                .as_array_mut()
+                .expect("decision reasons")
+                .push(json!(format!("{ENDED_PASS}{asking}")));
+        }
         let hash = document_hash(&document).map_err(invalid)?;
         let mut fields = json!({"document": document});
         attribution.add_fields(&mut fields);
@@ -288,7 +339,7 @@ impl<'a> Ledger<'a> {
             }
             Transition::Answer(answer) => {
                 let asking = self.history.asking(string(&answer.value()["decision"]))?;
-                self.signers
+                self.signers()?
                     .verify_approval(answer, approvers(asking))
                     .map_err(invalid)?;
                 None
@@ -336,7 +387,7 @@ impl<'a> Ledger<'a> {
             answers.push(ApprovalEvidence {
                 document,
                 signature_verified: self
-                    .signers
+                    .signers()?
                     .verify_approval(&signed, approvers(asked))
                     .is_ok(),
                 before_asking_deadline: time(&value["recorded"])?
@@ -346,7 +397,7 @@ impl<'a> Ledger<'a> {
         Ok(answers)
     }
 
-    fn require_writable(&self) -> io::Result<()> {
+    pub(crate) fn require_writable(&self) -> io::Result<()> {
         if self.write_failed {
             return Err(io::Error::other(
                 "ledger writer failed and must be reopened",
@@ -374,13 +425,12 @@ impl<'a> Ledger<'a> {
             .expect("event envelope")
             .extend(fields.as_object().expect("event payload").clone());
         record["signature"] = self
-            .signers
-            .ledger_key()
+            .public_key
             .sign_evidence(&self.key, &record)
             .map_err(invalid)?
             .into();
         let record = Document::from_value(record, Kind::Evidence).map_err(invalid)?;
-        verify::check_key_separation(record.value(), self.signers.ledger_key())?;
+        verify::check_key_separation(record.value(), &self.public_key)?;
         self.history.check(record.value())?;
         let encoded = record.value().to_string();
         if let Err(error) = self.storage.append(sequence, encoded.as_bytes()) {

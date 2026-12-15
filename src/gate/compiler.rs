@@ -451,7 +451,7 @@ pub(crate) fn compile_projection<'schema, const SHADOW: bool>(
     )
 }
 
-fn versioned(kind: Kind) -> bool {
+pub(crate) fn versioned(kind: Kind) -> bool {
     matches!(
         kind,
         Kind::Defaults | Kind::Signers | Kind::ActionType | Kind::FindingClass | Kind::Property
@@ -485,7 +485,7 @@ fn select<'a>(
     Ok(())
 }
 
-fn grant_state(
+pub(crate) fn grant_state(
     document: &Document,
     mut status: GrantStatus,
     restrictions: &[Restriction<'_>],
@@ -509,10 +509,11 @@ fn grant_state(
             status = GrantStatus::Paused;
         }
     }
-    Ok(GrantState {
-        status,
-        expires: instant(&document.value()["expires"]),
-    })
+    let expires = instant(&document.value()["expires"]);
+    if status != GrantStatus::Revoked && decided >= expires {
+        status = GrantStatus::Expired;
+    }
+    Ok(GrantState { status, expires })
 }
 
 struct Rules<'schema> {

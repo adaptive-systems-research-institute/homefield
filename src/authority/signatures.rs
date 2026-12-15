@@ -126,18 +126,23 @@ impl LedgerKey {
     }
 }
 
+#[derive(Clone)]
 struct Person {
     key: PublicKey,
     rules: bool,
     approvals: bool,
 }
 
-/// A rules document whose signatures met the quorum at admission.
-/// The policy store separately controls activation, replacement and expiry.
+/// A verified rules document. An admitted proposal may still be below quorum
+/// and is only eligible for policy evaluation after activation.
 #[derive(Clone, Copy, Debug)]
 pub struct AuthenticatedDocument<'a>(&'a Document);
 
 impl<'a> AuthenticatedDocument<'a> {
+    pub(crate) fn from_store(document: &'a Document) -> Self {
+        Self(document)
+    }
+
     pub fn document(self) -> &'a Document {
         self.0
     }
@@ -145,6 +150,7 @@ impl<'a> AuthenticatedDocument<'a> {
 
 /// An authenticated A.10 signer list. The installer or the preceding list
 /// must authorize it before its keys are usable.
+#[derive(Clone)]
 pub struct SignerList {
     people: BTreeMap<String, Person>,
     ledger_key: LedgerKey,
@@ -200,6 +206,10 @@ impl SignerList {
         &self.ledger_key
     }
 
+    pub(crate) fn contains_person(&self, id: &str) -> bool {
+        self.people.contains_key(id)
+    }
+
     /// Retain proof of the signature check for a later candidate compilation.
     /// Use the defaults in force at admission, including for a replacement.
     pub fn authenticate_rules<'a>(
@@ -243,6 +253,14 @@ impl SignerList {
 
     /// A partially signed grant can have a valid signature below quorum.
     pub fn count_rule_signatures(&self, document: &Document) -> Result<usize, SignatureError> {
+        self.valid_rule_signatures(document)
+            .map(|entries| entries.len())
+    }
+
+    pub(crate) fn valid_rule_signatures<'a>(
+        &self,
+        document: &'a Document,
+    ) -> Result<BTreeMap<&'a str, &'a str>, SignatureError> {
         let kind = document.kind();
         if !matches!(
             kind,
@@ -259,7 +277,7 @@ impl SignerList {
         let candidates = signature_entries(document)?;
         let content = canonical_document(document.value())?;
         let named = (kind == Kind::Grant).then(|| array(document.value(), "signers"));
-        let mut valid = 0;
+        let mut valid = BTreeMap::new();
         for (id, armored) in candidates {
             let Some(person) = self.people.get(id).filter(|person| person.rules) else {
                 continue;
@@ -267,7 +285,7 @@ impl SignerList {
             if named.is_none_or(|names| names.iter().any(|name| name.as_str() == Some(id)))
                 && verify(&person.key, &content, armored).is_ok()
             {
-                valid += 1;
+                valid.insert(id, armored);
             }
         }
         Ok(valid)
