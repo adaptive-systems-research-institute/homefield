@@ -36,21 +36,24 @@ pub enum RequestInput<'a> {
     Decoded(&'a Value),
 }
 
+#[derive(Debug)]
 pub enum PolicyUnavailable {
     Catalog,
     Defaults,
     Locks,
     Signers,
+    Grant(String),
     Compilation(CompileError),
 }
 
 impl PolicyUnavailable {
-    fn reason(&self) -> String {
+    pub(crate) fn reason(&self) -> String {
         match self {
             Self::Catalog => "the catalog could not be read".into(),
             Self::Defaults => "the defaults could not be read".into(),
             Self::Locks => "the locks could not be read".into(),
             Self::Signers => "the signer list could not be read".into(),
+            Self::Grant(id) => format!("the grant {id} could not be read"),
             Self::Compilation(error) => format!("the policy could not be compiled: {error}"),
         }
     }
