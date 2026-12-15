@@ -93,6 +93,16 @@ pub fn evaluate_reach<'a>(
     }
 
     let snapshot = read_snapshot().map_err(ReachRefusal::InvalidFacts)?;
+    let (target, reach) = resolve_reach(request, action_type, now, snapshot)?;
+    Ok(ReachStage::Ready { target, reach })
+}
+
+pub(super) fn resolve_reach<'a>(
+    request: &Document,
+    action_type: &Document,
+    now: DateTime<Utc>,
+    snapshot: Option<&'a Snapshot>,
+) -> Result<(ResolvedTarget<'a>, Reach), ReachRefusal> {
     let request = request.value();
     let action = action_type.value();
     let arguments = action["arguments"]
@@ -138,7 +148,7 @@ pub fn evaluate_reach<'a>(
             .expect("validated nonnegative integer");
         *count += extra;
     }
-    Ok(ReachStage::Ready { target, reach })
+    Ok((target, reach))
 }
 
 fn registered_reach(

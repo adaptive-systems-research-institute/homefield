@@ -5,7 +5,9 @@ use std::{
     fmt,
 };
 
-use cedar_policy::{Authorizer, Policy, PolicyId, PolicySet, Response, ValidationMode, Validator};
+use cedar_policy::{
+    Authorizer, Policy, PolicyId, PolicySet, Request, Response, ValidationMode, Validator,
+};
 use chrono::{DateTime, Utc};
 use num_bigint::BigUint;
 use serde_json::json;
@@ -18,7 +20,7 @@ use crate::{
         },
         signatures::AuthenticatedDocument,
     },
-    catalog::ActionType,
+    catalog::{ActionType, Catalog},
     formats::{Document, Kind, Value},
 };
 
@@ -81,15 +83,24 @@ pub struct RuleOrigin {
     pub kind: RuleKind,
     /// The level granted or the ceiling. For NoEndAtExpiry, the excluded level.
     pub level: Level,
+    pub(super) condition_label: Option<String>,
+}
+
+impl RuleOrigin {
+    pub(super) fn raises(&self) -> bool {
+        matches!(self.kind, RuleKind::Default | RuleKind::Grant)
+    }
 }
 
 /// Only the shadow entry point can create a policy that uses proposals.
 #[derive(Debug)]
 pub struct CompiledPolicy<'schema, const SHADOW: bool = false> {
-    facts: &'schema FactSchema,
+    pub(super) facts: &'schema FactSchema,
+    pub(super) catalog: Catalog,
+    pub(super) defaults: Document,
+    pub(super) decided: DateTime<Utc>,
     policies: PolicySet,
     index: BTreeMap<String, RuleOrigin>,
-    actions: Vec<String>,
     limits: BTreeMap<String, RateLimit>,
     member_hashes: Vec<String>,
     policy_digest: String,
@@ -151,14 +162,21 @@ impl<const SHADOW: bool> CompiledPolicy<'_, SHADOW> {
         facts: &PolicyFacts<'_>,
         level: Level,
     ) -> Result<Response, FactError> {
+        let request = self.prepare_candidate(target, facts, "condition", level as i64)?;
+        Ok(self.authorize(target, &request))
+    }
+
+    pub(super) fn prepare_candidate(
+        &self,
+        target: &FactSnapshot<'_>,
+        facts: &PolicyFacts<'_>,
+        requester: &str,
+        level: i64,
+    ) -> Result<Request, FactError> {
         if !std::ptr::eq(self.facts, target.schema) {
             return Err(FactError("policy and target use different schemas".into()));
         }
-        if !self
-            .actions
-            .iter()
-            .any(|action| action == facts.action_type)
-        {
+        if self.catalog.action(facts.action_type).is_none() {
             return Err(FactError(format!(
                 "unknown action type {:?}",
                 facts.action_type
@@ -174,15 +192,31 @@ impl<const SHADOW: bool> CompiledPolicy<'_, SHADOW> {
                 .then_some(id)
             })
             .collect();
-        let request = self.facts.policy_request(json!({
-            "level": level as i64,
-            "action_type": facts.action_type,
-            "band": facts.band as i64,
-            "strength": facts.strength as i64,
-            "reach_known": facts.reach_known,
-            "reached_limits": reached,
-        }))?;
-        Ok(Authorizer::new().is_authorized(&request, &self.policies, &target.entities))
+        self.facts.policy_request(
+            requester,
+            json!({
+                "level": level,
+                "action_type": facts.action_type,
+                "band": facts.band as i64,
+                "strength": facts.strength as i64,
+                "reach_known": facts.reach_known,
+                "reached_limits": reached,
+            }),
+        )
+    }
+
+    pub(super) fn authorize(&self, target: &FactSnapshot<'_>, request: &Request) -> Response {
+        Authorizer::new().is_authorized(request, &self.policies, &target.entities)
+    }
+
+    pub(super) fn has_rate_limit(&self, action_type: &str) -> bool {
+        self.limits
+            .values()
+            .any(|limit| limit.action_type == action_type)
+    }
+
+    pub(super) fn pause_restricted(&self) -> bool {
+        self.index.values().any(|rule| rule.kind == RuleKind::Pause)
     }
 }
 
@@ -315,11 +349,25 @@ fn compile_selected<'schema, const SHADOW: bool>(
     member_hashes.sort_unstable();
     let policy_digest =
         sha256(canonical_hash_list(member_hashes.iter().map(String::as_str)).as_bytes());
+    let defaults = documents[&(Kind::Defaults.as_str(), "")].clone();
+    let catalog = Catalog::from_policy_projection(
+        documents
+            .values()
+            .copied()
+            .filter(|document| {
+                matches!(
+                    document.kind(),
+                    Kind::ActionType | Kind::FindingClass | Kind::Property
+                )
+            })
+            .cloned(),
+    )
+    .map_err(|error| CompileError(error.to_string()))?;
     let mut builder = Rules::new(facts);
     for document in documents.into_values() {
         builder.document(document, &policy_digest)?;
     }
-    builder.finish(member_hashes, policy_digest)
+    builder.finish(member_hashes, policy_digest, catalog, defaults, decided)
 }
 
 fn versioned(kind: Kind) -> bool {
@@ -389,7 +437,6 @@ fn grant_state(
 struct Rules<'schema> {
     facts: &'schema FactSchema,
     rules: BTreeMap<String, (String, RuleOrigin, Option<String>)>,
-    actions: Vec<String>,
     limits: BTreeMap<String, RateLimit>,
 }
 
@@ -398,7 +445,6 @@ impl<'schema> Rules<'schema> {
         Self {
             facts,
             rules: BTreeMap::new(),
-            actions: Vec::new(),
             limits: BTreeMap::new(),
         }
     }
@@ -414,9 +460,9 @@ impl<'schema> Rules<'schema> {
                         Strength::Corroborated,
                         Strength::Single,
                     ] {
-                        let level = level(&value["matrix"][band.as_str()][strength_name(strength)]);
+                        let level = level(&value["matrix"][band.as_str()][strength.as_str()]);
                         self.rule(
-                            format!("default:{}:{}", band.as_str(), strength_name(strength)),
+                            format!("default:{}:{}", band.as_str(), strength.as_str()),
                             origin(&hash, RuleKind::Default, level),
                             format!("context.level <= {} && context.band == {} && context.strength == {}", level as i64, band as i64, strength as i64),
                             None,
@@ -464,7 +510,6 @@ impl<'schema> Rules<'schema> {
                 let action = ActionType::from_authenticated(document.clone())
                     .map_err(|error| CompileError(error.to_string()))?;
                 let id = string(&value["id"]);
-                self.actions.push(id.into());
                 if action.has_nothing_to_end() {
                     self.rule(
                         format!("no_end_at_expiry:{id}"),
@@ -530,9 +575,11 @@ impl<'schema> Rules<'schema> {
         if let Some(actions) = lock.get("action_types") {
             selectors.push(action_selector(actions));
         }
+        let mut provenance = origin(hash, RuleKind::Lock, ceiling);
+        provenance.condition_label = lock["id"].as_str().map(str::to_owned);
         self.rule(
             id,
-            origin(hash, RuleKind::Lock, ceiling),
+            provenance,
             selectors.join(" && "),
             lock["scope"].as_str(),
             None,
@@ -540,9 +587,11 @@ impl<'schema> Rules<'schema> {
     }
 
     fn protect(&mut self, id: String, hash: &str, scope: &str) -> Result<(), CompileError> {
+        let mut provenance = origin(hash, RuleKind::Protection, Level::A1);
+        provenance.condition_label = Some(scope.into());
         self.rule(
             id,
-            origin(hash, RuleKind::Protection, Level::A1),
+            provenance,
             "context.level > 1".into(),
             Some(scope),
             None,
@@ -583,10 +632,7 @@ impl<'schema> Rules<'schema> {
         scope: Option<&str>,
         digest: Option<&str>,
     ) -> Result<(), CompileError> {
-        let effect = match origin.kind {
-            RuleKind::Default | RuleKind::Grant => "permit",
-            _ => "forbid",
-        };
+        let effect = if origin.raises() { "permit" } else { "forbid" };
         let snapshot = digest
             .map(|digest| format!("@source_policy({})\n", json!(digest)))
             .unwrap_or_default();
@@ -612,6 +658,9 @@ impl<'schema> Rules<'schema> {
         self,
         member_hashes: Vec<String>,
         policy_digest: String,
+        catalog: Catalog,
+        defaults: Document,
+        decided: DateTime<Utc>,
     ) -> Result<CompiledPolicy<'schema, SHADOW>, CompileError> {
         let mut policies = PolicySet::new();
         let mut candidate = PolicySet::new();
@@ -662,9 +711,11 @@ impl<'schema> Rules<'schema> {
         }
         Ok(CompiledPolicy {
             facts: self.facts,
+            catalog,
+            defaults,
+            decided,
             policies,
             index,
-            actions: self.actions,
             limits: self.limits,
             member_hashes,
             policy_digest,
@@ -683,6 +734,7 @@ fn origin(hash: &str, kind: RuleKind, level: Level) -> RuleOrigin {
         document_hash: hash.into(),
         kind,
         level,
+        condition_label: None,
     }
 }
 
@@ -719,14 +771,6 @@ fn strength(name: &str) -> Strength {
         "corroborated" => Strength::Corroborated,
         "mechanical" => Strength::Mechanical,
         _ => unreachable!("validated strength"),
-    }
-}
-
-fn strength_name(strength: Strength) -> &'static str {
-    match strength {
-        Strength::Single => "single",
-        Strength::Corroborated => "corroborated",
-        Strength::Mechanical => "mechanical",
     }
 }
 

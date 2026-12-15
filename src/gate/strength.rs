@@ -17,6 +17,16 @@ pub enum Strength {
     Mechanical,
 }
 
+impl Strength {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Single => "single",
+            Self::Corroborated => "corroborated",
+            Self::Mechanical => "mechanical",
+        }
+    }
+}
+
 /// The findings that count for this pass, including single-strength findings.
 /// Later value-exception evaluation can use these same documents.
 #[derive(Debug)]

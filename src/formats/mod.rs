@@ -148,6 +148,12 @@ pub struct Document {
 }
 
 impl Document {
+    pub(crate) fn from_value(value: Value, expected: Kind) -> Result<Self, FormatError> {
+        let kind =
+            schema::validate_document(&value, Some(expected), "", schema::Mode::Operational)?;
+        Ok(Self { kind, value })
+    }
+
     pub fn kind(&self) -> Kind {
         self.kind
     }

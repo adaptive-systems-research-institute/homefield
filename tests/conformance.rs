@@ -660,3 +660,6 @@ fn runner_validates_complete_output_after_projection() {
     let error = vector.check(|_| Ok::<_, Infallible>(decision)).unwrap_err();
     assert!(error.contains("output schema: decision /id"), "{error}");
 }
+
+#[path = "support/decisions.rs"]
+mod decisions;

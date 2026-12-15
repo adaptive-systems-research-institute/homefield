@@ -259,19 +259,35 @@ impl FactSchema {
     }
 
     pub(super) fn request(&self, level: i64) -> Result<Request, FactError> {
-        self.request_with_context(r#"Action::"evaluate""#, json!({"level": level}))
+        self.request_with_context(
+            "condition",
+            r#"Action::"evaluate""#,
+            json!({"level": level}),
+        )
     }
 
-    pub(super) fn policy_request(&self, values: Value) -> Result<Request, FactError> {
-        self.request_with_context(r#"Action::"policy""#, values)
+    pub(super) fn policy_request(
+        &self,
+        requester: &str,
+        values: Value,
+    ) -> Result<Request, FactError> {
+        self.request_with_context(requester, r#"Action::"policy""#, values)
     }
 
-    fn request_with_context(&self, action: &str, values: Value) -> Result<Request, FactError> {
+    fn request_with_context(
+        &self,
+        requester: &str,
+        action: &str,
+        values: Value,
+    ) -> Result<Request, FactError> {
         let action: EntityUid = action.parse().expect("built-in action");
         let context = Context::from_json_value(values, Some((&self.cedar, &action)))
             .map_err(|error| FactError(error.to_string()))?;
         Request::new(
-            r#"Agent::"condition""#.parse().expect("condition agent"),
+            EntityUid::from_type_name_and_id(
+                "Agent".parse().expect("requester entity type"),
+                requester.parse().expect("Cedar entity ID"),
+            ),
             action,
             r#"Asset::"condition""#.parse().expect("condition asset"),
             context,

@@ -1,0 +1,585 @@
+//! Pure first-pass evaluation and the A.4 decision projection.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use cedar_policy::{AuthorizationError, Decision as CedarDecision, Response};
+use chrono::{DateTime, SecondsFormat, TimeDelta, Utc};
+use serde_json::{Number, json};
+
+use crate::{
+    authority::canonical::{canonical_document, request_hash},
+    catalog::Recheck,
+    estate::snapshot::{ResolvedTarget, Snapshot},
+    formats::{Document, FormatError, Kind, Value, decode_signing_draft, identifier},
+};
+
+use super::{
+    compiler::{CompileError, CompiledPolicy, PolicyFacts, RuleKind, RuleOrigin},
+    conditions::{ConditionFailure, ConditionUse, ConditionValue, Level, classify},
+    facts::FactSnapshot,
+    reach::{Reach, ReachRefusal, resolve_reach},
+    regret::{BandThresholds, Regret, duration_seconds, grade_regret},
+    strength::{Strength, count_findings},
+};
+
+/// Issued exactly once per pass by the gate's caller.
+pub struct DecisionId(String);
+
+impl DecisionId {
+    pub fn new(value: String) -> Option<Self> {
+        identifier(&value).then_some(Self(value))
+    }
+}
+
+pub enum RequestInput<'a> {
+    Yaml(&'a str),
+    Decoded(&'a Value),
+}
+
+pub enum PolicyUnavailable {
+    Catalog,
+    Defaults,
+    Locks,
+    Signers,
+    Compilation(CompileError),
+}
+
+impl PolicyUnavailable {
+    fn reason(&self) -> String {
+        match self {
+            Self::Catalog => "the catalog could not be read".into(),
+            Self::Defaults => "the defaults could not be read".into(),
+            Self::Locks => "the locks could not be read".into(),
+            Self::Signers => "the signer list could not be read".into(),
+            Self::Compilation(error) => format!("the policy could not be compiled: {error}"),
+        }
+    }
+}
+
+pub struct RuntimeSnapshot<'a> {
+    /// A missing switch value is unreadable.
+    pub pause: Option<bool>,
+    /// Count for the requested action type in this pass's live or shadow state.
+    pub hourly_count: Option<u64>,
+    pub ledger_writable: bool,
+    pub rechecks: &'a BTreeMap<String, Recheck>,
+}
+
+pub struct DecisionInput<'a, const SHADOW: bool = false> {
+    pub id: DecisionId,
+    pub now: DateTime<Utc>,
+    pub policy: Result<&'a CompiledPolicy<'a, SHADOW>, PolicyUnavailable>,
+    pub request: RequestInput<'a>,
+    pub runtime: RuntimeSnapshot<'a>,
+}
+
+#[derive(Debug)]
+enum Refusal {
+    PolicyUnreadable,
+    InvalidRequest,
+    UnknownActionType,
+    Facts,
+    Precondition,
+    Ledger,
+    Error,
+}
+
+impl Refusal {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::PolicyUnreadable => "policy_unreadable",
+            Self::InvalidRequest => "invalid_request",
+            Self::UnknownActionType => "unknown_action_type",
+            Self::Facts => "facts",
+            Self::Precondition => "precondition",
+            Self::Ledger => "ledger",
+            Self::Error => "error",
+        }
+    }
+
+    fn with(self, reason: impl ToString) -> (Self, String) {
+        (self, reason.to_string())
+    }
+}
+
+/// Evaluate already captured inputs. The readers expose only snapshot data and
+/// must perform no I/O. A missing estate is unreadable. An estate format error
+/// means its data was read but fails the schema.
+pub fn decide<'a, const SHADOW: bool>(
+    input: DecisionInput<'a, SHADOW>,
+    read_snapshot: impl FnOnce() -> Result<Option<&'a Snapshot>, FormatError>,
+    read_finding: impl FnMut(&str) -> Option<(&'a Document, &'a str)>,
+) -> Value {
+    let policy = match input.policy {
+        Ok(policy) if policy.decided == input.now => Ok(policy),
+        Ok(_) => Err("the compiled policy is for a different decision time".into()),
+        Err(error) => Err(error.reason()),
+    };
+    // From here the request can be decoded for the evidence projection. A
+    // failed policy read still takes precedence over any request failure.
+    let decoded = match input.request {
+        RequestInput::Yaml(source) => decode_signing_draft(source),
+        RequestInput::Decoded(value) => Ok(value.clone()),
+    };
+    let request = decoded.as_ref().unwrap_or(&Value::Null);
+    let mut decision = json!({
+        "kind": "decision",
+        "spec": "adf/0.1",
+        "id": input.id.0,
+        "request_hash": request_hash(request).ok(),
+        "action_type": request["action_type"],
+        "target": request["target"],
+        "arguments": request["arguments"],
+        "findings": request["findings"],
+        "requested_by": request["requested_by"],
+        "decided": time(input.now),
+        "shadow": SHADOW,
+        "computed": null,
+        "raised_by": [],
+        "lowered_by": [],
+        "errors": [],
+        "outcome": "refuse",
+        "autonomy": null,
+        "refusal": null,
+        "lease": null,
+        "approval": null,
+        "approvals": [],
+        "valid_until": null,
+        "policy_digest": null,
+        "compiled_digest": null,
+        "reasons": []
+    });
+    let result = match policy {
+        Err(reason) => Err(Refusal::PolicyUnreadable.with(reason)),
+        Ok(policy) => {
+            decision["policy_digest"] = json!(policy.policy_digest());
+            decision["compiled_digest"] = json!(policy.compiled_digest());
+            evaluate(
+                policy,
+                decoded,
+                &input.runtime,
+                read_snapshot,
+                read_finding,
+                &mut decision,
+            )
+        }
+    };
+    if let Err((refusal, reason)) = result {
+        decision["refusal"] = json!(refusal.code());
+        decision["reasons"]
+            .as_array_mut()
+            .expect("decision reasons")
+            .insert(0, json!(reason));
+    }
+    decision
+}
+
+fn evaluate<'a, const SHADOW: bool>(
+    policy: &'a CompiledPolicy<'_, SHADOW>,
+    decoded: Result<Value, FormatError>,
+    runtime: &RuntimeSnapshot<'_>,
+    read_snapshot: impl FnOnce() -> Result<Option<&'a Snapshot>, FormatError>,
+    read_finding: impl FnMut(&str) -> Option<(&'a Document, &'a str)>,
+    decision: &mut Value,
+) -> Result<(), (Refusal, String)> {
+    let now = policy.decided;
+    let raw_request = decoded.map_err(|error| Refusal::InvalidRequest.with(error))?;
+    let request = Document::from_value(raw_request, Kind::ActionRequest)
+        .map_err(|error| Refusal::InvalidRequest.with(error))?;
+    if decision["request_hash"].is_null() {
+        return Err(Refusal::InvalidRequest.with("the request has no canonical hash"));
+    }
+    let action_id = text(&request.value()["action_type"]);
+    let action = policy.catalog.action(action_id).ok_or_else(|| {
+        Refusal::UnknownActionType.with(format!("the catalog has no action type {action_id}"))
+    })?;
+    action
+        .validate_request(&request)
+        .map_err(|error| Refusal::InvalidRequest.with(error))?;
+
+    if runtime.pause != Some(false) || policy.pause_restricted() {
+        decision["outcome"] = json!("advise");
+        decision["autonomy"] = json!("A0");
+        decision["lowered_by"] = json!([{"pause_switch": true, "highest": "A0"}]);
+        if runtime.pause.is_none() {
+            decision["errors"] = json!([{"input": "pause_switch", "error": "unreadable"}]);
+        }
+        decision["reasons"] = json!(["the pause switch stopped evaluation"]);
+        return Ok(());
+    }
+
+    let declaration = action.document().value();
+    let estate = read_snapshot().map_err(|error| Refusal::Facts.with(error))?;
+    let (target, reach) =
+        resolve_reach(&request, action.document(), now, estate).map_err(|error| match error {
+            ReachRefusal::InvalidRequest(error) => Refusal::InvalidRequest.with(error),
+            ReachRefusal::InvalidFacts(error) => Refusal::Facts.with(error),
+            ReachRefusal::UnreadableArgumentAsset { argument, id } => {
+                Refusal::Facts.with(format!("argument {argument} names unreadable asset {id}"))
+            }
+        })?;
+    let target_facts = policy
+        .facts
+        .snapshot(target)
+        .map_err(|error| Refusal::Facts.with(error))?;
+    let counted = count_findings(&policy.catalog, &request, target, read_finding);
+    let strength = counted.strength(estate, now, runtime.rechecks);
+    let thresholds = BandThresholds::from_authenticated_defaults(&policy.defaults)
+        .expect("the compiled policy carries validated defaults");
+    let regret = grade_regret(action, target, &reach, &counted, strength, &thresholds);
+    let band = regret.predicate.band();
+    let computed = computed(target, &reach, strength, &regret);
+    canonical_document(&computed).map_err(|error| Refusal::Facts.with(error))?;
+    let inputs = PolicyFacts {
+        action_type: action_id,
+        band,
+        strength,
+        reach_known: reach.count().is_some(),
+        hourly_count: runtime.hourly_count,
+    };
+    let requester = text(&request.value()["requested_by"]);
+    // At 0 no forbid masks the matching permits in Cedar's reasons, and
+    // the A0 default can match. At 4 even an A3 lock can be attributed.
+    // Only requests at levels 3, 2 and 1 can determine the outcome.
+    let candidates = [3, 2, 1, 0, 4]
+        .into_iter()
+        .map(|level| {
+            policy
+                .prepare_candidate(&target_facts, &inputs, requester, level)
+                .map(|request| (level, request))
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| Refusal::Facts.with(error))?;
+
+    check_preconditions(&target_facts, declaration)?;
+
+    let mut evidence = RuleEvidence::default();
+    let responses = candidates
+        .iter()
+        .map(|(level, request)| (*level, policy.authorize(&target_facts, request)));
+    let level = evidence.collect(policy.rule_index(), &target_facts, responses);
+    let has_rate_limit = policy.has_rate_limit(action_id);
+    let (mut errors, diagnostic_notes) = evidence.errors(policy.rule_index());
+    if has_rate_limit && runtime.hourly_count.is_none() {
+        errors.push(json!({"input": "rate_limit_count", "error": "unreadable"}));
+    }
+    decision["errors"] = json!(errors);
+    decision["reasons"] = json!(diagnostic_notes);
+    let level = level.map_err(|reason| Refusal::Error.with(reason))?;
+
+    if declaration["changes_state"] == true && !runtime.ledger_writable {
+        return Err(Refusal::Ledger.with("the evidence ledger cannot be written"));
+    }
+
+    let defaults = policy.defaults.value();
+    let mut approval = Value::Null;
+    let mut valid_until = Value::Null;
+    let outcome = match level {
+        Level::A0 => "advise",
+        Level::A1 => {
+            approval = defaults["approval"][band.as_str()].clone();
+            approval["expires"] = expiry(now, text(&approval["deadline"]))?.into();
+            "require_approval"
+        }
+        Level::A2 | Level::A3 => {
+            valid_until = expiry(now, text(&defaults["decision_valid_for"]))?.into();
+            "allow"
+        }
+    };
+
+    let (raised, lowered) = evidence.rules(policy.rule_index());
+    let mut reasons = vec![regret.predicate.explanation().to_owned()];
+    if has_rate_limit {
+        reasons.push(match runtime.hourly_count {
+            Some(count) => {
+                format!("the hourly count for {action_id} was {count} before this decision")
+            }
+            None => {
+                format!("the hourly count for {action_id} was unreadable and treated as reached")
+            }
+        });
+    }
+    reasons.extend(diagnostic_notes);
+    decision["computed"] = computed;
+    decision["raised_by"] = json!(raised);
+    decision["lowered_by"] = json!(lowered);
+    decision["outcome"] = json!(outcome);
+    decision["autonomy"] = json!(level.as_str());
+    decision["lease"] = if level != Level::A0 && declaration["lease"] != "none" {
+        declaration["lease"].clone()
+    } else {
+        Value::Null
+    };
+    decision["approval"] = approval;
+    decision["valid_until"] = valid_until;
+    decision["reasons"] = json!(reasons);
+    Ok(())
+}
+
+fn check_preconditions(
+    target: &FactSnapshot<'_>,
+    declaration: &Value,
+) -> Result<(), (Refusal, String)> {
+    for condition in declaration["preconditions"]
+        .as_array()
+        .expect("validated preconditions")
+    {
+        let condition = text(condition);
+        let compiled = target
+            .schema
+            .compile(condition, ConditionUse::Precondition)
+            .map_err(|error| {
+                Refusal::Precondition.with(format!("precondition {condition:?}: {error}"))
+            })?;
+        let result = compiled
+            .evaluate(target, Level::A0)
+            .map_err(|error| Refusal::Precondition.with(error))?;
+        if result.value != ConditionValue::True {
+            let explanation = result
+                .failure
+                .as_ref()
+                .map_or("false", ConditionFailure::code);
+            return Err(
+                Refusal::Precondition.with(format!("precondition {condition:?}: {explanation}"))
+            );
+        }
+    }
+    Ok(())
+}
+
+#[derive(Default)]
+struct RuleEvidence {
+    matched: BTreeSet<String>,
+    failed: BTreeMap<String, ConditionFailure>,
+}
+
+impl RuleEvidence {
+    fn collect(
+        &mut self,
+        index: &BTreeMap<String, RuleOrigin>,
+        target: &FactSnapshot<'_>,
+        responses: impl IntoIterator<Item = (i64, Response)>,
+    ) -> Result<Level, String> {
+        let mut allowed = BTreeSet::new();
+        let mut unidentified = BTreeSet::new();
+        for (level, response) in responses {
+            for id in response.diagnostics().reason() {
+                let id: &str = id.as_ref();
+                if index.contains_key(id) {
+                    self.matched.insert(id.to_owned());
+                } else {
+                    unidentified.insert(id.to_owned());
+                }
+            }
+            for AuthorizationError::PolicyEvaluationError(error) in response.diagnostics().errors()
+            {
+                let id: &str = error.policy_id().as_ref();
+                if index.contains_key(id) {
+                    self.failed
+                        .insert(id.to_owned(), classify(error.inner(), target));
+                } else {
+                    unidentified.insert(id.to_owned());
+                }
+            }
+            if response.decision() == CedarDecision::Allow {
+                allowed.insert(level);
+            }
+        }
+        if !unidentified.is_empty() {
+            return Err(format!(
+                "Cedar reported unrecognized rules: {}",
+                unidentified.into_iter().collect::<Vec<_>>().join(", ")
+            ));
+        }
+        Ok([Level::A3, Level::A2, Level::A1]
+            .into_iter()
+            .find(|&level| {
+                allowed.contains(&(level as i64))
+                    && self.matched.iter().any(|id| {
+                        let rule = &index[id];
+                        rule.raises() && rule.level >= level && !self.failed.contains_key(id)
+                    })
+                    && !self.failed.keys().any(|id| {
+                        let rule = &index[id];
+                        match rule.kind {
+                            RuleKind::Default | RuleKind::Grant => false,
+                            RuleKind::NoEndAtExpiry => level == rule.level,
+                            _ => level > rule.level,
+                        }
+                    })
+            })
+            .unwrap_or(Level::A0))
+    }
+
+    fn rules(&self, index: &BTreeMap<String, RuleOrigin>) -> (Vec<Value>, Vec<Value>) {
+        let raised = self
+            .matched
+            .iter()
+            .filter(|id| index[*id].raises() && !self.failed.contains_key(*id))
+            .map(|id| {
+                let rule = &index[id];
+                let (_, name) = split_rule_id(id);
+                match rule.kind {
+                    RuleKind::Default => {
+                        json!({"default": name.replace(':', "."), "level": rule.level.as_str()})
+                    }
+                    _ => json!({"grant": name, "level": rule.level.as_str()}),
+                }
+            })
+            .collect();
+        let lowered = self
+            .matched
+            .iter()
+            .chain(self.failed.keys())
+            .filter(|id| !index[*id].raises())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .map(|id| lowering(id, &index[id]))
+            .collect();
+        (raised, lowered)
+    }
+
+    fn errors(&self, index: &BTreeMap<String, RuleOrigin>) -> (Vec<Value>, Vec<String>) {
+        let mut errors = Vec::new();
+        let mut notes = Vec::new();
+        for (id, failure) in &self.failed {
+            let rule = &index[id];
+            let code = failure.code();
+            match rule.kind {
+                RuleKind::Grant => {
+                    errors.push(json!({"grant": split_rule_id(id).1, "error": code}))
+                }
+                RuleKind::Lock if rule.condition_label.is_some() => {
+                    errors.push(json!({"lock": rule.condition_label, "error": code}));
+                }
+                RuleKind::Protection => {
+                    errors.push(json!({"protected": rule.condition_label, "error": code}));
+                }
+                // A.4 has typed error entries for conditional rules. Retain
+                // diagnostics for generated unconditional rules in reasons.
+                _ => notes.push(format!("Cedar rule {id}: {code}")),
+            }
+        }
+        (errors, notes)
+    }
+}
+
+fn split_rule_id(id: &str) -> (&str, &str) {
+    id.split_once(':').expect("internal compiled rule ID")
+}
+
+fn lowering(id: &str, rule: &RuleOrigin) -> Value {
+    let (kind, name) = split_rule_id(id);
+    let highest = rule.level.as_str();
+    match kind {
+        "lock" => json!({"lock": name, "highest": highest}),
+        "action_lock" => json!({"action_type_lock": name, "highest": highest}),
+        "protected" => json!({"protected": rule.condition_label, "highest": highest}),
+        "restriction" => json!({"restriction": name, "highest": highest}),
+        "rate_limit" => json!({"rate_limit": name, "highest": highest}),
+        "no_end_at_expiry" => json!({"nothing_to_end": name, "forbids": highest}),
+        _ => unreachable!("compiled lowering rule has an A.4 representation"),
+    }
+}
+
+fn computed(
+    target: ResolvedTarget<'_>,
+    reach: &Reach,
+    strength: Strength,
+    regret: &Regret<'_>,
+) -> Value {
+    let count = reach.count().map_or(json!("unknown"), |count| {
+        Value::Number(
+            count
+                .to_string()
+                .parse::<Number>()
+                .expect("arbitrary-precision count"),
+        )
+    });
+    json!({
+        "target": target.resolved_asset(),
+        "strength": strength.as_str(),
+        "reach": {"count": count, "highest_criticality": reach.highest_criticality()},
+        "reversibility": {
+            "restore": regret.reversibility.restore.as_str(),
+            "persistence": regret.reversibility.persistence,
+            "undo_effort": regret.reversibility.undo_effort,
+            "undo_window": regret.reversibility.undo_window,
+            "residue": regret.reversibility.residue,
+        },
+        "disruption": regret.disruption,
+        "destroys_value": regret.destroys_value,
+        "band": regret.predicate.band().as_str(),
+    })
+}
+
+fn expiry(now: DateTime<Utc>, duration: &str) -> Result<String, (Refusal, String)> {
+    let delta = duration_seconds(duration)
+        .and_then(|seconds| i64::try_from(seconds).ok())
+        .and_then(TimeDelta::try_seconds);
+    delta
+        .and_then(|delta| now.checked_add_signed(delta))
+        .map(time)
+        .filter(|formatted| formatted.len() == 20)
+        .ok_or_else(|| Refusal::Error.with("the configured deadline falls outside B.5 time"))
+}
+
+fn time(instant: DateTime<Utc>) -> String {
+    instant.to_rfc3339_opts(SecondsFormat::Secs, true)
+}
+
+fn text(value: &Value) -> &str {
+    value.as_str().expect("validated string")
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+
+    use cedar_policy::{Authorizer, Policy, PolicyId, PolicySet};
+
+    use super::*;
+    use crate::gate::facts::{FactSchema, FactType};
+
+    #[test]
+    fn unattributable_error_refuses_even_when_cedar_allows() {
+        let schema = FactSchema::new([("missing", FactType::Bool)]).unwrap();
+        let target = schema.snapshot(ResolvedTarget::Unknown).unwrap();
+        let policies = PolicySet::from_policies([
+            Policy::parse(
+                Some(PolicyId::new("default:low:single")),
+                "permit(principal, action, resource);",
+            )
+            .unwrap(),
+            Policy::parse(
+                Some(PolicyId::new("unindexed")),
+                "forbid(principal, action, resource) when { resource.missing };",
+            )
+            .unwrap(),
+        ])
+        .unwrap();
+        let index = BTreeMap::from([(
+            "default:low:single".into(),
+            RuleOrigin {
+                document_hash: String::new(),
+                kind: RuleKind::Default,
+                level: Level::A3,
+                condition_label: None,
+            },
+        )]);
+        let queries = Cell::new(0);
+        let responses = [3, 2, 1, 0, 4].into_iter().map(|level| {
+            queries.set(queries.get() + 1);
+            let request = schema.request(level).unwrap();
+            let response = Authorizer::new().is_authorized(&request, &policies, &target.entities);
+            assert_eq!(response.decision(), CedarDecision::Allow);
+            assert_eq!(response.diagnostics().errors().count(), 1);
+            (level, response)
+        });
+        let error = RuleEvidence::default()
+            .collect(&index, &target, responses)
+            .unwrap_err();
+        assert_eq!(error, "Cedar reported unrecognized rules: unindexed");
+        assert_eq!(queries.get(), 5);
+    }
+}

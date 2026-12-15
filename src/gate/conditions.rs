@@ -10,12 +10,23 @@ use serde_json::{Value, json};
 use super::facts::{FactError, FactSchema, FactSnapshot};
 use crate::formats::condition;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum Level {
     A0 = 0,
     A1 = 1,
     A2 = 2,
     A3 = 3,
+}
+
+impl Level {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::A0 => "A0",
+            Self::A1 => "A1",
+            Self::A2 => "A2",
+            Self::A3 => "A3",
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -110,7 +121,6 @@ pub struct CompiledCondition<'schema> {
     schema: &'schema FactSchema,
     usage: ConditionUse,
     source: String,
-    execution_source: String,
     expression: Expression,
     warnings: Vec<String>,
 }
@@ -160,7 +170,6 @@ impl FactSchema {
             schema: self,
             usage,
             source: source.into(),
-            execution_source,
             expression,
             warnings,
         })
@@ -233,33 +242,13 @@ impl CompiledCondition<'_> {
             Ok(EvalResult::Bool(true)) => ConditionValue::True,
             Ok(EvalResult::Bool(false)) => ConditionValue::False,
             Ok(_) => return Ok(self.failed(ConditionFailure::Evaluation)),
-            Err(error) => return Ok(self.failed(self.classify(error, snapshot))),
+            Err(error) => return Ok(self.failed(classify(&error, snapshot))),
         };
         Ok(ConditionResult {
             value,
             failure: None,
             decision_error: None,
         })
-    }
-
-    fn classify(&self, error: EvaluationError, snapshot: &FactSnapshot<'_>) -> ConditionFailure {
-        // Cedar 4.15 exports the error kind and labels. The label marks the
-        // attempted read, including quoted names. Read the Cedar token from
-        // that span so an unrelated stale fact cannot change attribution.
-        if let EvaluationError::EntityAttrDoesNotExist(error) = error
-            && let Some(label) = error.labels().and_then(|mut labels| labels.next())
-            && let Some(source) = self
-                .execution_source
-                .get(label.offset()..label.offset() + label.len())
-            && let Some(name) = condition::read_attribute(source)
-        {
-            return if snapshot.stale.contains(&name) {
-                ConditionFailure::StaleFact { name }
-            } else {
-                ConditionFailure::MissingFact { name }
-            };
-        }
-        ConditionFailure::Evaluation
     }
 
     fn failed(&self, failure: ConditionFailure) -> ConditionResult {
@@ -269,6 +258,24 @@ impl CompiledCondition<'_> {
             failure: Some(failure),
         }
     }
+}
+
+pub(super) fn classify(error: &EvaluationError, snapshot: &FactSnapshot<'_>) -> ConditionFailure {
+    // Only the attempted read determines whether the missing attribute was stale.
+    if let EvaluationError::EntityAttrDoesNotExist(error) = error
+        && let Some(label) = error.labels().and_then(|mut labels| labels.next())
+        && let Some(source) = error.source_code()
+        && let Ok(span) = source.read_span(label.inner(), 0, 0)
+        && let Ok(read) = std::str::from_utf8(span.data())
+        && let Some(name) = condition::read_attribute(read)
+    {
+        return if snapshot.stale.contains(&name) {
+            ConditionFailure::StaleFact { name }
+        } else {
+            ConditionFailure::MissingFact { name }
+        };
+    }
+    ConditionFailure::Evaluation
 }
 
 #[cfg(test)]
