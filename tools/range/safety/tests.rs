@@ -144,6 +144,29 @@ fn inspection_rejects_credentials_routes_and_monitor_loss() {
 }
 
 #[test]
+fn logged_egress_deny_must_cover_the_fixture() {
+    let mut observed = cloud();
+    for field in ["targetServiceAccounts", "sourceRanges"] {
+        let restricted_value = if field == "targetServiceAccounts" {
+            json!(["unattached@fixture.invalid"])
+        } else {
+            json!(["10.31.0.0/28"])
+        };
+        observed.rules[0][field] = restricted_value;
+        let error = check_network(&observed).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "range is missing an applicable logged egress deny"
+        );
+        observed.rules[0][field] = json!([]);
+        assert!(check_network(&observed).is_ok());
+    }
+
+    observed.rules[0]["sourceRanges"] = json!(["0.0.0.0/0"]);
+    assert!(check_network(&observed).is_ok());
+}
+
+#[test]
 fn a_denial_requires_fresh_guest_and_independent_evidence() {
     let observed_at = now();
     let denied = json!({

@@ -347,7 +347,18 @@ fn check_network(cloud: &Cloud) -> Result<()> {
                             .as_array()
                             .is_some_and(|vm_tags| tags.iter().any(|tag| vm_tags.contains(tag)))
                     });
+                // The fixture VM has no service account. A catch-all deny
+                // must also cover every IPv4 source address it can use.
+                let accounts = &rule["targetServiceAccounts"];
+                let no_account_filter =
+                    accounts.is_null() || accounts.as_array().is_some_and(Vec::is_empty);
+                let sources = &rule["sourceRanges"];
+                let covers_all_sources = sources.is_null()
+                    || sources.as_array().is_some_and(Vec::is_empty)
+                    || sources == &json!(["0.0.0.0/0"]);
                 logged_deny |= covers_vm
+                    && no_account_filter
+                    && covers_all_sources
                     && rule["destinationRanges"] == json!(["0.0.0.0/0"])
                     && rule["denied"] == json!([{"IPProtocol": "all"}])
                     && rule["logConfig"]["enable"] == true;
