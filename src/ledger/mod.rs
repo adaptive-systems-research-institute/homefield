@@ -1,0 +1,356 @@
+//! Durable gate decisions and A.9 transition evidence.
+
+mod event;
+mod export;
+mod history;
+mod storage;
+
+use std::{io, path::Path, time::SystemTime};
+
+use chrono::{DateTime, SecondsFormat, TimeDelta, Utc};
+use serde_json::{Value, json};
+use ssh_key::PrivateKey;
+
+use crate::{
+    authority::{
+        canonical::{document_hash, request_hash},
+        signatures::SignerList,
+    },
+    estate::snapshot::Snapshot,
+    formats::{Document, FormatError, Kind},
+    gate::{
+        compiler::CompiledPolicy,
+        decide::{
+            self, ApprovalEvidence, ApprovalPass, DecisionId, DecisionInput, PolicyUnavailable,
+            RequestInput, RuntimeSnapshot,
+        },
+        regret::duration_seconds,
+    },
+};
+
+pub use event::{
+    Attribution, Execution, ExpiryState, Outcome, ResultKind, Transition, UndoBy, UndoHandle,
+    Verification,
+};
+pub use export::{D3fendTactic, export_a9, export_ocsf};
+
+use history::History;
+use storage::Storage;
+
+pub struct GateRequest<'a, const SHADOW: bool = false> {
+    pub now: DateTime<Utc>,
+    pub policy: Result<&'a CompiledPolicy<'a, SHADOW>, PolicyUnavailable>,
+    pub request: RequestInput<'a>,
+    pub runtime: RuntimeSnapshot<'a>,
+    /// Optional hash of the earlier asking decision. Answers come from the ledger.
+    pub asking: Option<&'a str>,
+}
+
+/// One writer owns the directory lock. Share the service behind a mutex to
+/// serialize gate passes, appends and execution between transport handlers.
+pub struct Ledger<'a> {
+    storage: Storage,
+    history: History,
+    signers: &'a SignerList,
+    key: PrivateKey,
+    write_failed: bool,
+}
+
+impl<'a> Ledger<'a> {
+    /// The directory must already exist on a local filesystem and be reserved
+    /// for evidence. Its owner supplies the separately configured evidence key.
+    pub fn open(directory: &Path, signers: &'a SignerList, key: PrivateKey) -> io::Result<Self> {
+        signers
+            .ledger_key()
+            .check_private_key(&key)
+            .map_err(invalid)?;
+        let (storage, history) = Storage::open(directory, signers.ledger_key())?;
+        Ok(Self {
+            storage,
+            history,
+            signers,
+            key,
+            write_failed: false,
+        })
+    }
+
+    pub fn records(&self) -> &[Document] {
+        &self.history.records
+    }
+
+    /// A durable allow without a durable result may have executed. This list
+    /// is for reconciliation. Opening the ledger never runs an action.
+    pub fn unresolved(&self) -> impl Iterator<Item = &Document> {
+        self.history.unresolved()
+    }
+
+    /// Evaluate the pure gate and return the signed, durable A.9 record.
+    pub fn decide<'inputs, const SHADOW: bool>(
+        &mut self,
+        input: GateRequest<'inputs, SHADOW>,
+        attribution: &Attribution<'_>,
+        read_snapshot: impl FnOnce() -> Result<Option<&'inputs Snapshot>, FormatError>,
+        read_finding: impl FnMut(&str) -> Option<(&'inputs Document, &'inputs str)>,
+    ) -> io::Result<Document> {
+        self.require_writable()?;
+        let asking = input.asking;
+        let now = input.now;
+        let gate_input = DecisionInput {
+            id: DecisionId::new(format!("d-{}", self.history.sequence())).expect("sequence ID"),
+            now,
+            policy: input.policy,
+            request: input.request,
+            runtime: input.runtime,
+        };
+        let mut document = if let Some(hash) = asking {
+            let asked = self.history.asking(hash)?;
+            if asked["shadow"] != SHADOW {
+                return Err(invalid("asking decision has a different shadow mode"));
+            }
+            let approvals = self.approvals(hash, asked)?;
+            let pass = ApprovalPass {
+                asking_decision: hash,
+                approvals: &approvals,
+            };
+            decide::decide_with_approvals(gate_input, pass, read_snapshot, read_finding)
+        } else {
+            decide::decide(gate_input, read_snapshot, read_finding)
+        };
+        // A malformed request can be refused before checking its findings.
+        // In evidence, keep only finding IDs. A rejected value has no A.4
+        // representation when it embeds a document or contains non-ID entries.
+        if !document["findings"].is_null()
+            && !document["findings"].as_array().is_some_and(|entries| {
+                entries
+                    .iter()
+                    .all(|entry| entry.as_str().is_some_and(crate::formats::identifier))
+            })
+        {
+            document["findings"] = Value::Null;
+        }
+        document["request_hash"] = request_hash(&document).map_err(invalid)?.into();
+        let hash = document_hash(&document).map_err(invalid)?;
+        let mut fields = json!({"document": document});
+        attribution.add_fields(&mut fields);
+        self.append("decided", hash.into(), now, fields)
+    }
+
+    /// The live adapter receives an allow only after the decision is durable.
+    /// The adapter remains responsible for rechecking current authority, target,
+    /// and the validity window before using any credential.
+    pub fn decide_and_execute<'inputs>(
+        &mut self,
+        input: GateRequest<'inputs>,
+        attribution: &Attribution<'_>,
+        read_snapshot: impl FnOnce() -> Result<Option<&'inputs Snapshot>, FormatError>,
+        read_finding: impl FnMut(&str) -> Option<(&'inputs Document, &'inputs str)>,
+        effect: impl FnOnce(&Value) -> io::Result<Execution>,
+    ) -> io::Result<Document> {
+        let record = self.decide(input, attribution, read_snapshot, read_finding)?;
+        let decision = &record.value()["document"];
+        if decision["outcome"] == "allow" {
+            let hash = string(&record.value()["decision"]);
+            self.execute(hash, attribution, || SystemTime::now().into(), effect)?;
+        }
+        Ok(record)
+    }
+
+    fn execute(
+        &mut self,
+        hash: &str,
+        attribution: &Attribution<'_>,
+        mut clock: impl FnMut() -> DateTime<Utc>,
+        effect: impl FnOnce(&Value) -> io::Result<Execution>,
+    ) -> io::Result<()> {
+        self.require_writable()?;
+        let decision = self.history.check_execution(hash)?;
+        let starts = clock();
+        if starts < time(&decision["decided"])? || starts >= time(&decision["valid_until"])? {
+            return Err(invalid("allow is outside its execution window"));
+        }
+        lease(decision)?;
+        let execution = effect(decision)?;
+        self.record_execution(hash, attribution, execution, clock())
+            .map_err(|error| {
+                io::Error::new(
+                    error.kind(),
+                    format!("execution result for {hash} was not committed: {error}"),
+                )
+            })?;
+        Ok(())
+    }
+
+    /// Append a known result from an execution or an independent reconciliation.
+    /// This method cannot execute or retry the action.
+    pub fn record_execution(
+        &mut self,
+        allow: &str,
+        attribution: &Attribution<'_>,
+        execution: Execution,
+        recorded: DateTime<Utc>,
+    ) -> io::Result<Document> {
+        let decision = self.history.check_execution(allow)?;
+        let executed = execution.carried_out_at;
+        if executed < time(&decision["decided"])? || executed >= time(&decision["valid_until"])? {
+            return Err(invalid(
+                "execution time is outside the allow's validity window",
+            ));
+        }
+        if recorded < executed {
+            return Err(invalid("execution evidence was recorded before the effect"));
+        }
+        let lease_until = lease(decision)?
+            .map(|lease| {
+                executed
+                    .checked_add_signed(lease)
+                    .ok_or_else(|| invalid("lease end is outside the timestamp range"))
+            })
+            .transpose()?;
+        let fields = execution.fields(lease_until, attribution)?;
+        self.append("carried_out", allow.into(), recorded, fields)
+    }
+
+    /// Commit evidence of a transition. Policy callers must commit the record
+    /// before publishing the new state. This method has no estate write path.
+    pub fn transition(
+        &mut self,
+        transition: Transition<'_>,
+        recorded: DateTime<Utc>,
+    ) -> io::Result<Document> {
+        match &transition {
+            Transition::Answer(answer) => {
+                let asking = self.history.asking(string(&answer.value()["decision"]))?;
+                self.signers
+                    .verify_approval(answer, approvers(asking))
+                    .map_err(invalid)?;
+            }
+            Transition::Ended {
+                allow, values_set, ..
+            } => {
+                let before = self.history.execution(allow)?["state_before"]
+                    .as_object()
+                    .expect("validated state_before");
+                if values_set.keys().ne(before.keys()) {
+                    return Err(invalid(
+                        "expiry must compare exactly the attributes the action changed",
+                    ));
+                }
+            }
+            _ => {}
+        }
+        let (event, decision, fields) = transition.fields()?;
+        self.append(event, decision, recorded, fields)
+    }
+
+    fn approvals(&self, asking: &str, asked: &Value) -> io::Result<Vec<ApprovalEvidence<'_>>> {
+        let mut answers = Vec::new();
+        for record in &self.history.records {
+            let value = record.value();
+            if value["event"] != "approved" || value["decision"] != asking {
+                continue;
+            }
+            let document = &value["document"];
+            if self
+                .history
+                .used_approvals
+                .contains(&document_hash(document).map_err(invalid)?)
+            {
+                continue;
+            }
+            let signed = Document::from_value(document.clone(), Kind::Approval).map_err(invalid)?;
+            answers.push(ApprovalEvidence {
+                document,
+                signature_verified: self
+                    .signers
+                    .verify_approval(&signed, approvers(asked))
+                    .is_ok(),
+                before_asking_deadline: time(&value["recorded"])?
+                    < time(&asked["approval"]["expires"])?,
+            });
+        }
+        Ok(answers)
+    }
+
+    fn require_writable(&self) -> io::Result<()> {
+        if self.write_failed {
+            return Err(io::Error::other(
+                "ledger writer failed and must be reopened",
+            ));
+        }
+        Ok(())
+    }
+
+    fn append(
+        &mut self,
+        event: &str,
+        decision: Value,
+        recorded: DateTime<Utc>,
+        fields: Value,
+    ) -> io::Result<Document> {
+        self.require_writable()?;
+        let sequence = self.history.sequence();
+        let mut record = json!({
+            "kind": "evidence", "spec": "adf/0.1", "sequence": sequence,
+            "previous": self.history.head, "event": event, "decision": decision,
+            "recorded": timestamp(recorded)
+        });
+        record
+            .as_object_mut()
+            .expect("event envelope")
+            .extend(fields.as_object().expect("event payload").clone());
+        record["signature"] = self
+            .signers
+            .ledger_key()
+            .sign_evidence(&self.key, &record)
+            .map_err(invalid)?
+            .into();
+        let record = Document::from_value(record, Kind::Evidence).map_err(invalid)?;
+        self.history.check(record.value())?;
+        let encoded = record.value().to_string();
+        if let Err(error) = self.storage.append(sequence, encoded.as_bytes()) {
+            self.write_failed = true;
+            return Err(error);
+        }
+        self.history.push(record.clone())?;
+        Ok(record)
+    }
+}
+
+fn approvers(decision: &Value) -> impl Iterator<Item = &str> {
+    decision["approval"]["approvers"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+}
+
+fn lease(decision: &Value) -> io::Result<Option<TimeDelta>> {
+    decision["lease"]
+        .as_str()
+        .map(|lease| {
+            let seconds = duration_seconds(lease)
+                .and_then(|seconds| i64::try_from(seconds).ok())
+                .and_then(TimeDelta::try_seconds);
+            seconds.ok_or_else(|| invalid("lease duration is outside the timestamp range"))
+        })
+        .transpose()
+}
+
+fn time(value: &Value) -> io::Result<DateTime<Utc>> {
+    string(value).parse().map_err(invalid)
+}
+
+fn timestamp(time: DateTime<Utc>) -> String {
+    time.to_rfc3339_opts(SecondsFormat::Secs, true)
+}
+
+fn string(value: &Value) -> &str {
+    value.as_str().unwrap_or_default()
+}
+
+fn invalid(error: impl std::fmt::Display) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, error.to_string())
+}
+
+#[cfg(test)]
+mod tests;

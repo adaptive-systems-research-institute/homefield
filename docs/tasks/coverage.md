@@ -89,7 +89,7 @@ For the per-case report, run `cargo test --locked --no-default-features --test c
 
 ## Homefield tests
 
-The 27 groups follow [Cases with no vector yet](../../.adf-spec/spec/conformance/README.md#cases-with-no-vector-yet) in source order. The table records tests available at the pure-gate milestone and the tasks that own the remaining lifecycle checks. TASK-049 requires all 27 groups. The one-owner path uses shipped defaults. Separate fixtures exercise higher thresholds.
+The 27 groups follow [Cases with no vector yet](../../.adf-spec/spec/conformance/README.md#cases-with-no-vector-yet) in source order. The table records implemented tests and the tasks that own the remaining lifecycle checks. TASK-049 requires all 27 groups. The one-owner path uses shipped defaults. Separate fixtures exercise higher thresholds.
 
 | Group | Setup and required observation | Tasks | Tests and remaining coverage |
 |---|---|---|---|
@@ -105,19 +105,19 @@ The 27 groups follow [Cases with no vector yet](../../.adf-spec/spec/conformance
 | H10 | Stale or wrong `replaces` preserves the active document | 016 | `signed_fallback_subset_and_revision_race` (stale receipt). TASK-016 owns active versions. |
 | H11 | A lock or protection without a matching witness rejects its document | 012, 016 | `unwitnessable_protection_and_schema_failure_keep_grant_proposed` |
 | H12 | An unreadable catalog or signer list gives `policy_unreadable` before step 1 even during pause. The two defaults cases run as published vectors. | 011, 016, 071 | `unreadable_policy_precedes_validation_pause_and_estate` and `mandatory_reads_and_early_exits_take_precedence_over_approval` |
-| H13 | Unwritable ledger refuses state changes before issuance | 014, 042 | `pause_validation_schema_and_ledger_fail_closed` (decision). TASK-014 and TASK-042 own ledger and execution. |
+| H13 | Unwritable ledger refuses state changes before issuance | 014, 042 | `pause_validation_schema_and_ledger_fail_closed` and `write_and_sync_failures_prevent_effects`. TASK-042 owns live execution. |
 | H14 | A rejection ends the request without fallback | 036, 037 | `approval_filter_checks_bindings_answer_identity_verification_and_deadline` (gate filtering). TASK-036 and TASK-037 own termination. |
 | H15 | Below quorum without rejection at expiry, request the named fallback once. Copy target, findings and exactly the values of the fallback's declared arguments by name. Never follow a second fallback. | 037 | TASK-037 approval expiry and fallback |
-| H16 | Identical requests in one second have distinct decision IDs and hashes. Approve, execute and count them separately. | 011, 071, 036, 039, 042 | `repeated_fields_and_request_time_are_projected_correctly` (gate-issued input IDs and decision hashes). TASK-036, TASK-039 and TASK-042 own the lifecycle. |
+| H16 | Identical requests in one second have distinct decision IDs and hashes. Approve, execute and count them separately. | 011, 014, 071, 036, 039, 042 | `concurrent_passes_in_one_second_have_distinct_ordered_ids` (ledger order and unique IDs). TASK-036, TASK-039 and TASK-042 own the lifecycle. |
 | H17 | Refuse execution at and after `valid_until`. Credentials expire no later. | 040, 042 | TASK-040 and TASK-042 credential and execution expiry |
 | H18 | Person-approved action at the limit executes and counts once | 039, 042, 044 | `current_grant_and_reached_limit_both_allow_at_a1_with_approvals` (gate decision). TASK-039, TASK-042 and TASK-044 own execution and count. |
 | H19 | Execution exactly one hour ago is out. One second newer is in. | 039 | TASK-039 persisted counts |
 | H20 | A shadow allow affects only its evaluation's count, as carried out at decision time | 024, 028, 039 | TASK-024, TASK-028 and TASK-039 shadow counts |
 | H21 | A short undo window triggers the confirm-or-undo prompt at execution | 041, 044 | TASK-041 and TASK-044 undo confirmation |
 | H22 | Lease ends during pause under the original decision without approval, new decision or count | 041, 044 | TASK-041 and TASK-044 lease expiry |
-| H23 | At least one attribute differs at expiry from the value the action set, regardless of who changed it. Skip undo and record `ended` with `result: left` and `verified: true`. The action ends and no notice is required. | 014, 041, 044 | `evidence-ended-left` (B.4 hash). TASK-014, TASK-041 and TASK-044 own the expiry event. |
+| H23 | At least one attribute differs at expiry from the value the action set, regardless of who changed it. Skip undo and record `ended` with `result: left` and `verified: true`. The action ends and no notice is required. | 014, 041, 044 | `evidence-ended-left` (B.4 hash) and `all_transitions_round_trip_and_link_to_durable_authority` (record). TASK-041 and TASK-044 own expiry and range behavior. |
 | H24 | All attributes listed in `state_before` still have the values the action set, even after an edit. Run the undo and verify it with the undo type's condition. | 041, 042, 044 | TASK-041, TASK-042 and TASK-044 undo and verification |
-| H25 | Unreadable target state at expiry. Skip undo and record `ended` with `result: failed` and `verified: unverifiable`. The action remains in force. Notify the band's approvers. | 014, 041, 044 | TASK-014, TASK-041 and TASK-044 unreadable expiry state |
+| H25 | Unreadable target state at expiry. Skip undo and record `ended` with `result: failed` and `verified: unverifiable`. The action remains in force. Notify the band's approvers. | 014, 041, 044 | `all_transitions_round_trip_and_link_to_durable_authority` (record). TASK-041 and TASK-044 own expiry and notification. |
 | H26 | Restriction pauses a grant. A signed lift restores its applicability if otherwise eligible. | 016 | `restrictions_expiry_replacement_and_shadow_select_exact_members` (compiler projection). TASK-016 owns signed lift activation. |
 | H27 | A paused grant and the restriction pausing it leave the digest exactly at grant expiry | 010, 016 | `restrictions_expiry_replacement_and_shadow_select_exact_members` (compiler projection). TASK-016 owns expiry persistence. |
 

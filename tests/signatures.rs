@@ -486,3 +486,73 @@ fn cli_emits_the_exact_bytes_used_by_external_openssh() {
 
 #[path = "support/compiler.rs"]
 mod compiler;
+
+#[test]
+fn cli_exports_a_committed_decision_with_the_ledger_public_key() {
+    use homefield::{
+        gate::decide::{PolicyUnavailable, RequestInput, RuntimeSnapshot},
+        ledger::{Attribution, GateRequest, Ledger},
+    };
+
+    let dir = disposable();
+    let owner = Key::generate(dir.path(), "owner", "ed25519");
+    let evidence_key = Key::generate(dir.path(), "evidence", "ed25519");
+    let mut list = signer_document(vec![owner.person(OWNER, &["rules", "approvals"])]);
+    list["signatures"] = json!([owner.entry(OWNER, &list)]);
+    let signers =
+        SignerList::verify_first(&document(&list), OWNER, &ledger(&evidence_key)).unwrap();
+    let records = dir.path().join("records");
+    fs::create_dir(&records).unwrap();
+    let mut writer = Ledger::open(
+        &records,
+        &signers,
+        ssh_key::PrivateKey::read_openssh_file(&evidence_key.path).unwrap(),
+    )
+    .unwrap();
+    let signed = writer
+        .decide(
+            GateRequest::<false> {
+                now: "2026-12-12T14:31:09Z".parse().unwrap(),
+                policy: Err(PolicyUnavailable::Signers),
+                request: RequestInput::Yaml("kind: [malformed"),
+                runtime: RuntimeSnapshot {
+                    pause: Some(true),
+                    hourly_count: None,
+                    ledger_writable: true,
+                    rechecks: &Default::default(),
+                },
+                asking: None,
+            },
+            &Attribution {
+                agent: "agent:responder",
+                model: "fixture",
+                harness: "test 1",
+                settings_digest: HASH,
+                tokens: 0,
+                seconds: 0,
+            },
+            || panic!("unreadable mandatory policy must bypass the estate"),
+            |_| panic!("unreadable mandatory policy must bypass findings"),
+        )
+        .unwrap();
+    drop(writer);
+
+    let public_key = evidence_key.path.with_extension("pub");
+    let output = checked(
+        Command::new(env!("CARGO_BIN_EXE_homefield"))
+            .args(["ledger-export", "a9"])
+            .arg(&records)
+            .arg(&public_key),
+    );
+    let exported = crate::parse_document(std::str::from_utf8(&output.stdout).unwrap()).unwrap();
+    assert_eq!(exported.value(), signed.value());
+    assert_eq!(exported.value()["document"]["refusal"], "policy_unreadable");
+
+    let output = checked(
+        Command::new(env!("CARGO_BIN_EXE_homefield"))
+            .args(["ledger-export", "ocsf"])
+            .arg(&records)
+            .arg(&public_key),
+    );
+    assert!(output.stdout.is_empty());
+}

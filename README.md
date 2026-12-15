@@ -39,6 +39,19 @@ cargo install --offline --path . --locked --no-default-features
 homefield
 ```
 
+Export an evidence directory with its configured OpenSSH ledger public key.
+Close the writer before using either export. Both commands emit JSON Lines.
+
+```sh
+homefield ledger-export a9 ./evidence ./ledger.pub
+homefield ledger-export ocsf ./evidence ./ledger.pub
+```
+
+The A.9 export preserves signed records in ledger order. The OCSF export maps
+action results to Remediation Activity (7001). It uses the activated action
+type's D3FEND function when available and carries ADF evidence references in
+`unmapped.adf`. [OCSF 1.4.0 class definition](https://github.com/ocsf/ocsf-schema/blob/v1.4.0/events/remediation/remediation_activity.json)
+
 The [Cedar probe](experiments/cedar-probe/) has its own manifest and lockfile.
 
 ```sh

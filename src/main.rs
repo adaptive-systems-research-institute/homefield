@@ -6,8 +6,9 @@ use std::{
 };
 
 use homefield::{
-    authority::canonical::canonical_document,
+    authority::{canonical::canonical_document, signatures::LedgerKey},
     formats::{decode_signing_draft, parse_document},
+    ledger::{export_a9, export_ocsf},
 };
 
 fn main() -> ExitCode {
@@ -26,11 +27,43 @@ fn main() -> ExitCode {
                 }
             }
         }
+        [command, format, directory, public_key]
+            if command == "ledger-export" && (format == "a9" || format == "ocsf") =>
+        {
+            match run_export(
+                format == "ocsf",
+                Path::new(directory),
+                Path::new(public_key),
+            ) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("homefield: {error}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         _ => {
-            eprintln!("usage: homefield <validate|canonicalize> <file|->");
+            eprintln!(
+                "usage: homefield <validate|canonicalize> <file|->\n       homefield ledger-export <a9|ocsf> <directory> <ledger-public-key>"
+            );
             ExitCode::from(2)
         }
     }
+}
+
+fn run_export(
+    ocsf: bool,
+    directory: &Path,
+    public_key: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let key = LedgerKey::from_openssh(&fs::read_to_string(public_key)?)?;
+    let output = io::stdout().lock();
+    if ocsf {
+        export_ocsf(directory, &key, |_| None, output)?;
+    } else {
+        export_a9(directory, &key, output)?;
+    }
+    Ok(())
 }
 
 fn run(canonicalize: bool, path: &Path) -> Result<(), Box<dyn std::error::Error>> {

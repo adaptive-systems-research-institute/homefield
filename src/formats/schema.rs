@@ -468,6 +468,15 @@ fn validate_relationships(
         }
         Kind::Decision => validate_decision(object, path, mode)?,
         Kind::Evidence => match object["event"].as_str().expect("validated event") {
+            "decided" if !object["document"]["findings"].is_null() => {
+                validate(
+                    def("finding_ids"),
+                    &object["document"]["findings"],
+                    Kind::Decision,
+                    &format!("{path}/document/findings"),
+                    mode,
+                )?;
+            }
             "approved" if object["document"]["answer"] != "approve" => {
                 return Err(FormatError::invalid(
                     kind,
@@ -480,6 +489,12 @@ fn validate_relationships(
                     kind,
                     &format!("{path}/document/answer"),
                     "expected reject",
+                ));
+            }
+            "undone" if object["by"].is_null() == object["undo_decision"].is_null() => {
+                return Err(invalid(
+                    "undo_decision",
+                    "expected exactly one undo authority",
                 ));
             }
             // Section 8.3 recommends a statement for high-band grants.
