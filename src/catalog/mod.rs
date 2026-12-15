@@ -52,6 +52,12 @@ impl Catalog {
         self.actions.get(id)
     }
 
+    pub(crate) fn properties(&self) -> impl Iterator<Item = (&str, &Document)> {
+        self.properties
+            .iter()
+            .map(|(id, property)| (id.as_str(), property))
+    }
+
     fn insert(&mut self, document: Document, replace: bool) -> Result<(), FormatError> {
         let kind = document.kind();
         let id = || {

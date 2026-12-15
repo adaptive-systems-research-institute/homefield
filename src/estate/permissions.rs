@@ -28,7 +28,7 @@ impl Writer {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct WriteInventory {
-    source: String,
+    pub(super) source: String,
     confirmed: String,
     fresh_for: String,
     /// The complete set of automated write grants for one store.

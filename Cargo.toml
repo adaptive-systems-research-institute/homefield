@@ -15,7 +15,7 @@ path = "src/main.rs"
 [dependencies]
 base64 = "0.23"
 cedar-policy = "~4.15.0"
-chrono = { version = "0.4.46", default-features = false, features = ["std"] }
+chrono = { version = "0.4.46", default-features = false, features = ["serde", "std"] }
 miette = { version = "7.6", default-features = false }
 num-bigint = "0.4"
 regex = "1"
