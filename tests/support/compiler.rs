@@ -664,6 +664,32 @@ fn locks_protections_and_limits_lower_only_where_applicable() {
     let moderate = read_facts(Band::Moderate, Strength::Mechanical);
     assert!(!allowed(&restricted, &critical, &moderate, A2));
     assert!(allowed(&restricted, &outside, &moderate, A2));
+
+    // An accepted restriction survives a catalog replacement that omits
+    // the declared limit. The effective limit still comes from the gate.
+    let rate = restriction(
+        "keep-read-limit",
+        json!({"rate_limit": {"action_type": READ, "limit": 2}}),
+        NOW,
+    );
+    let restrictions = [Restriction {
+        document: &rate,
+        lifted: None,
+    }];
+    let restricted = compile(
+        &schema,
+        &PolicyInputs {
+            restrictions: &restrictions,
+            ..inputs
+        },
+        at(NOW),
+    )
+    .unwrap();
+    let mut moderate = moderate;
+    moderate.hourly_count = Some(1);
+    assert!(allowed(&restricted, &outside, &moderate, A2));
+    moderate.hourly_count = Some(2);
+    assert!(!allowed(&restricted, &outside, &moderate, A2));
 }
 
 #[test]

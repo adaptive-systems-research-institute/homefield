@@ -165,15 +165,11 @@ impl<const SHADOW: bool> CompiledPolicy<'_, SHADOW> {
             )));
         }
         let count = facts.hourly_count.map(BigUint::from);
-        let has_limit = self
-            .limits
-            .contains_key(&format!("rate_limit:{}", facts.action_type));
         let reached: Vec<_> = self
             .limits
             .iter()
             .filter_map(|(id, limit)| {
-                (has_limit
-                    && limit.action_type == facts.action_type
+                (limit.action_type == facts.action_type
                     && count.as_ref().is_none_or(|count| count >= &limit.threshold))
                 .then_some(id)
             })
