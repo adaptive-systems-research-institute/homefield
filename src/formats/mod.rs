@@ -226,6 +226,12 @@ pub fn parse_document_as(input: &str, expected: Kind) -> Result<Document, Format
     parse(input, Some(expected), schema::Mode::Operational)
 }
 
+/// Decode a signing draft, whose root signature fields may be absent. A
+/// draft is data only. Use `parse_document` for operational schema validation.
+pub fn decode_signing_draft(input: &str) -> Result<Value, FormatError> {
+    yaml::parse(input, None)
+}
+
 fn parse(input: &str, expected: Option<Kind>, mode: schema::Mode) -> Result<Document, FormatError> {
     let value = yaml::parse(input, expected)?;
     let kind = schema::validate_document(&value, expected, "", mode)?;

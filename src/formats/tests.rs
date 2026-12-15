@@ -4,6 +4,16 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 use serde_json::json;
 
+use crate::authority::{
+    canonical::{
+        CanonicalError, canonical_document, canonical_request, document_hash, request_hash, sha256,
+    },
+    policy_digest::{
+        GrantState, GrantStatus, PolicyMember, PolicyState, RestrictionTarget, canonical_hash_list,
+        policy_digest, shadow_policy_digest,
+    },
+};
+
 use super::{
     Document, FormatError, Kind, Problem, Value, parse, parse_document, parse_document_as,
     schema::{Mode, validate_document},
@@ -152,11 +162,14 @@ struct HashAnswer {
     hash: String,
 }
 
+fn hash_answers() -> HashAnswers {
+    // Only the trusted fixture wrapper uses an alias-expanding reader.
+    serde_yaml_ng::from_str(&pinned("spec/conformance/hashes.yaml")).unwrap()
+}
+
 #[test]
 fn twelve_hash_answer_inputs_keep_their_data() {
-    // Only the trusted fixture wrapper uses an alias-expanding reader.
-    let text = pinned("spec/conformance/hashes.yaml");
-    let fixture: HashAnswers = serde_yaml_ng::from_str(&text).unwrap();
+    let fixture = hash_answers();
     assert_eq!(fixture.kind, "hash_answers");
     assert_eq!(fixture.spec, "adf/0.1");
     let answers = fixture.answers;
@@ -240,6 +253,302 @@ fn twelve_hash_answer_inputs_keep_their_data() {
         Kind::Evidence,
         "/verified",
         Problem::Invalid,
+    );
+}
+
+#[test]
+fn appendix_documents_have_stable_canonical_forms_and_hashes() {
+    let documents = examples();
+    assert_eq!(documents.len(), 17);
+    for document in &documents {
+        let value = document.value();
+        let first = canonical_document(value).unwrap();
+        let hash = document_hash(value).unwrap();
+        assert_eq!(
+            first,
+            canonical_document(value).unwrap(),
+            "{}",
+            document.kind()
+        );
+        assert_eq!(hash, document_hash(value).unwrap(), "{}", document.kind());
+    }
+}
+
+#[test]
+fn eleven_core_known_answers_match_exact_bytes_and_digests_twice() {
+    let fixture = hash_answers();
+    let mut checked = 0;
+    for answer in &fixture.answers {
+        let input = &answer.input;
+        for reverse in [false, true] {
+            let canonical = match answer.of.as_str() {
+                "document" | "request_hash" => {
+                    let reordered;
+                    let input = if reverse {
+                        let entries = input
+                            .as_object()
+                            .unwrap()
+                            .iter()
+                            .rev()
+                            .map(|(key, value)| format!("{}:{value}", json!(key)))
+                            .collect::<Vec<_>>();
+                        reordered = super::yaml::parse(&format!("{{{}}}", entries.join(",")), None)
+                            .unwrap();
+                        &reordered
+                    } else {
+                        input
+                    };
+                    if answer.of == "document" {
+                        canonical_document(input).unwrap()
+                    } else {
+                        canonical_request(input).unwrap()
+                    }
+                }
+                "policy_digest" | "policy_digest_membership" => {
+                    let mut hashes = if answer.of == "policy_digest" {
+                        input
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .map(|hash| hash.as_str().unwrap())
+                            .collect()
+                    } else {
+                        let members = membership_fixture(answer);
+                        members
+                            .iter()
+                            .filter(|member| member.state.in_force_at(instant(TIME)))
+                            .map(|member| member.hash)
+                            .collect::<Vec<_>>()
+                    };
+                    if reverse {
+                        hashes.reverse();
+                    }
+                    canonical_hash_list(hashes)
+                }
+                "tool_definition" => continue,
+                _ => panic!("unknown fixture type {}", answer.of),
+            };
+            assert_eq!(
+                canonical.as_bytes(),
+                answer.canonical.as_bytes(),
+                "{}",
+                answer.name
+            );
+            assert_eq!(sha256(canonical.as_bytes()), answer.hash, "{}", answer.name);
+        }
+        checked += usize::from(answer.of != "tool_definition");
+    }
+    assert_eq!(checked, 11);
+}
+
+fn instant(text: &str) -> chrono::DateTime<chrono::Utc> {
+    text.parse().unwrap()
+}
+
+fn membership_fixture(answer: &HashAnswer) -> Vec<PolicyMember<'_>> {
+    use GrantStatus::{Active, Paused, Proposed, Revoked};
+    let set = instant("2026-12-12T14:31:00Z");
+    let later = instant("2026-12-12T15:00:00Z");
+    let grant = |status, expires| GrantState { status, expires };
+    let pause = |state| PolicyState::Restriction {
+        set,
+        lifted: None,
+        target: RestrictionTarget::Grant(Some(state)),
+    };
+    let rows = answer.input.as_array().unwrap();
+    assert_eq!(rows.len(), 15);
+    rows.iter()
+        .map(|row| {
+            let name = row["case"].as_str().unwrap();
+            let state = match name {
+                "defaults, the version in force" | "list of signers, the version in force" => {
+                    PolicyState::Version { current: true }
+                }
+                "defaults, the version it replaced"
+                | "action type, a new version that has not taken effect" => {
+                    PolicyState::Version { current: false }
+                }
+                "grant, active" => PolicyState::Grant(grant(Active, later)),
+                "grant, paused" => PolicyState::Grant(grant(Paused, later)),
+                "restriction that pauses that grant" => pause(grant(Paused, later)),
+                "grant, proposed" => PolicyState::Grant(grant(Proposed, later)),
+                "grant, expired at the time decided" => {
+                    PolicyState::Grant(grant(Active, instant(TIME)))
+                }
+                "restriction that paused the expired grant" => pause(grant(Paused, instant(TIME))),
+                "grant, revoked" => PolicyState::Grant(grant(Revoked, later)),
+                "restriction that revoked it" => pause(grant(Revoked, later)),
+                "restriction that adds a lock" => PolicyState::Restriction {
+                    set,
+                    lifted: None,
+                    target: RestrictionTarget::Other,
+                },
+                "restriction that a lift ended" => PolicyState::Restriction {
+                    set,
+                    lifted: Some(instant(TIME)),
+                    target: RestrictionTarget::Other,
+                },
+                "the lift that ended it" => PolicyState::Lift,
+                _ => panic!("unknown membership fixture {name}"),
+            };
+            assert_eq!(
+                state.in_force_at(instant(TIME)),
+                row["in_digest"].as_bool().unwrap(),
+                "{name}"
+            );
+            PolicyMember {
+                hash: row["hash"].as_str().unwrap(),
+                state,
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn policy_digest_uses_gate_state_and_decision_time() {
+    let fixture = hash_answers();
+    let answer = fixture
+        .answers
+        .iter()
+        .find(|answer| answer.name == "policy-digest-membership")
+        .unwrap();
+    let mut members = membership_fixture(answer);
+    let now = instant(TIME);
+    assert_eq!(
+        members
+            .iter()
+            .filter(|member| member.state.in_force_at(now))
+            .count(),
+        6
+    );
+    assert_eq!(policy_digest(&members, now), answer.hash);
+    members.reverse();
+    assert_eq!(policy_digest(&members, now), answer.hash);
+
+    let proposal = members
+        .iter()
+        .find(|member| {
+            matches!(
+                member.state,
+                PolicyState::Grant(GrantState {
+                    status: GrantStatus::Proposed,
+                    ..
+                })
+            )
+        })
+        .unwrap();
+    let evaluated = [proposal.hash];
+    let expected = canonical_hash_list(
+        members
+            .iter()
+            .filter(|member| member.state.in_force_at(now))
+            .map(|member| member.hash)
+            .chain(evaluated),
+    );
+    assert_eq!(
+        shadow_policy_digest(&members, now, evaluated),
+        sha256(expected.as_bytes())
+    );
+    let immediately_before = now - chrono::TimeDelta::seconds(1);
+    assert_eq!(
+        members
+            .iter()
+            .filter(|member| member.state.in_force_at(immediately_before))
+            .count(),
+        9
+    );
+    assert_eq!(
+        members
+            .iter()
+            .filter(|member| member.state.in_force_at(instant("2026-12-12T15:00:00Z")))
+            .count(),
+        3
+    );
+}
+
+#[test]
+fn canonical_projections_bind_only_the_specified_content() {
+    let fixture = hash_answers();
+    let get = |name| {
+        fixture
+            .answers
+            .iter()
+            .find(|answer| answer.name == name)
+            .unwrap()
+    };
+    let decision = get("decision");
+    let same_second = get("decision-same-second");
+    assert_ne!(decision.hash, same_second.hash);
+    assert_ne!(decision.input["id"], same_second.input["id"]);
+    let mut changed = decision.input.clone();
+    changed["id"] = same_second.input["id"].clone();
+    assert_eq!(changed, same_second.input);
+    assert_eq!(document_hash(&changed).unwrap(), same_second.hash);
+
+    let evidence = get("evidence-approved");
+    for field in ["signature", "signatures", "state"] {
+        let mut changed = evidence.input.clone();
+        changed[field] = json!("outer");
+        assert_eq!(document_hash(&changed).unwrap(), evidence.hash);
+        changed["document"][field] = json!("inner");
+        assert_ne!(document_hash(&changed).unwrap(), evidence.hash, "{field}");
+    }
+
+    let ended = get("evidence-ended-left");
+    let canonical: Value =
+        serde_json::from_str(&canonical_document(&ended.input).unwrap()).unwrap();
+    assert_eq!(canonical["result"], "left");
+    assert_eq!(canonical["verified"], true);
+    let mut changed = ended.input.clone();
+    changed["signature"] = json!("another signature");
+    assert_eq!(document_hash(&changed).unwrap(), ended.hash);
+    changed["verified"] = json!(false);
+    assert_ne!(document_hash(&changed).unwrap(), ended.hash);
+
+    let request = get("request");
+    for (field, replacement) in [
+        ("action_type", json!("other")),
+        ("target", json!("ip_address:203.0.113.7")),
+        ("arguments", json!({"where": "service:new"})),
+        ("findings", json!(["another-finding"])),
+    ] {
+        let mut changed = request.input.clone();
+        changed[field] = replacement;
+        assert_ne!(request_hash(&changed).unwrap(), request.hash, "{field}");
+    }
+    let mut changed = request.input.clone();
+    changed["requested_by"] = json!("person:someone-else");
+    changed["requested"] = json!("2026-12-14T10:00:00Z");
+    assert_eq!(request_hash(&changed).unwrap(), request.hash);
+    changed.as_object_mut().unwrap().remove("findings");
+    assert_eq!(
+        request_hash(&changed),
+        Err(CanonicalError::MissingRequestField("findings"))
+    );
+
+    let mut changed = decision.input.clone();
+    changed["findings"].as_array_mut().unwrap().reverse();
+    assert_ne!(document_hash(&changed).unwrap(), decision.hash);
+}
+
+#[test]
+fn canonical_json_uses_utf16_order_and_preserves_integers_and_strings() {
+    let input = super::yaml::parse(
+        "{\"\u{e000}\":\"\\u000f/é\",\"\u{10000}\":1000000000000000000000,\"number\":9007199254740992}",
+        None,
+    ).unwrap();
+    assert_eq!(
+        canonical_document(&input).unwrap(),
+        "{\"number\":9007199254740992,\"\u{10000}\":1e+21,\"\u{e000}\":\"\\u000f/é\"}"
+    );
+    let lossy = super::yaml::parse("{number: 9007199254740993}", None).unwrap();
+    assert_eq!(
+        canonical_document(&lossy),
+        Err(CanonicalError::UnrepresentableInteger)
+    );
+    assert_eq!(
+        canonical_document(&json!({"number":1.5})),
+        Err(CanonicalError::UnrepresentableInteger)
     );
 }
 
