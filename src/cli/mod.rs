@@ -36,8 +36,42 @@ pub fn run() -> ExitCode {
         [command, path] if command == "validate" || command == "canonicalize" => {
             run_format(command == "canonicalize", Path::new(path)).map(|()| ExitCode::SUCCESS)
         }
-        [command, manifest, receipt] if command == "range-preflight" => {
-            crate::range::run(Path::new(manifest), Path::new(receipt)).map(|()| ExitCode::SUCCESS)
+        #[cfg(unix)]
+        [command, manifest, owner, safety, socket] if command == "range-preflight" => {
+            crate::range::run(
+                Path::new(manifest),
+                Path::new(owner),
+                Path::new(safety),
+                Path::new(socket),
+            )
+            .map(|()| ExitCode::SUCCESS)
+        }
+        [command, ..] if command == "range-preflight" => {
+            Err(invalid("range preflight requires the manifest, owner receipt, safety receipt, and controller socket").into())
+        }
+        #[cfg(unix)]
+        [command, socket] if command == "range-stop" => {
+            crate::range::control::run_stop(Path::new(socket)).map(|()| ExitCode::SUCCESS)
+        }
+        #[cfg(unix)]
+        [command, socket] if command == "range-environment" => {
+            crate::range::safety::run_environment(Path::new(socket)).map(|()| ExitCode::SUCCESS)
+        }
+        #[cfg(unix)]
+        [command, socket] if command == "range-boundary-test" => {
+            crate::range::safety::run_boundary_test(Path::new(socket)).map(|()| ExitCode::SUCCESS)
+        }
+        #[cfg(unix)]
+        [command, manifest, seed, socket] if command == "range-drill" => {
+            match seed.to_str().and_then(|text| text.parse::<u64>().ok()) {
+                Some(seed) => crate::range::safety::run_drill(
+                    Path::new(manifest),
+                    seed,
+                    Path::new(socket),
+                )
+                .map(|()| ExitCode::SUCCESS),
+                None => Err(invalid("range seed must be an unsigned 64-bit integer").into()),
+            }
         }
         [command, seed, directory] if command == "range-build" || command == "range-exercise" => {
             match seed.to_str().and_then(|text| text.parse::<u64>().ok()) {
@@ -125,7 +159,11 @@ fn usage() -> ExitCode {
          homefield shadow-stage <dir> <plan>\n       \
          homefield shadow-compare <dir> <report>\n       \
          homefield shadow-verify <dir> <artifact> <harness> <report>\n       \
-         homefield range-preflight <manifest.json> <owner-receipt.json>\n       \
+         homefield range-preflight <manifest.json> <owner-receipt.json> <safety-receipt.json> <controller-socket>\n       \
+         homefield range-stop <controller-socket>\n       \
+         homefield range-environment <controller-socket>\n       \
+         homefield range-boundary-test <controller-socket>\n       \
+         homefield range-drill <manifest.json> <seed> <controller-socket>\n       \
          homefield range-build <seed> <new-directory>\n       \
          homefield range-exercise <seed> <new-directory>\n       \
          homefield grant <dir> <signed-grant> [loss-statement-file] [--witnesses <request-list>]\n       \

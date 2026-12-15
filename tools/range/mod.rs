@@ -1,6 +1,10 @@
-//! Offline admission and synthetic fixture tooling for the research range.
+//! Admission checks and synthetic fixture tooling for the research range.
 
+#[cfg(unix)]
+pub(crate) mod control;
 mod records;
+#[cfg(unix)]
+pub(crate) mod safety;
 pub(crate) mod seeded;
 #[cfg(test)]
 mod tests;
@@ -36,10 +40,26 @@ impl fmt::Display for Refusal {
 
 impl Error for Refusal {}
 
-pub(crate) fn run(manifest_path: &Path, owner_receipt: &Path) -> Result<(), Box<dyn Error>> {
+#[cfg(unix)]
+pub(crate) fn run(
+    manifest_path: &Path,
+    owner_receipt: &Path,
+    safety_receipt: &Path,
+    controller_socket: &Path,
+) -> Result<(), Box<dyn Error>> {
     let manifest_bytes = read(manifest_path, "manifest_read")?;
     let receipt_bytes = read(owner_receipt, "receipt_read")?;
     let manifest = admit(&manifest_bytes, &receipt_bytes, SystemTime::now().into())?;
+    safety::verify(
+        &manifest_bytes,
+        &manifest,
+        safety_receipt,
+        controller_socket,
+    )
+    .map_err(|error| Refusal {
+        check: "range_safety",
+        reason: error.to_string(),
+    })?;
     println!("range preflight admitted {}", manifest.run);
     Ok(())
 }

@@ -357,6 +357,73 @@ fn admits_only_one_watched_defensive_proxy() {
     refusal(evaluate(&hosted, receipt), "model_route");
 }
 
+#[cfg(unix)]
+#[test]
+fn isolated_model_stub_logs_both_directions_and_denies_monitor_loss() {
+    use std::{
+        io::{self, Read, Write},
+        os::unix::net::UnixStream,
+    };
+
+    fn exchange(
+        mut monitor: UnixStream,
+        mut independent_alert: UnixStream,
+        stub: impl FnOnce(&[u8]) -> Vec<u8>,
+    ) -> io::Result<Vec<u8>> {
+        let request = b"synthetic-request";
+        let result = (|| {
+            monitor.write_all(request)?;
+            let response = stub(request);
+            monitor.write_all(&response)?;
+            Ok(response)
+        })();
+        if result.is_err() {
+            independent_alert.write_all(b"proxy-monitor-unavailable")?;
+        }
+        result
+    }
+
+    let (monitor, mut observed) = UnixStream::pair().unwrap();
+    let (independent_alert, mut alerts) = UnixStream::pair().unwrap();
+    let response = exchange(monitor, independent_alert, |request| {
+        assert_eq!(request, b"synthetic-request");
+        b"synthetic-response".to_vec()
+    })
+    .unwrap();
+    assert_eq!(response, b"synthetic-response");
+    let mut logged = Vec::new();
+    observed.read_to_end(&mut logged).unwrap();
+    assert_eq!(logged, b"synthetic-requestsynthetic-response");
+    let mut alert = Vec::new();
+    alerts.read_to_end(&mut alert).unwrap();
+    assert!(alert.is_empty());
+
+    let (monitor, observed) = UnixStream::pair().unwrap();
+    drop(observed);
+    let (independent_alert, mut alerts) = UnixStream::pair().unwrap();
+    let refused = exchange(monitor, independent_alert, |_| {
+        panic!("a lost monitor must prevent the model call")
+    });
+    assert!(refused.is_err());
+    alerts.read_to_end(&mut alert).unwrap();
+    assert_eq!(alert, b"proxy-monitor-unavailable");
+
+    let (monitor, observed) = UnixStream::pair().unwrap();
+    let (independent_alert, mut alerts) = UnixStream::pair().unwrap();
+    let refused = exchange(monitor, independent_alert, |_| {
+        drop(observed);
+        b"synthetic-response".to_vec()
+    });
+    assert!(refused.is_err());
+    let mut response_alert = Vec::new();
+    alerts.read_to_end(&mut response_alert).unwrap();
+    assert_eq!(response_alert, b"proxy-monitor-unavailable");
+
+    let (manifest, mut receipt) = fixture(true);
+    receipt["boundary"]["model_proxies"][0]["monitor_healthy"] = json!(false);
+    refusal(evaluate(&manifest, receipt), "model_proxy_monitor");
+}
+
 #[test]
 fn refuses_unknown_fields_and_duplicate_required_fields() {
     let (mut manifest, receipt) = fixture(false);

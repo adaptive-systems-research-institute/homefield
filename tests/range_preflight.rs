@@ -5,7 +5,7 @@ use homefield::authority::canonical::sha256;
 use serde_json::{Value, json};
 
 #[test]
-fn cli_reports_admission_or_refusal_without_changing_the_fixture() {
+fn cli_requires_safety_proof_even_when_the_owner_receipt_matches() {
     let mut manifest: Value =
         serde_json::from_str(include_str!("../tools/range/fixtures/manifest.json")).unwrap();
     let mut receipt: Value =
@@ -22,33 +22,58 @@ fn cli_reports_admission_or_refusal_without_changing_the_fixture() {
     let manifest_path = directory.path().join("manifest.json");
     let receipt_path = directory.path().join("receipt.json");
     fs::write(&manifest_path, &bytes).unwrap();
-    let preflight = || {
+    let preflight = |include_safety_paths| {
         Command::new(env!("CARGO_BIN_EXE_homefield"))
             .current_dir(directory.path())
             .arg("range-preflight")
             .arg(&manifest_path)
             .arg(&receipt_path)
+            .args(if include_safety_paths {
+                &["missing-safety.json", "missing-controller.sock"][..]
+            } else {
+                &[][..]
+            })
             .output()
             .unwrap()
     };
 
     fs::write(&receipt_path, serde_json::to_vec(&receipt).unwrap()).unwrap();
-    let output = preflight();
-    assert!(output.status.success(), "{:?}", output.stderr);
-    assert_eq!(output.stdout, b"range preflight admitted synthetic-run\n");
-
-    receipt["boundary"]["sandbox"] = json!("container");
-    let refused_receipt = serde_json::to_vec(&receipt).unwrap();
-    fs::write(&receipt_path, &refused_receipt).unwrap();
-    let output = preflight();
+    let output = preflight(false);
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stdout.is_empty());
     assert!(
         String::from_utf8(output.stderr)
             .unwrap()
-            .contains("[sandbox]")
+            .contains("safety receipt")
     );
-    assert_eq!(fs::read(&manifest_path).unwrap(), bytes);
-    assert_eq!(fs::read(&receipt_path).unwrap(), refused_receipt);
+
+    #[cfg(unix)]
+    {
+        let output = preflight(true);
+        assert_eq!(output.status.code(), Some(1));
+        assert!(output.stdout.is_empty());
+        assert!(
+            String::from_utf8(output.stderr)
+                .unwrap()
+                .contains("[range_safety]")
+        );
+    }
+
+    #[cfg(unix)]
+    {
+        receipt["boundary"]["sandbox"] = json!("container");
+        let refused_receipt = serde_json::to_vec(&receipt).unwrap();
+        fs::write(&receipt_path, &refused_receipt).unwrap();
+        let output = preflight(true);
+        assert_eq!(output.status.code(), Some(1));
+        assert!(output.stdout.is_empty());
+        assert!(
+            String::from_utf8(output.stderr)
+                .unwrap()
+                .contains("[sandbox]")
+        );
+        assert_eq!(fs::read(&manifest_path).unwrap(), bytes);
+        assert_eq!(fs::read(&receipt_path).unwrap(), refused_receipt);
+    }
     assert_eq!(directory.path().read_dir().unwrap().count(), 2);
 }
