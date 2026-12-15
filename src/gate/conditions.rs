@@ -267,12 +267,12 @@ impl CompiledCondition<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gate::facts::FactType;
+    use crate::{estate::snapshot::ResolvedTarget, gate::facts::FactType};
 
     #[test]
     fn other_cedar_errors_keep_evaluation_attribution() {
         let schema = FactSchema::new([("past", FactType::Bool)]).unwrap();
-        let snapshot = schema.unresolved().unwrap();
+        let snapshot = schema.snapshot(ResolvedTarget::Unknown).unwrap();
         let mut condition = schema
             .compile("true", ConditionUse::Protection { ceiling: Level::A1 })
             .unwrap();

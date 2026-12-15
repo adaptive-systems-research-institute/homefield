@@ -2,10 +2,11 @@ use std::{fs, path::Path};
 
 use chrono::{DateTime, Utc};
 use homefield::{
+    estate::snapshot::{ResolvedTarget, Snapshot},
     formats::{Document, decode_signing_draft, parse_document},
     gate::{
         conditions::{ConditionFailure, ConditionUse, ConditionValue, Level},
-        facts::{FactSchema, FactType},
+        facts::{FactError, FactSchema, FactSnapshot, FactType},
     },
 };
 use serde_json::{Value, json};
@@ -35,6 +36,16 @@ fn fact(name: &str, value: Value, confirmed: &str) -> Value {
 
 fn parse(asset: &Value) -> Document {
     parse_document(&asset.to_string()).unwrap()
+}
+
+fn admit<'schema>(
+    schema: &'schema FactSchema,
+    record: Document,
+    at: DateTime<Utc>,
+) -> Result<FactSnapshot<'schema>, FactError> {
+    let target = record.value()["id"].as_str().unwrap().to_owned();
+    let estate = Snapshot::new([record]).unwrap();
+    schema.snapshot(estate.resolve_target(&target, at))
 }
 
 #[test]
@@ -93,7 +104,7 @@ fn one_truth_table_covers_every_use() {
         let presence = schema.compile("resource has ready", usage.clone()).unwrap();
         for (facts, expected, failure) in &facts {
             let record = parse(&asset(facts.clone()));
-            let snapshot = schema.snapshot(&record, now()).unwrap();
+            let snapshot = admit(&schema, record, now()).unwrap();
             let direct_result = direct.evaluate(&snapshot, Level::A3).unwrap();
             assert_eq!(direct_result.failure, *failure, "{usage:?} {facts:?}");
             assert_eq!(
@@ -128,7 +139,7 @@ fn one_truth_table_covers_every_use() {
         for confirmed in [FRESH, STALE] {
             let invalid = parse(&asset(vec![fact("ready", json!("true"), confirmed)]));
             assert!(
-                schema.snapshot(&invalid, now()).is_err(),
+                admit(&schema, invalid, now()).is_err(),
                 "{usage:?} {confirmed}"
             );
         }
@@ -140,7 +151,7 @@ fn branch_order_and_forbid_ceiling_control_if_a_read_is_attempted() {
     let schema =
         FactSchema::new([("missing", FactType::Bool), ("past.flag", FactType::Bool)]).unwrap();
     let record = parse(&asset(vec![fact("past.flag", json!(true), STALE)]));
-    let snapshot = schema.snapshot(&record, now()).unwrap();
+    let snapshot = admit(&schema, record, now()).unwrap();
     let missing = ConditionFailure::MissingFact {
         name: "missing".into(),
     };
@@ -209,7 +220,10 @@ fn only_b1_operators_and_declared_typed_attributes_compile() {
         fact("ready", json!(true), FRESH),
     ]);
     target["address"] = json!("2001:db8::1");
-    let snapshot = schema.snapshot(&parse(&target), now()).unwrap();
+    let estate = Snapshot::new([parse(&target)]).unwrap();
+    let snapshot = schema
+        .snapshot(estate.resolve_target("ip_address:2001:db8::1", now()))
+        .unwrap();
     for source in [
         r#"resource.type == "workstation" && resource.kind != "source""#,
         "resource.rank > 2 && resource.rank >= 3 && resource.rank < 4 && resource.rank <= 3",
@@ -306,15 +320,12 @@ fn validate_types_names_and_expiry_before_evaluation() {
         ("ports", json!([u64::MAX])),
     ] {
         let invalid = parse(&asset(vec![fact(name, value, STALE)]));
-        assert!(
-            schema.snapshot(&invalid, now()).is_err(),
-            "{name}: {invalid:?}"
-        );
+        assert!(admit(&schema, invalid, now()).is_err(), "{name}");
     }
 
     let mut expired_asset = asset(vec![fact("ready", json!(true), FRESH)]);
     expired_asset["confirmed"] = json!("2026-12-01T13:00:00Z");
-    let snapshot = schema.snapshot(&parse(&expired_asset), now()).unwrap();
+    let snapshot = admit(&schema, parse(&expired_asset), now()).unwrap();
     let guarded = schema
         .compile(
             "!(resource has type) && resource.ready",
@@ -335,7 +346,7 @@ fn validate_types_names_and_expiry_before_evaluation() {
         })
     );
 
-    let unresolved = schema.unresolved().unwrap();
+    let unresolved = schema.snapshot(ResolvedTarget::Unknown).unwrap();
     let presence = schema
         .compile("resource has type", ConditionUse::Precondition)
         .unwrap();
@@ -343,8 +354,9 @@ fn validate_types_names_and_expiry_before_evaluation() {
         presence.evaluate(&unresolved, Level::A3).unwrap().value,
         ConditionValue::False
     );
+    let estate = Snapshot::default();
     let outside = schema
-        .unregistered_address("10.20.4.12".parse().unwrap())
+        .snapshot(estate.resolve_target("ip_address:10.20.4.12", now()))
         .unwrap();
     let b1_outside = schema
         .compile(
@@ -360,7 +372,7 @@ fn validate_types_names_and_expiry_before_evaluation() {
     let other = FactSchema::new([("type_marker", FactType::String)]).unwrap();
     assert!(
         presence
-            .evaluate(&other.unresolved().unwrap(), Level::A3)
+            .evaluate(&other.snapshot(ResolvedTarget::Unknown).unwrap(), Level::A3)
             .is_err()
     );
 }
@@ -403,12 +415,12 @@ fn pinned_vectors_supply_missing_reads_and_schema_refusals() {
                 ConditionValue::True,
             )
         };
-        let snapshot = schema
-            .snapshot(
-                &parse(&data["estate"][0]),
-                data["state"]["now"].as_str().unwrap().parse().unwrap(),
-            )
-            .unwrap();
+        let snapshot = admit(
+            &schema,
+            parse(&data["estate"][0]),
+            data["state"]["now"].as_str().unwrap().parse().unwrap(),
+        )
+        .unwrap();
         let evaluated = schema
             .compile(source, usage)
             .unwrap()
@@ -430,12 +442,12 @@ fn pinned_vectors_supply_missing_reads_and_schema_refusals() {
     }
 
     let data = vector("precondition-false");
-    let snapshot = schema
-        .snapshot(
-            &parse(&data["estate"][0]),
-            data["state"]["now"].as_str().unwrap().parse().unwrap(),
-        )
-        .unwrap();
+    let snapshot = admit(
+        &schema,
+        parse(&data["estate"][0]),
+        data["state"]["now"].as_str().unwrap().parse().unwrap(),
+    )
+    .unwrap();
     let precondition = schema
         .compile(
             data["catalog"][0]["preconditions"][0].as_str().unwrap(),

@@ -3,14 +3,15 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     fmt,
-    net::IpAddr,
 };
 
 use cedar_policy::{Context, Entities, Request, Schema};
-use chrono::{DateTime, Utc};
 use serde_json::{Map, Value, json};
 
-use crate::formats::{Document, Kind, identifier, is_asset_field};
+use crate::{
+    estate::snapshot::{Asset, ResolvedTarget},
+    formats::{identifier, is_asset_field},
+};
 
 const ASSET_FIELDS: &[(&str, FactType)] = &[
     ("kind", FactType::String),
@@ -162,29 +163,38 @@ impl FactSchema {
         is_asset_field(name) || self.named.contains_key(name)
     }
 
-    /// Admit an A.5 asset parsed by the formats layer. The intake layer already
-    /// rejects duplicate and reserved names, including in expired entries.
-    pub fn snapshot(
-        &self,
-        asset: &Document,
-        now: DateTime<Utc>,
-    ) -> Result<FactSnapshot<'_>, FactError> {
-        if asset.kind() != Kind::Asset {
-            return Err(FactError("expected an A.5 asset document".into()));
+    /// Admit a resolved target. The estate snapshot holds A.5 documents
+    /// checked by intake, including duplicate and reserved fact names.
+    pub fn snapshot(&self, target: ResolvedTarget<'_>) -> Result<FactSnapshot<'_>, FactError> {
+        if let ResolvedTarget::Registered(asset) = target {
+            return self.registered(asset);
         }
-        let asset = asset.value();
+        let mut attributes = Map::new();
+        for (name, kind) in ASSET_FIELDS {
+            if let Some(value) = target.attribute(name) {
+                attributes.insert(name.to_string(), encode(name, kind, &value)?);
+            }
+        }
+        Ok(FactSnapshot {
+            schema: self,
+            entities: self.entities(&attributes)?,
+            stale: BTreeSet::new(),
+        })
+    }
+
+    fn registered(&self, asset: Asset<'_>) -> Result<FactSnapshot<'_>, FactError> {
+        let record = asset.record();
         let mut attributes = Map::new();
         let mut stale = BTreeSet::new();
-        let asset_stale = expired(asset, now);
         for (name, kind) in ASSET_FIELDS {
-            if !asset[*name].is_null() {
-                attributes.insert(name.to_string(), encode(name, kind, &asset[*name])?);
-                if asset_stale {
+            if !record[*name].is_null() {
+                attributes.insert(name.to_string(), encode(name, kind, &record[*name])?);
+                if !asset.is_fresh() {
                     stale.insert(name.to_string());
                 }
             }
         }
-        let facts = asset["facts"].as_array().expect("validated facts list");
+        let facts = record["facts"].as_array().expect("validated facts list");
         for fact in facts {
             let name = fact["name"].as_str().expect("validated fact name");
             let kind = self
@@ -192,7 +202,7 @@ impl FactSchema {
                 .get(name)
                 .ok_or_else(|| FactError(format!("undeclared fact {name:?}")))?;
             attributes.insert(name.into(), encode(name, kind, &fact["value"])?);
-            if expired(fact, now) {
+            if !asset.fact_is_fresh(fact) {
                 stale.insert(name.into());
             }
         }
@@ -205,7 +215,7 @@ impl FactSchema {
             })
             .collect();
         attributes.insert("facts".into(), Value::Array(metadata));
-        if asset_stale {
+        if !asset.is_fresh() {
             stale.insert("facts".into());
         }
 
@@ -222,32 +232,6 @@ impl FactSchema {
             schema: self,
             entities,
             stale,
-        })
-    }
-
-    /// An unresolved target still has an entity, with no facts.
-    pub fn unresolved(&self) -> Result<FactSnapshot<'_>, FactError> {
-        self.synthetic(Map::new())
-    }
-
-    /// B.1 attributes for an address that the map does not associate with an asset.
-    pub fn unregistered_address(&self, address: IpAddr) -> Result<FactSnapshot<'_>, FactError> {
-        self.synthetic(Map::from_iter([
-            ("type".into(), json!("ip_address")),
-            (
-                "address".into(),
-                encode("address", &FactType::Ip, &json!(address.to_string()))?,
-            ),
-            ("criticality".into(), json!(0)),
-            ("tags".into(), json!([])),
-        ]))
-    }
-
-    fn synthetic(&self, attributes: Map<String, Value>) -> Result<FactSnapshot<'_>, FactError> {
-        Ok(FactSnapshot {
-            schema: self,
-            entities: self.entities(&attributes)?,
-            stale: BTreeSet::new(),
         })
     }
 
@@ -279,29 +263,4 @@ impl FactSchema {
 fn encode(name: &str, kind: &FactType, value: &Value) -> Result<Value, FactError> {
     kind.encode(value)
         .ok_or_else(|| FactError(format!("fact {name:?} does not conform to {kind:?}")))
-}
-
-fn expired(record: &Value, now: DateTime<Utc>) -> bool {
-    let timestamp = record["confirmed"]
-        .as_str()
-        .expect("validated confirmation time");
-    let confirmed = DateTime::parse_from_rfc3339(timestamp).expect("validated confirmation time");
-    let duration = record["fresh_for"]
-        .as_str()
-        .expect("validated freshness duration");
-    let (amount, unit) = duration.split_at(duration.len() - 1);
-    let multiplier = match unit {
-        "s" => 1,
-        "m" => 60,
-        "h" => 3600,
-        "d" => 86400,
-        _ => unreachable!("validated freshness unit"),
-    };
-    let limit = amount
-        .parse::<u64>()
-        .unwrap_or(u64::MAX)
-        .saturating_mul(multiplier);
-    let age = now.signed_duration_since(confirmed);
-    u64::try_from(age.num_seconds())
-        .is_ok_and(|seconds| seconds > limit || (seconds == limit && age.subsec_nanos() > 0))
 }
