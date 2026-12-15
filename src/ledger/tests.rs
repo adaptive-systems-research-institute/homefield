@@ -964,3 +964,46 @@ fn recompute_the_two_pinned_evidence_known_answers() {
         assert_eq!(document_hash(&case["input"]).unwrap(), case["hash"]);
     }
 }
+
+#[test]
+fn second_pass_records_unreadable_policy_before_checking_the_asking_reference() {
+    let dir = directory();
+    let signers = signers();
+    let mut ledger = Ledger::open(dir.path(), &signers, key(2)).unwrap();
+    let fixture = Fixture::new();
+    let policy = fixture.policy::<false>(&signers, true, now());
+    let ask = fixture.decide(
+        &mut ledger,
+        fixture.input(&policy, &fixture.input["request"]),
+    );
+    let unknown = ATTRIBUTION.settings_digest;
+
+    for asking in [unknown, decision_hash(&ask)] {
+        let record = ledger
+            .decide(
+                GateRequest::<true> {
+                    now: now(),
+                    policy: Err(PolicyUnavailable::Defaults),
+                    request: RequestInput::Yaml("kind: [malformed"),
+                    runtime: RuntimeSnapshot {
+                        pause: Some(true),
+                        ..runtime(&fixture.rechecks)
+                    },
+                    asking: Some(asking),
+                },
+                &ATTRIBUTION,
+                || panic!("unreadable policy must bypass estate reads"),
+                |_| panic!("unreadable policy must bypass finding reads"),
+            )
+            .unwrap();
+        let decision = &record.value()["document"];
+        assert_eq!(decision["refusal"], "policy_unreadable");
+        assert_eq!(decision["policy_digest"], Value::Null);
+        assert_eq!(decision["compiled_digest"], Value::Null);
+        assert_eq!(
+            decision["reasons"],
+            json!(["the defaults could not be read"])
+        );
+    }
+    assert_eq!(ledger.records().len(), 3);
+}

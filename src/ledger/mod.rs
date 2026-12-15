@@ -102,7 +102,9 @@ impl<'a> Ledger<'a> {
             request: input.request,
             runtime: input.runtime,
         };
-        let mut document = if let Some(hash) = asking {
+        let mut document = if let Some(hash) = asking
+            && gate_input.checked_policy().is_ok()
+        {
             let asked = self.history.asking(hash)?;
             if asked["shadow"] != SHADOW {
                 return Err(invalid("asking decision has a different shadow mode"));
