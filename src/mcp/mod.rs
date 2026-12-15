@@ -27,7 +27,7 @@ use crate::{
         decide::{RequestInput, RuntimeSnapshot},
         facts::FactSchema,
     },
-    ledger::Attribution,
+    ledger::{ACTION_PREVIEW_HARNESS, Attribution, GateRequest},
 };
 use chrono::{DateTime, Utc};
 use rmcp::{
@@ -210,7 +210,13 @@ impl State {
                     .collect();
                 Ok(json!({"findings":findings}))
             }
-            Operation::RequestAction => self.request_action(now, arguments, identity, refs),
+            Operation::PreviewAction | Operation::RequestAction => self.request_action(
+                now,
+                arguments,
+                identity,
+                refs,
+                matches!(operation, Operation::PreviewAction),
+            ),
             Operation::ReadDecision => {
                 let id = arguments
                     .get("id")
@@ -250,6 +256,7 @@ impl State {
         mut arguments: Map<String, Value>,
         identity: &str,
         refs: &References,
+        preview: bool,
     ) -> ToolOutput {
         // The transport only adds identity and translates references it already
         // issued. Policy, document validation and fact lookup belong to the gate.
@@ -270,58 +277,87 @@ impl State {
         let readings = OnceCell::new();
         let citations = OnceCell::new();
         let mut authority = self.authority.lock().map_err(|_| "service_unavailable")?;
+        let harness = if preview {
+            ACTION_PREVIEW_HARNESS
+        } else {
+            "local-mcp"
+        };
         let settings_digest = sha256(b"homefield local MCP");
-        let record = authority
-            .decide(
+        let attribution = Attribution {
+            agent: identity,
+            model: "unreported",
+            harness,
+            settings_digest: &settings_digest,
+            tokens: 0,
+            seconds: 0,
+        };
+        let runtime = RuntimeSnapshot {
+            // Owner pause and lift are committed authority records.
+            pause: Some(false),
+            // The rate counter and deterministic verifier own these inputs.
+            hourly_count: None,
+            ledger_writable: true,
+            rechecks: &BTreeMap::new(),
+        };
+        let read_snapshot = || {
+            readings
+                .get_or_init(|| {
+                    self.estate
+                        .snapshot_at(now)
+                        .map(|entry| entry.map(|(_, snapshot)| snapshot))
+                        .map_err(|_| {
+                            FormatError::new(
+                                Some(Kind::Asset),
+                                "",
+                                Problem::Invalid,
+                                "estate snapshot unreadable",
+                            )
+                        })
+                })
+                .as_ref()
+                .map(Option::as_ref)
+                .map_err(Clone::clone)
+        };
+        let read_finding = |id: &str| {
+            let entry = citations
+                .get_or_init(|| self.findings.cited(&request))
+                .get(id)?;
+            Some((&entry.document, entry.producer.as_str()))
+        };
+        let request = RequestInput::Decoded(&request);
+        let record = if preview {
+            let policy = authority.compile_shadow(&self.schema, now, &[]);
+            let policy = match policy {
+                Ok(ref policy) => Ok(policy),
+                Err(error) => Err(error),
+            };
+            authority.record_policy_decision(
+                GateRequest {
+                    now,
+                    policy,
+                    request,
+                    runtime,
+                    asking: None,
+                },
+                &attribution,
+                read_snapshot,
+                read_finding,
+            )
+        } else {
+            authority.decide(
                 &self.schema,
                 PolicyRequest {
                     now,
-                    request: RequestInput::Decoded(&request),
-                    runtime: RuntimeSnapshot {
-                        // Owner pause and lift are committed authority records.
-                        pause: Some(false),
-                        // The rate counter and deterministic verifier own these inputs.
-                        hourly_count: None,
-                        ledger_writable: true,
-                        rechecks: &BTreeMap::new(),
-                    },
+                    request,
+                    runtime,
                     asking: None,
                 },
-                &Attribution {
-                    agent: identity,
-                    model: "unreported",
-                    harness: "local-mcp",
-                    settings_digest: &settings_digest,
-                    tokens: 0,
-                    seconds: 0,
-                },
-                || {
-                    readings
-                        .get_or_init(|| {
-                            self.estate
-                                .snapshot_at(now)
-                                .map(|entry| entry.map(|(_, snapshot)| snapshot))
-                                .map_err(|_| {
-                                    FormatError::new(
-                                        Some(Kind::Asset),
-                                        "",
-                                        Problem::Invalid,
-                                        "estate snapshot unreadable",
-                                    )
-                                })
-                        })
-                        .as_ref()
-                        .map(Option::as_ref)
-                        .map_err(Clone::clone)
-                },
-                |id| {
-                    let entry = citations
-                        .get_or_init(|| self.findings.cited(&request))
-                        .get(id)?;
-                    Some((&entry.document, entry.producer.as_str()))
-                },
+                &attribution,
+                read_snapshot,
+                read_finding,
             )
-            .map_err(|_| "decision_unavailable")?;
+        }
+        .map_err(|_| "decision_unavailable")?;
         Ok(self.project_decision(&authority, &record.value()["document"]))
     }
 

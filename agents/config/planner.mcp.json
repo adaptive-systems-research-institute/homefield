@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "homefield": {
+      "command": "/opt/homefield/bin/homefield",
+      "args": ["mcp-connect", "/run/homefield/mcp.sock", "/run/homefield-planner/token", "1001"]
+    }
+  }
+}

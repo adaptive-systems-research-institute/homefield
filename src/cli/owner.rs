@@ -16,7 +16,7 @@ use crate::{
         compiler::CompiledPolicy,
         decide::{PolicyUnavailable, RequestInput, RuntimeSnapshot},
     },
-    ledger::{Attribution, GateRequest},
+    ledger::{Attribution, GateRequest, is_action_preview},
     properties::{self, Gap, PropertyStatus, first_estate},
 };
 
@@ -288,6 +288,7 @@ fn record_decision<const SHADOW: bool>(
         .filter(|record| {
             let decision = &record.value()["document"];
             record.value()["event"] == "decided"
+                && !is_action_preview(record.value())
                 && decision["outcome"] == "allow"
                 && decision["action_type"].as_str() == action
                 && decision["shadow"] == SHADOW
@@ -309,7 +310,7 @@ fn record_decision<const SHADOW: bool>(
         Ok(ref policy) => Ok(policy),
         Err(error) => Err(error),
     };
-    Ok(authority.record_local_decision(
+    Ok(authority.record_policy_decision(
         GateRequest {
             now,
             policy,
@@ -319,6 +320,7 @@ fn record_decision<const SHADOW: bool>(
         },
         &attribution,
         read_snapshot,
+        |_| None,
     )?)
 }
 

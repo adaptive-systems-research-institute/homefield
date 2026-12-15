@@ -486,16 +486,16 @@ impl AuthorityStore {
         .map_err(PolicyUnavailable::Compilation)
     }
 
-    /// Record a local decision with its already-read policy. The CLI holds
-    /// this store's exclusive writer lock across compilation and recording.
-    pub(crate) fn record_local_decision<'inputs, 'estate: 'inputs, const SHADOW: bool>(
+    /// Record a decision with policy read under this store's writer lock.
+    pub(crate) fn record_policy_decision<'inputs, 'estate: 'inputs, const SHADOW: bool>(
         &mut self,
         input: GateRequest<'inputs, SHADOW>,
         attribution: &Attribution<'_>,
         read_snapshot: impl FnOnce() -> Result<Option<&'estate Snapshot>, FormatError>,
+        read_finding: impl FnMut(&str) -> Option<(&'estate Document, &'estate str)>,
     ) -> io::Result<Document> {
         self.ledger
-            .decide(input, attribution, read_snapshot, |_| None)
+            .decide(input, attribution, read_snapshot, read_finding)
     }
 
     /// Evaluate and record either pass using the same policy read and the current
