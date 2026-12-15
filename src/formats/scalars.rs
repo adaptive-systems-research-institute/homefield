@@ -34,7 +34,7 @@ pub(crate) fn identifier(text: &str) -> bool {
         })
 }
 
-fn typed_identifier(text: &str) -> bool {
+pub(crate) fn typed_identifier(text: &str) -> bool {
     text.split_once(':').is_some_and(|(prefix, id)| {
         if prefix == "ip_address" {
             ip(id)
@@ -59,7 +59,7 @@ static UTC_SECOND: LazyLock<Regex> = LazyLock::new(|| {
         .unwrap()
 });
 
-fn utc_second(text: &str) -> bool {
+pub(crate) fn utc_second(text: &str) -> bool {
     UTC_SECOND.is_match(text)
         && DateTime::parse_from_rfc3339(text).is_ok_and(|instant| {
             // Chrono models :60 as a fractional part on :59.
@@ -67,7 +67,7 @@ fn utc_second(text: &str) -> bool {
         })
 }
 
-fn duration(text: &str) -> bool {
+pub(crate) fn duration(text: &str) -> bool {
     text.split_at_checked(text.len().saturating_sub(1))
         .is_some_and(|(digits, unit)| {
             matches!(unit, "s" | "m" | "h" | "d")

@@ -6,6 +6,7 @@ mod scalars;
 mod schema;
 mod yaml;
 
+pub(crate) use scalars::{duration, typed_identifier, utc_second};
 pub(crate) use {scalars::identifier, schema::is_asset_field};
 
 #[cfg(test)]
@@ -238,6 +239,20 @@ pub fn parse_document_as(input: &str, expected: Kind) -> Result<Document, Format
 /// draft is data only. Use `parse_document` for operational schema validation.
 pub fn decode_signing_draft(input: &str) -> Result<Value, FormatError> {
     yaml::parse(input, None)
+}
+
+/// Verify the shape before retaining a specifically nonconforming A.5 record.
+/// Normal operational intake still rejects colliding fact names.
+pub(crate) fn validate_asset_observation(
+    value: &Value,
+) -> Result<Option<FormatError>, FormatError> {
+    schema::validate_document(
+        value,
+        Some(Kind::Asset),
+        "",
+        schema::Mode::EstateObservation,
+    )?;
+    Ok(schema::asset_fact_collision(&value["facts"], ""))
 }
 
 fn parse(input: &str, expected: Option<Kind>, mode: schema::Mode) -> Result<Document, FormatError> {

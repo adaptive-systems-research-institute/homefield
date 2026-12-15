@@ -8,14 +8,20 @@ use std::{
 
 use chrono::{DateTime, Utc};
 
-use crate::formats::{Document, FormatError, Kind, Problem, Value};
+use crate::formats::{Document, FormatError, Kind, Problem, Value, validate_asset_observation};
+
+use super::permissions::WriteInventory;
+pub use super::permissions::Writer;
 
 #[derive(Debug, Default)]
 pub struct Snapshot {
     records: BTreeMap<String, Value>,
+    nonconforming: BTreeMap<String, FormatError>,
     addresses: BTreeMap<IpAddr, Option<String>>,
     dependents: BTreeMap<String, BTreeSet<String>>,
     dependencies: BTreeMap<String, BTreeSet<String>>,
+    attributes: BTreeMap<&'static str, BTreeMap<String, BTreeSet<String>>>,
+    write_access: BTreeMap<String, WriteInventory>,
 }
 
 impl Snapshot {
@@ -32,41 +38,126 @@ impl Snapshot {
                     "expected an asset in the snapshot",
                 ));
             }
-            let record = document.into_value();
-            let id = record["id"].as_str().expect("validated ID");
-            if snapshot.records.contains_key(id) {
-                return Err(FormatError::new(
-                    Some(Kind::Asset),
-                    "/id",
-                    Problem::Invalid,
-                    "duplicate asset ID in the snapshot",
-                ));
-            }
-            if let Some(address) = record["address"].as_str() {
-                let address = address.parse().expect("validated IP address");
-                snapshot
-                    .addresses
-                    .entry(address)
-                    .and_modify(|owner| *owner = None)
-                    .or_insert_with(|| Some(id.to_owned()));
-            }
-            for dependent in ids(&record["dependents"]) {
-                snapshot.add_dependency(dependent, id);
-            }
-            for dependency in ids(&record["depends_on"]) {
-                snapshot.add_dependency(id, dependency);
-            }
-            snapshot.records.insert(id.to_owned(), record);
+            snapshot.insert(document.into_value(), None)?;
         }
         Ok(snapshot)
     }
 
+    pub(super) fn from_observation(
+        records: Vec<Value>,
+        write_access: BTreeMap<String, WriteInventory>,
+    ) -> Result<Self, FormatError> {
+        let mut snapshot = Self::default();
+        for record in records {
+            let collision = validate_asset_observation(&record)?;
+            snapshot.insert(record, collision)?;
+        }
+        for (id, inventory) in &write_access {
+            if snapshot
+                .records
+                .get(id)
+                .is_none_or(|record| record["type"] != "store")
+                || !inventory.is_valid()
+            {
+                return Err(FormatError::new(
+                    Some(Kind::Asset),
+                    "/write_access",
+                    Problem::Invalid,
+                    "write access must describe a known store with dated grants and typed IDs",
+                ));
+            }
+        }
+        snapshot.write_access = write_access;
+        Ok(snapshot)
+    }
+
+    fn insert(&mut self, record: Value, collision: Option<FormatError>) -> Result<(), FormatError> {
+        let id = record["id"].as_str().expect("validated ID");
+        if self.records.contains_key(id) {
+            return Err(FormatError::new(
+                Some(Kind::Asset),
+                "/id",
+                Problem::Invalid,
+                "duplicate asset ID in the snapshot",
+            ));
+        }
+        if let Some(address) = record["address"].as_str() {
+            let address = address.parse().expect("validated IP address");
+            self.addresses
+                .entry(address)
+                .and_modify(|owner| *owner = None)
+                .or_insert_with(|| Some(id.to_owned()));
+        }
+        for dependent in ids(&record["dependents"]) {
+            self.add_dependency(dependent, id);
+        }
+        for dependency in ids(&record["depends_on"]) {
+            self.add_dependency(id, dependency);
+        }
+        if let Some(error) = collision {
+            self.nonconforming.insert(id.to_owned(), error);
+        } else {
+            for name in ["owner", "type", "criticality", "tags", "reachable_by"] {
+                self.index(id, name, &record[name]);
+            }
+            for fact in facts(&record) {
+                match fact["name"].as_str() {
+                    Some("identities") => self.index(id, "identities", &fact["value"]),
+                    Some("privileges") => self.index(id, "privileges", &fact["value"]),
+                    _ => {}
+                }
+            }
+        }
+        self.records.insert(id.to_owned(), record);
+        Ok(())
+    }
+
+    fn index(&mut self, id: &str, name: &'static str, value: &Value) {
+        for item in value
+            .as_array()
+            .map_or(std::slice::from_ref(value), Vec::as_slice)
+        {
+            self.attributes
+                .entry(name)
+                .or_default()
+                .entry(item.to_string())
+                .or_default()
+                .insert(id.to_owned());
+        }
+    }
+
+    pub fn assets(&self, now: DateTime<Utc>) -> impl Iterator<Item = Asset<'_>> {
+        self.records
+            .keys()
+            .filter_map(move |id| self.asset(id, now))
+    }
+
+    /// Query a fresh owner, type or criticality, or membership in tags,
+    /// reachable_by, identities or privileges. JSON null selects explicitly
+    /// unknown criticality while that field's record is still fresh.
+    pub fn indexed_assets<'a>(
+        &'a self,
+        name: &'a str,
+        value: &Value,
+        now: DateTime<Utc>,
+    ) -> impl Iterator<Item = Asset<'a>> {
+        self.attributes
+            .get(name)
+            .and_then(|index| index.get(&value.to_string()))
+            .into_iter()
+            .flatten()
+            .filter_map(move |id| self.asset(id, now))
+            .filter(move |asset| asset.attribute(name).is_some())
+    }
+
     pub fn asset(&self, id: &str, now: DateTime<Utc>) -> Option<Asset<'_>> {
+        let error = self.nonconforming.get(id);
         self.records.get(id).map(|record| Asset {
+            snapshot: self,
             record,
             now,
-            fresh: is_fresh(record, now),
-            has_dependents: self.dependent_ids(id).next().is_some(),
+            fresh: error.is_none() && is_fresh(record, now),
+            error,
         })
     }
 
@@ -89,7 +180,8 @@ impl Snapshot {
             .map_or(ResolvedTarget::Unknown, ResolvedTarget::Registered)
     }
 
-    pub(crate) fn dependent_ids(&self, id: &str) -> impl Iterator<Item = &str> {
+    /// Declared edges, including endpoints whose freshness is unknown.
+    pub fn dependent_ids(&self, id: &str) -> impl Iterator<Item = &str> {
         self.dependents
             .get(id)
             .into_iter()
@@ -97,7 +189,8 @@ impl Snapshot {
             .map(String::as_str)
     }
 
-    pub(crate) fn dependency_ids(&self, id: &str) -> impl Iterator<Item = &str> {
+    /// Declared edges, including endpoints whose freshness is unknown.
+    pub fn dependency_ids(&self, id: &str) -> impl Iterator<Item = &str> {
         self.dependencies
             .get(id)
             .into_iter()
@@ -115,6 +208,53 @@ impl Snapshot {
             .or_default()
             .insert(dependency.to_owned());
     }
+
+    pub(crate) fn fresh_asset(
+        &self,
+        id: &str,
+        now: DateTime<Utc>,
+    ) -> Result<Option<Asset<'_>>, &FormatError> {
+        let asset = self.asset(id, now);
+        if let Some(error) = asset.and_then(Asset::validation_error) {
+            return Err(error);
+        }
+        Ok(asset.filter(|asset| asset.is_fresh()))
+    }
+
+    /// All distinct transitive dependents, excluding the starting asset even
+    /// in cyclic graphs. An incomplete traversal gives an unknown count.
+    pub fn dependents(
+        &self,
+        id: &str,
+        now: DateTime<Utc>,
+    ) -> Result<Option<BTreeSet<&str>>, &FormatError> {
+        let Some(root) = self.fresh_asset(id, now)? else {
+            return Ok(None);
+        };
+        let mut visited = BTreeSet::from([root.id()]);
+        let mut pending = vec![root.id()];
+        let mut complete = true;
+        while let Some(id) = pending.pop() {
+            for dependent in self.dependent_ids(id) {
+                if !visited.insert(dependent) {
+                    continue;
+                }
+                if self.fresh_asset(dependent, now)?.is_some() {
+                    pending.push(dependent);
+                } else {
+                    complete = false;
+                }
+            }
+        }
+        visited.remove(root.id());
+        Ok(complete.then_some(visited))
+    }
+
+    pub fn shared_writable_stores(&self, now: DateTime<Utc>) -> impl Iterator<Item = Asset<'_>> {
+        self.assets(now)
+            .filter(|asset| asset.attribute("type").and_then(Value::as_str) == Some("store"))
+            .filter(|asset| asset.shared_writable() == Some(true))
+    }
 }
 
 fn ids(array: &Value) -> impl Iterator<Item = &str> {
@@ -125,12 +265,20 @@ fn ids(array: &Value) -> impl Iterator<Item = &str> {
         .map(|id| id.as_str().expect("validated asset ID"))
 }
 
+fn facts(record: &Value) -> impl Iterator<Item = &Value> {
+    record["facts"]
+        .as_array()
+        .expect("validated fact list")
+        .iter()
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Asset<'a> {
+    snapshot: &'a Snapshot,
     record: &'a Value,
     now: DateTime<Utc>,
     fresh: bool,
-    has_dependents: bool,
+    error: Option<&'a FormatError>,
 }
 
 impl<'a> Asset<'a> {
@@ -143,6 +291,10 @@ impl<'a> Asset<'a> {
         self.fresh
     }
 
+    pub fn validation_error(self) -> Option<&'a FormatError> {
+        self.error
+    }
+
     pub(crate) fn record(self) -> &'a Value {
         self.record
     }
@@ -151,37 +303,130 @@ impl<'a> Asset<'a> {
         is_fresh(fact, self.now)
     }
 
+    /// Return a named fact with its own provenance and confirmation time.
+    pub fn fact(self, name: &str) -> Option<&'a Value> {
+        if self.error.is_some() {
+            return None;
+        }
+        facts(self.record).find(|fact| fact["name"] == name)
+    }
+
+    /// Return a fresh observed value. For graph-derived attributes use the
+    /// typed query methods or the resolved target's condition attributes.
     pub fn attribute(self, name: &str) -> Option<&'a Value> {
+        if self.error.is_some() {
+            return None;
+        }
         if name != "facts"
             && let Some(value) = self.record.get(name)
         {
             return self.is_fresh().then_some(value);
         }
-        self.record["facts"]
-            .as_array()
-            .expect("validated fact list")
-            .iter()
-            .find(|fact| fact["name"] == name && self.fact_is_fresh(fact))
+        self.fact(name)
+            .filter(|fact| self.fact_is_fresh(fact))
             .map(|fact| &fact["value"])
     }
 
-    pub(crate) fn criticality(self) -> Option<u8> {
+    pub fn criticality(self) -> Option<u8> {
         self.attribute("criticality")
             .and_then(Value::as_u64)
             .map(|value| u8::try_from(value).expect("validated criticality"))
     }
+
+    pub fn dependent_count(self) -> Option<usize> {
+        self.dependent_count_checked().ok().flatten()
+    }
+
+    pub(crate) fn dependent_count_checked(self) -> Result<Option<usize>, &'a FormatError> {
+        Ok(self
+            .snapshot
+            .dependents(self.id(), self.now)?
+            .map(|ids| ids.len()))
+    }
+
+    /// A known, complete set of grants, including the identity behind each
+    /// write privilege. An expired or incomplete inventory gives no answer.
+    pub fn write_grants(self) -> Option<&'a [Writer]> {
+        self.write_grants_checked().ok().flatten()
+    }
+
+    pub(crate) fn write_grants_checked(self) -> Result<Option<&'a [Writer]>, &'a FormatError> {
+        let Some(inventory) = self.snapshot.write_access.get(self.id()) else {
+            return Ok(None);
+        };
+        if !self.is_fresh() || !inventory.is_fresh(self.now) {
+            return Ok(None);
+        }
+        let mut complete = true;
+        for grant in &inventory.grants {
+            let kind = |id| {
+                Ok(self
+                    .snapshot
+                    .fresh_asset(id, self.now)?
+                    .and_then(|asset| asset.attribute("type"))
+                    .and_then(Value::as_str))
+            };
+            let workload = kind(grant.workload())?;
+            let identity = kind(grant.identity())?;
+            complete &=
+                matches!(workload, Some("agent" | "service")) && identity == Some("identity");
+        }
+        Ok(complete.then_some(inventory.grants.as_slice()))
+    }
+
+    pub(crate) fn has_write_inventory(self) -> bool {
+        self.snapshot.write_access.contains_key(self.id())
+    }
+
+    pub fn writers(self) -> Option<BTreeSet<&'a str>> {
+        Some(self.write_grants()?.iter().map(Writer::workload).collect())
+    }
+
+    pub fn shared_writable(self) -> Option<bool> {
+        if self.has_write_inventory() {
+            return self.writers().map(|writers| writers.len() > 1);
+        }
+        self.attribute("shared_writable").and_then(Value::as_bool)
+    }
+
+    /// Count distinct agents in groups of two or more agents that share an
+    /// inventoried write credential. Multiple grants for an agent count once.
+    pub fn agent_writers_sharing_a_credential(self) -> Option<usize> {
+        let mut groups = BTreeMap::<_, BTreeSet<_>>::new();
+        for grant in self.write_grants()? {
+            let workload = self.snapshot.asset(grant.workload(), self.now)?;
+            if workload.attribute("type")? == "agent" {
+                groups
+                    .entry(grant.credential_id)
+                    .or_default()
+                    .insert(grant.workload());
+            }
+        }
+        Some(
+            groups
+                .into_values()
+                .filter(|group| group.len() > 1)
+                .flatten()
+                .collect::<BTreeSet<_>>()
+                .len(),
+        )
+    }
 }
 
 fn is_fresh(record: &Value, now: DateTime<Utc>) -> bool {
-    let confirmed = DateTime::parse_from_rfc3339(
+    fresh_at(
         record["confirmed"]
             .as_str()
             .expect("validated confirmation time"),
+        record["fresh_for"]
+            .as_str()
+            .expect("validated freshness limit"),
+        now,
     )
-    .expect("validated RFC 3339 timestamp");
-    let duration = record["fresh_for"]
-        .as_str()
-        .expect("validated freshness limit");
+}
+
+pub(super) fn fresh_at(confirmed: &str, duration: &str, now: DateTime<Utc>) -> bool {
+    let confirmed = DateTime::parse_from_rfc3339(confirmed).expect("validated RFC 3339 timestamp");
     let (digits, unit) = duration.split_at(duration.len() - 1);
     let seconds_per_unit = match unit {
         "s" => 1,
@@ -211,7 +456,9 @@ pub enum ResolvedTarget<'a> {
 impl<'a> ResolvedTarget<'a> {
     pub(crate) fn has_dependents(self) -> Option<bool> {
         match self {
-            Self::Registered(asset) => asset.is_fresh().then_some(asset.has_dependents),
+            Self::Registered(asset) => asset
+                .is_fresh()
+                .then(|| asset.snapshot.dependent_ids(asset.id()).next().is_some()),
             Self::UnregisteredAddress(_) => Some(false),
             Self::Unknown => None,
         }
@@ -226,7 +473,16 @@ impl<'a> ResolvedTarget<'a> {
 
     pub fn attribute(self, name: &str) -> Option<Cow<'a, Value>> {
         match self {
-            Self::Registered(asset) => asset.attribute(name).map(Cow::Borrowed),
+            Self::Registered(asset) => match name {
+                "dependent_count" => asset.dependent_count().map(Value::from).map(Cow::Owned),
+                "writers" => asset.writers().map(Value::from_iter).map(Cow::Owned),
+                "agent_writers_sharing_a_credential" => asset
+                    .agent_writers_sharing_a_credential()
+                    .map(Value::from)
+                    .map(Cow::Owned),
+                "shared_writable" => asset.shared_writable().map(Value::from).map(Cow::Owned),
+                _ => asset.attribute(name).map(Cow::Borrowed),
+            },
             Self::UnregisteredAddress(address) => {
                 let value = match name {
                     "type" => Value::from("ip_address"),

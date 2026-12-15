@@ -16,11 +16,13 @@ use std::{
 };
 
 use chrono::DateTime;
-use decisions::{CONFORMANCE, check_refusal, id, published, recheck_answers, replay_vector};
+use decisions::{
+    CONFORMANCE, Replay, check_refusal, id, published, recheck_answers, replay_vector,
+};
 use homefield::{
     authority::canonical,
     catalog::{ActionType, Catalog},
-    estate::snapshot::Snapshot,
+    estate::{snapshot::Snapshot, store::EstateStore},
     formats::{Document, Kind, parse_document_as},
     gate::reach::{ReachRefusal, ReachStage, evaluate_reach},
     gate::regret::{BandThresholds, RegretPredicate, grade_regret},
@@ -159,6 +161,40 @@ fn published_core_decisions() {
         (49, 5, 1, 2)
     );
     println!("Published core decisions: 49/49 (44 first passes, 5 second passes, 0 skipped)");
+}
+
+#[test]
+fn persisted_gate_inputs_match_published_estate_controls() {
+    for name in [
+        "block-registered-partner-address",
+        "block-registered-partner-address-unprotected",
+        "stale-asset-record",
+        "upstream-source-record-stale",
+        "fact-named-like-a-field",
+    ] {
+        let input: Inputs = serde_json::from_value(published(name)).unwrap();
+        let Read::Readable(estate) = &input.estate else {
+            panic!("expected a readable estate for {name}");
+        };
+        let directory = tempfile::tempdir().unwrap();
+        let store = EstateStore::open(directory.path()).unwrap();
+        let revision = store
+            .import(
+                &json!({
+                    "format": 1, "observed": input.state.now, "assets": estate
+                })
+                .to_string(),
+            )
+            .unwrap();
+        let snapshot = store.snapshot(revision).unwrap().unwrap();
+        assert_eq!(
+            Replay::new(&input)
+                .with_estate(&snapshot)
+                .run::<false>(id(0), None),
+            replay_vector(&input, id(0)),
+            "{name}"
+        );
+    }
 }
 
 #[test]

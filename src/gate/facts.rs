@@ -1,6 +1,7 @@
 //! Declare the types of map facts and admit one target snapshot against them.
 
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, BTreeSet},
     fmt,
 };
@@ -29,6 +30,12 @@ const ASSET_FIELDS: &[(&str, FactType)] = &[
     ("source", FactType::String),
     ("confirmed", FactType::String),
     ("fresh_for", FactType::String),
+];
+
+const DERIVED_FIELDS: &[(&str, FactType)] = &[
+    ("dependent_count", FactType::Long),
+    ("writers", FactType::StringSet),
+    ("agent_writers_sharing_a_credential", FactType::Long),
 ];
 
 /// Declared types for named and derived facts. IP values arrive as strings.
@@ -119,6 +126,14 @@ impl FactSchema {
                 )));
             }
         }
+        for (name, kind) in DERIVED_FIELDS {
+            let declared = named.entry((*name).into()).or_insert_with(|| kind.clone());
+            if declared != kind {
+                return Err(FactError(format!(
+                    "incorrect type for derived fact {name:?}"
+                )));
+            }
+        }
         let mut attributes = Map::new();
         for (name, kind) in ASSET_FIELDS
             .iter()
@@ -177,8 +192,7 @@ impl FactSchema {
         is_asset_field(name) || self.named.contains_key(name)
     }
 
-    /// Admit a resolved target. The estate snapshot holds A.5 documents
-    /// checked by intake, including duplicate and reserved fact names.
+    /// Admit a resolved target, including checked, fresh graph facts.
     pub fn snapshot(&self, target: ResolvedTarget<'_>) -> Result<FactSnapshot<'_>, FactError> {
         if let ResolvedTarget::Registered(asset) = target {
             return self.registered(asset);
@@ -197,10 +211,23 @@ impl FactSchema {
     }
 
     fn registered(&self, asset: Asset<'_>) -> Result<FactSnapshot<'_>, FactError> {
+        if let Some(error) = asset.validation_error() {
+            return Err(FactError(error.to_string()));
+        }
         let record = asset.record();
         let mut attributes = Map::new();
         let mut stale = BTreeSet::new();
+        let target = ResolvedTarget::Registered(asset);
         for (name, kind) in ASSET_FIELDS {
+            if *name == "shared_writable" && asset.has_write_inventory() {
+                asset
+                    .write_grants_checked()
+                    .map_err(|error| FactError(error.to_string()))?;
+                if let Some(value) = target.attribute(name) {
+                    attributes.insert((*name).into(), encode(name, kind, &value)?);
+                }
+                continue;
+            }
             if !record[*name].is_null() {
                 attributes.insert(name.to_string(), encode(name, kind, &record[*name])?);
                 if !asset.is_fresh() {
@@ -215,9 +242,25 @@ impl FactSchema {
                 .named
                 .get(name)
                 .ok_or_else(|| FactError(format!("undeclared fact {name:?}")))?;
+            if DERIVED_FIELDS.iter().any(|(derived, _)| *derived == name) {
+                continue;
+            }
             attributes.insert(name.into(), encode(name, kind, &fact["value"])?);
             if !asset.fact_is_fresh(fact) {
                 stale.insert(name.into());
+            }
+        }
+        for (name, kind) in DERIVED_FIELDS {
+            let value = if *name == "dependent_count" {
+                asset
+                    .dependent_count_checked()
+                    .map_err(|error| FactError(error.to_string()))?
+                    .map(Value::from)
+            } else {
+                target.attribute(name).map(Cow::into_owned)
+            };
+            if let Some(value) = value {
+                attributes.insert((*name).into(), encode(name, kind, &value)?);
             }
         }
         let metadata = facts

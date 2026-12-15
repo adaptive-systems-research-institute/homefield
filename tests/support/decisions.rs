@@ -88,6 +88,7 @@ pub struct Replay<'a> {
     pub ledger_writable: bool,
     pub restrictions: Vec<Document>,
     approval_pass: Option<ApprovalPass<'a>>,
+    estate_override: Option<&'a Snapshot>,
 }
 
 impl<'a> Replay<'a> {
@@ -99,11 +100,17 @@ impl<'a> Replay<'a> {
             ledger_writable: true,
             restrictions: Vec::new(),
             approval_pass: None,
+            estate_override: None,
         }
     }
 
     pub fn with_approval_pass(mut self, pass: ApprovalPass<'a>) -> Self {
         self.approval_pass = Some(pass);
+        self
+    }
+
+    pub fn with_estate(mut self, snapshot: &'a Snapshot) -> Self {
+        self.estate_override = Some(snapshot);
         self
     }
 
@@ -285,6 +292,9 @@ impl<'a> Replay<'a> {
         };
         let read_estate = || {
             self.estate_reads.set(self.estate_reads.get() + 1);
+            if let Some(snapshot) = self.estate_override {
+                return Ok(Some(snapshot));
+            }
             estate.as_ref().map(Option::as_ref).map_err(Clone::clone)
         };
         let read_finding = |id: &str| {

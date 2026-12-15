@@ -6,6 +6,8 @@ mod approval_pass;
 mod authority_model;
 #[path = "support/decisions.rs"]
 mod decisions;
+#[path = "support/estate_store.rs"]
+mod estate_store;
 #[path = "support/gate_properties.rs"]
 mod gate_properties;
 #[path = "support/vector_inputs.rs"]

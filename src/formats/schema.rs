@@ -13,6 +13,7 @@ static SCHEMA: LazyLock<Value> = LazyLock::new(|| {
 #[derive(Clone, Copy)]
 pub(super) enum Mode {
     Operational,
+    EstateObservation,
     #[cfg(test)]
     Illustration,
 }
@@ -20,7 +21,7 @@ pub(super) enum Mode {
 impl Mode {
     pub(super) fn allows_abbreviations(self) -> bool {
         match self {
-            Self::Operational => false,
+            Self::Operational | Self::EstateObservation => false,
             #[cfg(test)]
             Self::Illustration => true,
         }
@@ -420,23 +421,9 @@ fn validate_relationships(
                 }
             }
         }
-        Kind::Asset => {
-            let mut names = BTreeSet::new();
-            for (index, fact) in object["facts"]
-                .as_array()
-                .expect("validated facts")
-                .iter()
-                .enumerate()
-            {
-                let name = fact["name"].as_str().expect("validated fact name");
-                if is_asset_field(name) || !names.insert(name) {
-                    let field = format!("{path}/facts/{index}/name");
-                    return Err(FormatError::invalid(
-                        kind,
-                        &field,
-                        "fact name matches an asset field or another fact",
-                    ));
-                }
+        Kind::Asset if !matches!(mode, Mode::EstateObservation) => {
+            if let Some(error) = asset_fact_collision(&object["facts"], path) {
+                return Err(error);
             }
         }
         Kind::FindingClass => {
@@ -513,6 +500,26 @@ fn validate_relationships(
         _ => {}
     }
     Ok(())
+}
+
+pub(super) fn asset_fact_collision(facts: &Value, path: &str) -> Option<FormatError> {
+    let mut names = BTreeSet::new();
+    for (index, fact) in facts
+        .as_array()
+        .expect("validated facts")
+        .iter()
+        .enumerate()
+    {
+        let name = fact["name"].as_str().expect("validated fact name");
+        if is_asset_field(name) || !names.insert(name) {
+            return Some(FormatError::invalid(
+                Kind::Asset,
+                &format!("{path}/facts/{index}/name"),
+                "fact name matches an asset field or another fact",
+            ));
+        }
+    }
+    None
 }
 
 pub(crate) fn is_asset_field(name: &str) -> bool {
