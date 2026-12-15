@@ -36,6 +36,9 @@ pub fn run() -> ExitCode {
         [command, path] if command == "validate" || command == "canonicalize" => {
             run_format(command == "canonicalize", Path::new(path)).map(|()| ExitCode::SUCCESS)
         }
+        [command, manifest, receipt] if command == "range-preflight" => {
+            crate::range::run(Path::new(manifest), Path::new(receipt)).map(|()| ExitCode::SUCCESS)
+        }
         #[cfg(unix)]
         [command, root, socket] if command == "mcp-serve" => {
             run_mcp(Path::new(root), Path::new(socket), None).map(|()| ExitCode::SUCCESS)
@@ -111,6 +114,7 @@ fn usage() -> ExitCode {
          homefield shadow-stage <dir> <plan>\n       \
          homefield shadow-compare <dir> <report>\n       \
          homefield shadow-verify <dir> <artifact> <harness> <report>\n       \
+         homefield range-preflight <manifest.json> <owner-receipt.json>\n       \
          homefield grant <dir> <signed-grant> [loss-statement-file] [--witnesses <request-list>]\n       \
          homefield pause <dir> <restriction-id>\n       \
          homefield lift <dir> <signed-lift> [--witnesses <request-list>]\n       \
