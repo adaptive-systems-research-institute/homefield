@@ -1,9 +1,11 @@
 //! Durable gate decisions and A.9 transition evidence.
 
+mod copy;
 mod event;
 mod export;
 mod history;
 mod storage;
+mod verify;
 
 use std::{io, path::Path, time::SystemTime};
 
@@ -14,7 +16,7 @@ use ssh_key::PrivateKey;
 use crate::{
     authority::{
         canonical::{document_hash, null_unrepresentable_numbers, request_hash},
-        signatures::SignerList,
+        signatures::{AuthenticatedDocument, SignerList},
     },
     estate::snapshot::Snapshot,
     formats::{Document, FormatError, Kind},
@@ -28,12 +30,15 @@ use crate::{
     },
 };
 
+pub use copy::CopyStatus;
 pub use event::{
     Attribution, Execution, ExpiryState, Outcome, ResultKind, Transition, UndoBy, UndoHandle,
     Verification,
 };
 pub use export::{D3fendTactic, export_a9, export_ocsf};
+pub use verify::{Checkpoint, HeadComparison, VerifiedLedger, verify_ledger};
 
+use copy::RecordCopy;
 use history::History;
 use storage::Storage;
 
@@ -54,6 +59,7 @@ pub struct Ledger<'a> {
     signers: &'a SignerList,
     key: PrivateKey,
     write_failed: bool,
+    record_copy: Option<RecordCopy>,
 }
 
 impl<'a> Ledger<'a> {
@@ -71,7 +77,42 @@ impl<'a> Ledger<'a> {
             signers,
             key,
             write_failed: false,
+            record_copy: None,
         })
+    }
+
+    /// Open the ledger with the authenticated defaults currently in force.
+    /// The installer provisions both directories outside catalog credentials.
+    /// An unavailable destination leaves the primary ledger writable.
+    pub fn open_with_defaults(
+        directory: &Path,
+        signers: &'a SignerList,
+        key: PrivateKey,
+        defaults: AuthenticatedDocument<'_>,
+    ) -> io::Result<Self> {
+        let defaults = defaults.document();
+        if defaults.kind() != Kind::Defaults {
+            return Err(invalid(
+                "record_copy configuration requires active defaults",
+            ));
+        }
+        let mut ledger = Self::open(directory, signers, key)?;
+        ledger.record_copy = RecordCopy::from_defaults(defaults, ledger.storage.path())?;
+        ledger.retry_record_copies();
+        Ok(ledger)
+    }
+
+    pub fn copy_status(&self) -> Option<CopyStatus> {
+        self.record_copy
+            .as_ref()
+            .map(|copy| copy.status(&self.history))
+    }
+
+    /// Retry copying durable evidence. This cannot execute or retry an action.
+    pub fn retry_record_copies(&mut self) -> Option<CopyStatus> {
+        let copy = self.record_copy.as_mut()?;
+        copy.retry(&self.storage, &self.history, self.signers.ledger_key());
+        Some(copy.status(&self.history))
     }
 
     pub fn records(&self) -> &[Document] {
@@ -236,12 +277,21 @@ impl<'a> Ledger<'a> {
         transition: Transition<'_>,
         recorded: DateTime<Utc>,
     ) -> io::Result<Document> {
-        match &transition {
+        let copy_update = match &transition {
+            Transition::Activated { document, .. }
+                if document.document().kind() == Kind::Defaults =>
+            {
+                Some(RecordCopy::from_defaults(
+                    document.document(),
+                    self.storage.path(),
+                )?)
+            }
             Transition::Answer(answer) => {
                 let asking = self.history.asking(string(&answer.value()["decision"]))?;
                 self.signers
                     .verify_approval(answer, approvers(asking))
                     .map_err(invalid)?;
+                None
             }
             Transition::Ended {
                 allow, values_set, ..
@@ -254,11 +304,17 @@ impl<'a> Ledger<'a> {
                         "expiry must compare exactly the attributes the action changed",
                     ));
                 }
+                None
             }
-            _ => {}
-        }
+            _ => None,
+        };
         let (event, decision, fields) = transition.fields()?;
-        self.append(event, decision, recorded, fields)
+        let record = self.append(event, decision, recorded, fields)?;
+        if let Some(copy) = copy_update {
+            self.record_copy = copy;
+            self.retry_record_copies();
+        }
+        Ok(record)
     }
 
     fn approvals(&self, asking: &str, asked: &Value) -> io::Result<Vec<ApprovalEvidence<'_>>> {
@@ -324,6 +380,7 @@ impl<'a> Ledger<'a> {
             .map_err(invalid)?
             .into();
         let record = Document::from_value(record, Kind::Evidence).map_err(invalid)?;
+        verify::check_key_separation(record.value(), self.signers.ledger_key())?;
         self.history.check(record.value())?;
         let encoded = record.value().to_string();
         if let Err(error) = self.storage.append(sequence, encoded.as_bytes()) {
@@ -331,6 +388,7 @@ impl<'a> Ledger<'a> {
             return Err(error);
         }
         self.history.push(record.clone())?;
+        self.retry_record_copies();
         Ok(record)
     }
 }

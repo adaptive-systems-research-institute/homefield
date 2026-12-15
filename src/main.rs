@@ -1,54 +1,138 @@
 use std::{
-    env, fs,
+    env,
+    ffi::OsStr,
+    fs,
     io::{self, Read, Write},
     path::Path,
     process::ExitCode,
 };
 
 use homefield::{
-    authority::{canonical::canonical_document, signatures::LedgerKey},
-    formats::{decode_signing_draft, parse_document},
-    ledger::{export_a9, export_ocsf},
+    authority::{
+        canonical::canonical_document,
+        signatures::{LedgerKey, SignerList},
+    },
+    formats::{Kind, decode_signing_draft, parse_document, parse_document_as},
+    ledger::{Checkpoint, HeadComparison, export_a9, export_ocsf, verify_ledger},
 };
 
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
-    match args.as_slice() {
+    let result = match args.as_slice() {
         [] => {
             println!("homefield {}", env!("CARGO_PKG_VERSION"));
-            ExitCode::SUCCESS
+            return ExitCode::SUCCESS;
         }
         [command, path] if command == "validate" || command == "canonicalize" => {
-            match run(command == "canonicalize", Path::new(path)) {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(error) => {
-                    eprintln!("homefield: {error}");
-                    ExitCode::FAILURE
-                }
-            }
+            run(command == "canonicalize", Path::new(path)).map(|()| ExitCode::SUCCESS)
         }
         [command, format, directory, public_key]
             if command == "ledger-export" && (format == "a9" || format == "ocsf") =>
         {
-            match run_export(
+            run_export(
                 format == "ocsf",
                 Path::new(directory),
                 Path::new(public_key),
-            ) {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(error) => {
-                    eprintln!("homefield: {error}");
-                    ExitCode::FAILURE
-                }
-            }
+            )
+            .map(|()| ExitCode::SUCCESS)
         }
-        _ => {
-            eprintln!(
-                "usage: homefield <validate|canonicalize> <file|->\n       homefield ledger-export <a9|ocsf> <directory> <ledger-public-key>"
-            );
-            ExitCode::from(2)
+        [
+            command,
+            directory,
+            public_key,
+            signers,
+            installer,
+            options @ ..,
+        ] if command == "ledger-verify" => {
+            let checkpoint = match options {
+                [] => Checkpoint::None,
+                [flag, hash] if flag == "--head" && hash.to_str().is_some() => {
+                    Checkpoint::Hash(hash.to_str().expect("validated checkpoint text"))
+                }
+                [flag, path] if flag == "--copy" => Checkpoint::Copy(Path::new(path)),
+                _ => return usage(),
+            };
+            run_verify(
+                Path::new(directory),
+                Path::new(public_key),
+                Path::new(signers),
+                installer,
+                checkpoint,
+            )
+        }
+        _ => return usage(),
+    };
+    match result {
+        Ok(code) => code,
+        Err(error) => {
+            eprintln!("homefield: {error}");
+            ExitCode::FAILURE
         }
     }
+}
+
+fn usage() -> ExitCode {
+    eprintln!(
+        "usage: homefield <validate|canonicalize> <file|->\n       \
+         homefield ledger-export <a9|ocsf> <directory> <ledger-public-key>\n       \
+         homefield ledger-verify <directory> <ledger-public-key> <initial-signers> <installer> [--head <hash> | --copy <directory>]"
+    );
+    ExitCode::from(2)
+}
+
+fn run_verify(
+    directory: &Path,
+    public_key: &Path,
+    signers: &Path,
+    installer: &OsStr,
+    checkpoint: Checkpoint<'_>,
+) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let key = LedgerKey::from_openssh(&fs::read_to_string(public_key)?)?;
+    let list = parse_document_as(&fs::read_to_string(signers)?, Kind::Signers)?;
+    let installer = installer
+        .to_str()
+        .ok_or("installer identity must be UTF-8")?;
+    let signers = SignerList::verify_first(&list, installer, &key)?;
+    let verified = verify_ledger(directory, &signers, checkpoint)?;
+    println!(
+        "Verified {} local records. Head {}.",
+        verified.records,
+        verified.head.as_deref().unwrap_or("null")
+    );
+    let exit = match verified.comparison {
+        HeadComparison::Match => {
+            println!("Head matches the independent checkpoint.");
+            ExitCode::SUCCESS
+        }
+        HeadComparison::Unanchored => {
+            println!("Suffix completeness cannot be established without an independent head.");
+            ExitCode::SUCCESS
+        }
+        HeadComparison::CheckpointBehind { records } => {
+            eprintln!(
+                "Independent checkpoint covers {records} records. Suffix completeness cannot be established."
+            );
+            ExitCode::FAILURE
+        }
+        HeadComparison::LocalBehind { records } => {
+            eprintln!(
+                "Local ledger is missing {} suffix records from the verified copy.",
+                records - verified.records
+            );
+            ExitCode::FAILURE
+        }
+        HeadComparison::HashAbsent => {
+            eprintln!(
+                "Independent head is absent from the valid local chain. The local suffix may be missing or the histories may differ."
+            );
+            ExitCode::FAILURE
+        }
+        HeadComparison::Diverged => {
+            eprintln!("Local and independent chains verify individually and diverge.");
+            ExitCode::FAILURE
+        }
+    };
+    Ok(exit)
 }
 
 fn run_export(

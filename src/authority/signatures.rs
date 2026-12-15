@@ -94,6 +94,11 @@ impl LedgerKey {
         verify(&self.0, &content, text(evidence.value(), "signature"))
     }
 
+    pub(crate) fn check_signer_separation(&self, list: &Document) -> Result<(), SignatureError> {
+        require_kind(list, Kind::Signers)?;
+        SignerList::read(list, self).map(|_| ())
+    }
+
     pub(crate) fn check_private_key(&self, key: &PrivateKey) -> Result<(), SignatureError> {
         if self.0.key_data() != key.public_key().key_data() {
             return Err(SignatureError::LedgerKeyMismatch);
