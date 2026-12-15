@@ -1,0 +1,450 @@
+use std::{collections::BTreeMap, ffi::OsStr, fs, path::Path, time::SystemTime};
+
+use chrono::{DateTime, Duration, Utc};
+use serde::Deserialize;
+use serde_json::json;
+
+use crate::{
+    authority::{
+        candidate::WitnessSeed,
+        canonical::{canonical_document, document_hash, sha256},
+        store::{AuthorityStore, GrantSubmission},
+    },
+    estate::{snapshot::Snapshot, store::EstateStore},
+    formats::{Document, Kind, Value, decode_signing_draft, parse_document, parse_document_as},
+    gate::{
+        compiler::CompiledPolicy,
+        decide::{PolicyUnavailable, RequestInput, RuntimeSnapshot},
+    },
+    ledger::{Attribution, GateRequest},
+    properties::{self, Gap, PropertyStatus, first_estate},
+};
+
+use super::{
+    CliResult,
+    install::{self, CLI_COMPONENT, INVENTORY_SOURCE, Installation},
+    invalid, read_input,
+};
+
+pub(super) fn dispatch(command: &OsStr, args: &[std::ffi::OsString]) -> Option<CliResult<()>> {
+    let command = command.to_str()?;
+    let paths: Vec<_> = args.iter().map(Path::new).collect();
+    Some(match (command, paths.as_slice()) {
+        ("install", [root, key, snapshot]) => {
+            install::install(root, key, snapshot).map(|created| {
+                print_json(&json!({"installed": created, "mode": "shadow", "actuators": []}));
+            })
+        }
+        ("bootstrap", [root, signed]) => change(command, root, signed, None),
+        ("activate" | "lift", [root, signed, flags @ ..]) => {
+            let (rest, witness) = witness_option(flags);
+            if !rest.is_empty() {
+                return None;
+            }
+            change(command, root, signed, witness)
+        }
+        ("map", [root, export @ ..]) if export.len() <= 1 => map(root, export.first().copied()),
+        ("check", [root, flags @ ..]) => check(root, active(flags)?),
+        ("decide", [root, request, flags @ ..]) => decide(root, request, active(flags)?),
+        ("grant", [root, signed, options @ ..]) => {
+            let (statement, witness) = witness_option(options);
+            match statement {
+                [] => grant(root, signed, None, witness),
+                [statement] => grant(root, signed, Some(statement), witness),
+                _ => return None,
+            }
+        }
+        ("pause", [root, _]) => pause(root, &args[1]),
+        ("inspect", [root]) => inspect(root),
+        ("attach-signature", [draft, _, signature]) => attach_signature(draft, &args[1], signature),
+        _ => return None,
+    })
+}
+
+fn active(flags: &[&Path]) -> Option<bool> {
+    match flags {
+        [] => Some(false),
+        [flag] if *flag == Path::new("--active") => Some(true),
+        _ => None,
+    }
+}
+
+fn witness_option<'a>(options: &'a [&'a Path]) -> (&'a [&'a Path], Option<&'a Path>) {
+    match options {
+        [rest @ .., flag, path] if *flag == Path::new("--witnesses") => (rest, Some(path)),
+        _ => (options, None),
+    }
+}
+
+fn change(command: &str, root: &Path, path: &Path, witness: Option<&Path>) -> CliResult<()> {
+    let installation = Installation::read(root)?;
+    let mut authority = installation.open_store()?;
+    let document = parse_document(&read_input(path)?)?;
+    let schema = first_estate::fact_schema()?;
+    let now = now();
+    let witnesses = Witnesses::load(witness, &installation, now)?;
+    let rechecks = BTreeMap::new();
+    let seeds = witnesses.seeds(&rechecks);
+    let receipt = match command {
+        "bootstrap" => {
+            if canonical_document(document.value())?
+                != canonical_document(installation.signer_draft()?.value())?
+            {
+                return Err(
+                    invalid("the signed list differs from the installer's first list").into(),
+                );
+            }
+            authority.bootstrap(&schema, &document, now)?
+        }
+        "lift" => authority.lift(&schema, &document, now, &seeds)?,
+        _ => {
+            if document.kind() == Kind::Defaults && !document.value()["record_copy"].is_null() {
+                return Err(
+                    invalid("the local installer supports only a local evidence ledger").into(),
+                );
+            }
+            authority.activate_version(&schema, &document, now, &seeds)?
+        }
+    };
+    print_json(receipt.evidence.value());
+    Ok(())
+}
+
+#[derive(Default)]
+struct Witnesses {
+    snapshot: Option<Snapshot>,
+    requests: Vec<(String, Document)>,
+}
+
+impl Witnesses {
+    fn load(
+        input: Option<&Path>,
+        installation: &Installation<'_>,
+        now: DateTime<Utc>,
+    ) -> CliResult<Self> {
+        let Some(input) = input else {
+            return Ok(Self::default());
+        };
+        let value = decode_signing_draft(&read_input(input)?)?;
+        let requests = value
+            .as_array()
+            .ok_or_else(|| invalid("expected a list of witness requests"))?;
+        let requests = requests
+            .iter()
+            .enumerate()
+            .map(|(index, request)| {
+                Ok((
+                    format!("local-witness-{}", index + 1),
+                    Document::from_value(request.clone(), Kind::ActionRequest)?,
+                ))
+            })
+            .collect::<Result<_, crate::formats::FormatError>>()?;
+        let snapshot = installation
+            .estate()?
+            .snapshot_at(now)?
+            .map(|(_, snapshot)| snapshot);
+        Ok(Self { snapshot, requests })
+    }
+
+    fn seeds<'a>(
+        &'a self,
+        rechecks: &'a BTreeMap<String, crate::catalog::Recheck>,
+    ) -> Vec<WitnessSeed<'a>> {
+        self.requests
+            .iter()
+            .map(|(id, request)| WitnessSeed {
+                id,
+                request,
+                estate: self.snapshot.as_ref(),
+                findings: &[],
+                rechecks,
+            })
+            .collect()
+    }
+}
+
+fn map(root: &Path, export: Option<&Path>) -> CliResult<()> {
+    let installation = Installation::read(root)?;
+    if let Some(path) = export {
+        installation.import(path)?;
+    }
+    let now = now();
+    let (observed, snapshot) = installation
+        .estate()?
+        .snapshot_at(now)?
+        .ok_or_else(|| invalid("no current inventory export"))?;
+    let assets: Vec<_> = snapshot
+        .assets(now)
+        .map(|asset| json!({"record": asset.record(), "fresh": asset.is_fresh()}))
+        .collect();
+    print_json(&json!({"observed": observed, "assets": assets}));
+    Ok(())
+}
+
+fn check(root: &Path, active: bool) -> CliResult<()> {
+    let installation = Installation::read(root)?;
+    let authority = installation.open_store()?;
+    let schema = first_estate::fact_schema()?;
+    let now = now();
+    let estate = installation.estate()?;
+    let inventory = match estate.snapshot_at(now) {
+        Ok(Some((_, snapshot))) => Ok(snapshot),
+        Ok(None) => Err(Gap::InventoryMissing),
+        Err(_) => Err(Gap::InventoryUnreadable),
+    };
+    let results = if active {
+        let policy = authority
+            .compile(&schema, now)
+            .map_err(|error| invalid(error.reason()))?;
+        properties::preview(policy.catalog(), &schema, &inventory, INVENTORY_SOURCE, now)?
+    } else {
+        let proposals = installation.proposals(&authority)?;
+        let proposals: Vec<_> = proposals.iter().collect();
+        let policy = authority
+            .compile_shadow(&schema, now, &proposals)
+            .map_err(|error| invalid(error.reason()))?;
+        properties::preview(policy.catalog(), &schema, &inventory, INVENTORY_SOURCE, now)?
+    };
+    let reports: Vec<_> = results
+        .iter()
+        .map(|report| {
+            let status = match report.status(now) {
+                PropertyStatus::True => "true",
+                PropertyStatus::Violated => "violated",
+                PropertyStatus::Unverified => "unverified",
+            };
+            json!({"status": status, "report": report})
+        })
+        .collect();
+    print_json(&json!({"shadow": !active, "properties": reports}));
+    Ok(())
+}
+
+fn decide(root: &Path, request: &Path, active: bool) -> CliResult<()> {
+    let installation = Installation::read(root)?;
+    let mut authority = installation.open_store()?;
+    let schema = first_estate::fact_schema()?;
+    let now = now();
+    let estate = installation.estate()?;
+    let evidence = if active {
+        let policy = authority.compile(&schema, now);
+        record_decision(&mut authority, policy, &estate, request, now)?
+    } else {
+        let policy = installation
+            .proposals(&authority)
+            .map_err(|_| PolicyUnavailable::Catalog)
+            .and_then(|proposals| {
+                let proposals: Vec<_> = proposals.iter().collect();
+                authority.compile_shadow(&schema, now, &proposals)
+            });
+        record_decision(&mut authority, policy, &estate, request, now)?
+    };
+    print_json(evidence.value());
+    Ok(())
+}
+
+fn record_decision<const SHADOW: bool>(
+    authority: &mut AuthorityStore,
+    compiled: Result<CompiledPolicy<'_, SHADOW>, PolicyUnavailable>,
+    estate: &EstateStore,
+    request: &Path,
+    now: DateTime<Utc>,
+) -> CliResult<Document> {
+    let request_text = match read_input(request) {
+        Ok(input) => input,
+        Err(_) if compiled.is_err() => String::new(),
+        Err(error) => return Err(error.into()),
+    };
+    let snapshot = std::cell::OnceCell::new();
+    let read_snapshot = || {
+        Ok(snapshot
+            .get_or_init(|| {
+                estate
+                    .snapshot_at(now)
+                    .ok()
+                    .flatten()
+                    .map(|(_, snapshot)| snapshot)
+            })
+            .as_ref())
+    };
+    let settings = sha256(if SHADOW { b"map:shadow" } else { b"map:active" });
+    let attribution = Attribution {
+        agent: "agent:local-owner-cli",
+        model: "none",
+        harness: concat!("homefield ", env!("CARGO_PKG_VERSION")),
+        settings_digest: &settings,
+        tokens: 0,
+        seconds: 0,
+    };
+    let action = decode_signing_draft(&request_text).ok();
+    let action = action
+        .as_ref()
+        .and_then(|value| value["action_type"].as_str());
+    // Map has no execution route. Its live count only includes unexpired
+    // allows and each shadow allow counts at its decision time.
+    let count = authority
+        .records()
+        .iter()
+        .filter(|record| {
+            let decision = &record.value()["document"];
+            record.value()["event"] == "decided"
+                && decision["outcome"] == "allow"
+                && decision["action_type"].as_str() == action
+                && decision["shadow"] == SHADOW
+                && if SHADOW {
+                    time(&decision["decided"])
+                        .is_some_and(|decided| decided <= now && now - Duration::hours(1) < decided)
+                } else {
+                    time(&decision["valid_until"]).is_some_and(|until| now < until)
+                }
+        })
+        .count();
+    let runtime = RuntimeSnapshot {
+        pause: Some(false),
+        hourly_count: u64::try_from(count).ok(),
+        ledger_writable: true,
+        rechecks: &BTreeMap::new(),
+    };
+    let policy = match compiled {
+        Ok(ref policy) => Ok(policy),
+        Err(error) => Err(error),
+    };
+    Ok(authority.record_local_decision(
+        GateRequest {
+            now,
+            policy,
+            request: RequestInput::Yaml(&request_text),
+            runtime,
+            asking: None,
+        },
+        &attribution,
+        read_snapshot,
+    )?)
+}
+
+fn grant(
+    root: &Path,
+    path: &Path,
+    statement: Option<&Path>,
+    witness: Option<&Path>,
+) -> CliResult<()> {
+    let installation = Installation::read(root)?;
+    let mut authority = installation.open_store()?;
+    let schema = first_estate::fact_schema()?;
+    let now = now();
+    let grant = parse_document_as(&read_input(path)?, Kind::Grant)?;
+    let policy = authority
+        .compile(&schema, now)
+        .map_err(|error| invalid(error.reason()))?;
+    for action in grant.value()["action_types"]
+        .as_array()
+        .expect("validated action types")
+    {
+        if policy
+            .catalog()
+            .action(action.as_str().expect("validated action ID"))
+            .is_none()
+        {
+            return Err(invalid("every grant action type must already be in force").into());
+        }
+    }
+    let statement = statement.map(fs::read_to_string).transpose()?;
+    let witnesses = Witnesses::load(witness, &installation, now)?;
+    let rechecks = BTreeMap::new();
+    let result = authority.submit_grant(
+        &schema,
+        &grant,
+        statement.as_deref(),
+        now,
+        &witnesses.seeds(&rechecks),
+    )?;
+    match result {
+        GrantSubmission::Activated(receipt) => print_json(receipt.evidence.value()),
+        GrantSubmission::Proposed { valid, needed } => {
+            print_json(&json!({"state": "proposed", "valid": valid, "needed": needed}));
+        }
+        GrantSubmission::Unchanged(state) => {
+            print_json(&json!({"unchanged": true, "state": format!("{state:?}").to_lowercase()}));
+        }
+    }
+    Ok(())
+}
+
+fn pause(root: &Path, id: &OsStr) -> CliResult<()> {
+    let id = id
+        .to_str()
+        .ok_or_else(|| invalid("restriction ID must be UTF-8"))?;
+    let installation = Installation::read(root)?;
+    let mut authority = installation.open_store()?;
+    let evidence = authority.restrict(id, json!({"pause_switch": true}), CLI_COMPONENT, now())?;
+    let hash = document_hash(&evidence.value()["document"])?;
+    print_json(&json!({"restriction_hash": hash, "record": evidence.value()}));
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct SpecPin {
+    version: String,
+    commit: String,
+}
+
+fn inspect(root: &Path) -> CliResult<()> {
+    let installation = Installation::read(root)?;
+    let authority = installation.open_store()?;
+    let schema = first_estate::fact_schema()?;
+    let pin: SpecPin = toml::from_str(include_str!("../../adf-spec.toml"))?;
+    let policy = authority.compile(&schema, now()).ok();
+    print_json(&json!({
+        "profile": "Map",
+        "spec_version": pin.version,
+        "spec_digest": format!("sha256:{}", pin.commit),
+        "supported_additions": [],
+        "default_mode": "shadow",
+        "actuators": [],
+        "bootstrapped": authority.version(Kind::Signers, "").is_some(),
+        "policy_digest": policy.as_ref().map(|policy| policy.policy_digest()),
+        "compiled_digest": policy.as_ref().map(|policy| policy.compiled_digest()),
+        "ledger_records": authority.records().len(),
+    }));
+    Ok(())
+}
+
+fn attach_signature(draft: &Path, signer: &OsStr, signature: &Path) -> CliResult<()> {
+    let signer = signer
+        .to_str()
+        .ok_or_else(|| invalid("signer ID must be UTF-8"))?;
+    let draft = parse_document(&read_input(draft)?)?;
+    if !matches!(
+        draft.kind(),
+        Kind::Signers
+            | Kind::Defaults
+            | Kind::ActionType
+            | Kind::FindingClass
+            | Kind::Property
+            | Kind::Grant
+            | Kind::Lift
+    ) {
+        return Err(invalid("expected a rules document").into());
+    }
+    let mut value = draft.value().clone();
+    let signatures = value["signatures"]
+        .as_array_mut()
+        .expect("rules signatures");
+    signatures.retain(|entry| entry["signer"] != signer);
+    signatures.push(json!({"signer": signer, "signature": fs::read_to_string(signature)?}));
+    print_json(Document::from_value(value, draft.kind())?.value());
+    Ok(())
+}
+
+fn now() -> DateTime<Utc> {
+    let time: DateTime<Utc> = SystemTime::now().into();
+    DateTime::from_timestamp(time.timestamp(), 0).expect("current time")
+}
+
+fn time(value: &Value) -> Option<DateTime<Utc>> {
+    value.as_str()?.parse().ok()
+}
+
+fn print_json(value: &Value) {
+    println!("{value:#}");
+}

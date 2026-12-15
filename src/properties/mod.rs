@@ -20,7 +20,8 @@ use crate::{
         canonical::{document_hash, sha256},
         store::AuthorityStore,
     },
-    estate::store::EstateStore,
+    catalog::Catalog,
+    estate::{snapshot::Snapshot, store::EstateStore},
     formats::{Document, FormatError, Kind, typed_identifier},
     gate::facts::FactSchema,
 };
@@ -36,6 +37,43 @@ pub enum PropertyStatus {
     True,
     Violated,
     Unverified,
+}
+
+/// Evaluate a projected catalog without updating the scheduled property
+/// registry or issuing work for any of its findings.
+pub(crate) fn preview(
+    catalog: &Catalog,
+    schema: &FactSchema,
+    inventory: &Result<Snapshot, Gap>,
+    inventory_source: &str,
+    now: DateTime<Utc>,
+) -> io::Result<Vec<Report>> {
+    catalog
+        .properties()
+        .map(|(_, property)| {
+            let version = document_hash(property.value()).map_err(invalid)?;
+            let (report, _) = Check::compile(schema, property)?.evaluate(
+                &version,
+                inventory,
+                inventory_source,
+                now,
+                &BTreeSet::new(),
+            );
+            for finding in &report.findings {
+                let document = finding.document().map_err(invalid)?;
+                if !catalog
+                    .bind_finding(&document, PRODUCER)
+                    .map_err(invalid)?
+                    .is_deterministic()
+                {
+                    return Err(invalid(
+                        "property findings require a deterministic producer",
+                    ));
+                }
+            }
+            Ok(report)
+        })
+        .collect()
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

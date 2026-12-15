@@ -16,6 +16,7 @@ path = "src/main.rs"
 base64 = "0.23"
 cedar-policy = "~4.15.0"
 chrono = { version = "0.4.46", default-features = false, features = ["serde", "std"] }
+getrandom = "0.4"
 miette = { version = "7.6", default-features = false }
 num-bigint = "0.4"
 regex = "1"
@@ -26,8 +27,8 @@ serde_json = { version = "1.0.157", features = ["arbitrary_precision"] }
 sha2 = "0.11"
 ssh-key = { version = "0.7", default-features = false, features = ["crypto", "std"] }
 tempfile = "3"
+toml = "0.9"
 
 [dev-dependencies]
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 serde_yaml_ng = "0.10"
-toml = "0.9"

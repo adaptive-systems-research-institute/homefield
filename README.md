@@ -39,6 +39,10 @@ cargo install --offline --path . --locked --no-default-features
 homefield
 ```
 
+Install a local Map instance with your public key and a read-only inventory
+export. The [one-owner walkthrough](docs/implementation/first-run.md) covers
+external signing, property checks, shadow decisions and ledger verification.
+
 Export an evidence directory with its configured OpenSSH ledger public key.
 Close the writer before using either export. Both commands emit JSON Lines.
 

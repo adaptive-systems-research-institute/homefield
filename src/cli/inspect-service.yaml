@@ -1,0 +1,34 @@
+kind: action_type
+spec: adf/0.1
+id: inspect_service
+verb: inspect
+target: service
+arguments: {}
+function: model
+technique: null
+preconditions: []
+effect: Read a service record from the estate map.
+changes_state: false
+reversibility:
+  restore: exact
+  persistence: ends_by_itself
+  undo: null
+  undo_effort: automatic
+  undo_window: none
+  tested_on: []
+preparation: []
+disruption: none
+destroys_value: false
+no_value_for: []
+loss_while_in_force: ''
+residue: []
+reach: target
+reach_count: null
+verification: resource has type
+unverifiable: null
+lease: none
+rate_limit: null
+fallback: null
+on_adf_failure: hold
+replaces: null
+signatures: []

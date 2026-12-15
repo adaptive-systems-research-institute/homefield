@@ -1,0 +1,202 @@
+mod install;
+mod owner;
+
+use std::{
+    env,
+    ffi::OsStr,
+    fs,
+    io::{self, Read, Write},
+    path::Path,
+    process::ExitCode,
+};
+
+use crate::{
+    authority::{
+        canonical::canonical_document,
+        signatures::{LedgerKey, SignerList},
+    },
+    formats::{Kind, decode_signing_draft, parse_document, parse_document_as},
+    ledger::{Checkpoint, HeadComparison, export_a9, export_ocsf, verify_ledger},
+};
+
+type CliResult<T> = Result<T, Box<dyn std::error::Error>>;
+
+pub fn run() -> ExitCode {
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    let result = match args.as_slice() {
+        [] => {
+            println!("homefield {}", env!("CARGO_PKG_VERSION"));
+            return ExitCode::SUCCESS;
+        }
+        [command] if command == "--help" || command == "-h" => {
+            usage();
+            return ExitCode::SUCCESS;
+        }
+        [command, path] if command == "validate" || command == "canonicalize" => {
+            run_format(command == "canonicalize", Path::new(path)).map(|()| ExitCode::SUCCESS)
+        }
+        [command, format, directory, public_key]
+            if command == "ledger-export" && (format == "a9" || format == "ocsf") =>
+        {
+            run_export(
+                format == "ocsf",
+                Path::new(directory),
+                Path::new(public_key),
+            )
+            .map(|()| ExitCode::SUCCESS)
+        }
+        [
+            command,
+            directory,
+            public_key,
+            signers,
+            installer,
+            options @ ..,
+        ] if command == "ledger-verify" => {
+            let checkpoint = match options {
+                [] => Checkpoint::None,
+                [flag, hash] if flag == "--head" && hash.to_str().is_some() => {
+                    Checkpoint::Hash(hash.to_str().expect("validated checkpoint text"))
+                }
+                [flag, path] if flag == "--copy" => Checkpoint::Copy(Path::new(path)),
+                _ => return usage(),
+            };
+            run_verify(
+                Path::new(directory),
+                Path::new(public_key),
+                Path::new(signers),
+                installer,
+                checkpoint,
+            )
+        }
+        [command, args @ ..] => match owner::dispatch(command, args) {
+            Some(result) => result.map(|()| ExitCode::SUCCESS),
+            None => return usage(),
+        },
+    };
+    match result {
+        Ok(code) => code,
+        Err(error) => {
+            eprintln!("homefield: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn usage() -> ExitCode {
+    eprintln!(
+        "usage: homefield install <dir> <owner-public-key> <inventory-export>\n       \
+         homefield bootstrap <dir> <signed-first-list>\n       \
+         homefield map <dir> [inventory-export]\n       \
+         homefield check <dir> [--active]\n       \
+         homefield decide <dir> <request|-> [--active]\n       \
+         homefield activate <dir> <signed-policy> [--witnesses <request-list>]\n       \
+         homefield grant <dir> <signed-grant> [loss-statement-file] [--witnesses <request-list>]\n       \
+         homefield pause <dir> <restriction-id>\n       \
+         homefield lift <dir> <signed-lift> [--witnesses <request-list>]\n       \
+         homefield inspect <dir>\n       \
+         homefield attach-signature <file|-> <signer-id> <signature-file>\n       \
+         homefield <validate|canonicalize> <file|->\n       \
+         homefield ledger-export <a9|ocsf> <directory> <ledger-public-key>\n       \
+         homefield ledger-verify <directory> <ledger-public-key> <initial-signers> <installer> [--head <hash> | --copy <directory>]"
+    );
+    ExitCode::from(2)
+}
+
+fn run_verify(
+    directory: &Path,
+    public_key: &Path,
+    signers: &Path,
+    installer: &OsStr,
+    checkpoint: Checkpoint<'_>,
+) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let key = LedgerKey::from_openssh(&fs::read_to_string(public_key)?)?;
+    let list = parse_document_as(&fs::read_to_string(signers)?, Kind::Signers)?;
+    let installer = installer
+        .to_str()
+        .ok_or("installer identity must be UTF-8")?;
+    let signers = SignerList::verify_first(&list, installer, &key)?;
+    let verified = verify_ledger(directory, &signers, checkpoint)?;
+    println!(
+        "Verified {} local records. Head {}.",
+        verified.records,
+        verified.head.as_deref().unwrap_or("null")
+    );
+    let exit = match verified.comparison {
+        HeadComparison::Match => {
+            println!("Head matches the independent checkpoint.");
+            ExitCode::SUCCESS
+        }
+        HeadComparison::Unanchored => {
+            println!("Suffix completeness cannot be established without an independent head.");
+            ExitCode::SUCCESS
+        }
+        HeadComparison::CheckpointBehind { records } => {
+            eprintln!(
+                "Independent checkpoint covers {records} records. Suffix completeness cannot be established."
+            );
+            ExitCode::FAILURE
+        }
+        HeadComparison::LocalBehind { records } => {
+            eprintln!(
+                "Local ledger is missing {} suffix records from the verified copy.",
+                records - verified.records
+            );
+            ExitCode::FAILURE
+        }
+        HeadComparison::HashAbsent => {
+            eprintln!(
+                "Independent head is absent from the valid local chain. The local suffix may be missing or the histories may differ."
+            );
+            ExitCode::FAILURE
+        }
+        HeadComparison::Diverged => {
+            eprintln!("Local and independent chains verify individually and diverge.");
+            ExitCode::FAILURE
+        }
+    };
+    Ok(exit)
+}
+
+fn run_export(
+    ocsf: bool,
+    directory: &Path,
+    public_key: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let key = LedgerKey::from_openssh(&fs::read_to_string(public_key)?)?;
+    let output = io::stdout().lock();
+    if ocsf {
+        export_ocsf(directory, &key, |_| None, output)?;
+    } else {
+        export_a9(directory, &key, output)?;
+    }
+    Ok(())
+}
+
+fn read_input(path: &Path) -> io::Result<String> {
+    if path == Path::new("-") {
+        let mut text = String::new();
+        io::stdin().lock().read_to_string(&mut text)?;
+        Ok(text)
+    } else {
+        fs::read_to_string(path)
+            .map_err(|error| io::Error::new(error.kind(), format!("{}: {error}", path.display())))
+    }
+}
+
+fn run_format(canonicalize: bool, path: &Path) -> CliResult<()> {
+    let input = read_input(path)?;
+    if canonicalize {
+        let document = decode_signing_draft(&input)?;
+        let canonical = canonical_document(&document)?;
+        io::stdout().lock().write_all(canonical.as_bytes())?;
+    } else {
+        let document = parse_document(&input)?;
+        println!("valid adf/0.1 {}", document.kind());
+    }
+    Ok(())
+}
+
+fn invalid(message: impl Into<String>) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message.into())
+}

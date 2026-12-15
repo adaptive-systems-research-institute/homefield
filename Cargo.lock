@@ -799,6 +799,7 @@ dependencies = [
  "base64",
  "cedar-policy",
  "chrono",
+ "getrandom",
  "miette",
  "num-bigint",
  "proptest",
