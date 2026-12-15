@@ -97,11 +97,23 @@ struct Person {
     approvals: bool,
 }
 
+/// A rules document whose signatures met the quorum at admission.
+/// The policy store separately controls activation, replacement and expiry.
+#[derive(Clone, Copy, Debug)]
+pub struct AuthenticatedDocument<'a>(&'a Document);
+
+impl<'a> AuthenticatedDocument<'a> {
+    pub fn document(self) -> &'a Document {
+        self.0
+    }
+}
+
 /// An authenticated A.10 signer list. The installer or the preceding list
 /// must authorize it before its keys are usable.
 pub struct SignerList {
     people: BTreeMap<String, Person>,
     ledger_key: LedgerKey,
+    source: Document,
 }
 
 impl SignerList {
@@ -143,6 +155,27 @@ impl SignerList {
         require_kind(candidate, Kind::Signers)?;
         self.verify_rules(candidate, current_defaults)?;
         Self::read(candidate, &self.ledger_key)
+    }
+
+    pub fn authenticated_document(&self) -> AuthenticatedDocument<'_> {
+        AuthenticatedDocument(&self.source)
+    }
+
+    /// Retain proof of the signature check for a later candidate compilation.
+    /// Use the defaults in force at admission, including for a replacement.
+    pub fn authenticate_rules<'a>(
+        &self,
+        candidate: &'a Document,
+        current_defaults: Option<AuthenticatedDocument<'_>>,
+    ) -> Result<AuthenticatedDocument<'a>, SignatureError> {
+        if candidate.kind() == Kind::Signers {
+            return Err(SignatureError::WrongDocumentKind(Kind::Signers));
+        }
+        self.verify_rules(
+            candidate,
+            current_defaults.map(AuthenticatedDocument::document),
+        )?;
+        Ok(AuthenticatedDocument(candidate))
     }
 
     /// Verify a rules document using the defaults in force before the change.
@@ -251,6 +284,7 @@ impl SignerList {
         Ok(Self {
             people,
             ledger_key: ledger_key.clone(),
+            source: document.clone(),
         })
     }
 }
