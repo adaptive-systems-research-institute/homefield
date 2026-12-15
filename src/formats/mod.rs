@@ -1,10 +1,12 @@
 //! Appendix A intake. Callers retain format errors and apply the B.3/B.6
 //! rules in context, including the policy checks that precede request intake.
 
-mod condition;
+pub(crate) mod condition;
 mod scalars;
 mod schema;
 mod yaml;
+
+pub(crate) use {scalars::identifier, schema::is_asset_field};
 
 #[cfg(test)]
 mod tests;

@@ -141,6 +141,14 @@ impl<'a> Asset<'a> {
         self.fresh
     }
 
+    pub(crate) fn record(self) -> &'a Value {
+        self.record
+    }
+
+    pub(crate) fn fact_is_fresh(self, fact: &Value) -> bool {
+        is_fresh(fact, self.now)
+    }
+
     pub fn attribute(self, name: &str) -> Option<&'a Value> {
         if name != "facts"
             && let Some(value) = self.record.get(name)
@@ -151,7 +159,7 @@ impl<'a> Asset<'a> {
             .as_array()
             .expect("validated fact list")
             .iter()
-            .find(|fact| fact["name"] == name && is_fresh(fact, self.now))
+            .find(|fact| fact["name"] == name && self.fact_is_fresh(fact))
             .map(|fact| &fact["value"])
     }
 

@@ -500,7 +500,7 @@ fn validate_relationships(
     Ok(())
 }
 
-fn is_asset_field(name: &str) -> bool {
+pub(crate) fn is_asset_field(name: &str) -> bool {
     def("asset")["properties"].get(name).is_some()
 }
 
