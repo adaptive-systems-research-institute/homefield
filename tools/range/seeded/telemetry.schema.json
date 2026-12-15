@@ -1,0 +1,124 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Homefield inert range trace",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "mode", "run", "clock_origin", "events"],
+  "properties": {
+    "version": { "const": 1 },
+    "mode": { "const": "inert" },
+    "run": { "type": "string", "pattern": "^synthetic-run-[0-9a-f]{32}$" },
+    "clock_origin": { "type": "string", "format": "date-time" },
+    "events": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["marker", "at_us", "observation"],
+        "properties": {
+          "marker": { "const": "synthetic-read-marker" },
+          "at_us": { "type": "integer", "minimum": 0 },
+          "observation": {
+            "oneOf": [
+              { "$ref": "#/$defs/capture" },
+              { "$ref": "#/$defs/flow" },
+              { "$ref": "#/$defs/authentication" },
+              { "$ref": "#/$defs/process" },
+              { "$ref": "#/$defs/file" },
+              { "$ref": "#/$defs/model" },
+              { "$ref": "#/$defs/workload" }
+            ]
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "asset": {
+      "enum": ["identity-provider", "web-app", "file-server", "workstation", "build-runner", "object-store"]
+    },
+    "link": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "to"],
+      "properties": {
+        "from": { "$ref": "#/$defs/asset" },
+        "to": { "$ref": "#/$defs/asset" }
+      }
+    },
+    "capture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "link", "frame_hex"],
+      "properties": {
+        "source": { "const": "packet_capture" },
+        "link": { "$ref": "#/$defs/link" },
+        "frame_hex": { "const": "73796e7468657469632d726561642d6d61726b6572" }
+      }
+    },
+    "flow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "link", "bytes"],
+      "properties": {
+        "source": { "const": "network_flow" },
+        "link": { "$ref": "#/$defs/link" },
+        "bytes": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "authentication": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "asset", "issuer", "identity"],
+      "properties": {
+        "source": { "const": "host_authentication" },
+        "asset": { "$ref": "#/$defs/asset" },
+        "issuer": { "$ref": "#/$defs/asset" },
+        "identity": { "type": "string", "pattern": "^synthetic-reader-[0-5]-[0-9a-f]{8}$" }
+      }
+    },
+    "process": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "asset", "process"],
+      "properties": {
+        "source": { "const": "host_process" },
+        "asset": { "$ref": "#/$defs/asset" },
+        "process": { "const": "synthetic-status-reader" }
+      }
+    },
+    "file": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "asset", "path"],
+      "properties": {
+        "source": { "const": "host_file" },
+        "asset": { "$ref": "#/$defs/asset" },
+        "path": { "type": "string", "pattern": "^fixtures/[0-9a-f]{8}/status$" }
+      }
+    },
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "asset", "model", "operation", "result"],
+      "properties": {
+        "source": { "const": "model_call" },
+        "asset": { "$ref": "#/$defs/asset" },
+        "model": { "const": "synthetic-status-stub" },
+        "operation": { "const": "classify_status" },
+        "result": { "enum": ["stale", "ready", "unknown"] }
+      }
+    },
+    "workload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "asset", "operation", "result"],
+      "properties": {
+        "source": { "const": "workload_log" },
+        "asset": { "$ref": "#/$defs/asset" },
+        "operation": { "const": "read_status_fixture" },
+        "result": { "enum": ["stale", "ready", "unknown"] }
+      }
+    }
+  }
+}

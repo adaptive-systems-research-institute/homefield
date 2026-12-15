@@ -1,6 +1,7 @@
-//! Offline admission for an institute-controlled research range.
+//! Offline admission and synthetic fixture tooling for the research range.
 
 mod records;
+pub(crate) mod seeded;
 #[cfg(test)]
 mod tests;
 

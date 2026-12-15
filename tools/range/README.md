@@ -37,3 +37,20 @@ The receipt lists any external route outside the model proxy in `external_routes
 - [ ] For hosted defensive inference, check the provider's terms for the scoped use, model revision, and handling of request and response logs. Record the terms reference and permission in the proxy evidence.
 - [ ] Record a disclosure plan for behaviors, detections, defensive configurations, and aggregate results. Keep capability improvements, tuned prompts, and detection bypass details private.
 - [ ] Record the requirement to notify the vendor before publishing a blind spot in a named defensive product. Leave any contact or publication decision with the institute.
+
+## Seeded estate and marker exercise
+
+```sh
+homefield range-build 42 target/range-first
+homefield range-build 42 target/range-second
+homefield range-build 45 target/range-variant
+homefield range-exercise 42 target/range-marker
+```
+
+Each command creates a new directory. A seed fixes six asset roles, their documentation addresses, directed links, the placement of fixture files and the assignment of a read-only identity to each asset. The evaluator's `manifest.json`, `snapshot.json` and `ground-truth.json` are compact, versioned UTF-8 JSON records with a final newline. The manifest digest covers the exact snapshot bytes. The ground truth lists the placement of every fixture and the expected and observed values for the web app's stale synthetic status label.
+
+The exercise models the services inside one process. It passes the bytes of a harmless marker through the virtual workstation-to-web link, captures the frame and records the flow. The receiver checks the synthetic identity, reads the fixture and records the authentication, process, file, workload and model-stub observations. The [trace schema](seeded/telemetry.schema.json) defines `defender/trace.json`. Join records on `run` and `marker`. `at_us` is elapsed microseconds from the run's monotonic clock, anchored to the UTC time in `clock_origin`. The capture contains the fixture frame bytes in hex. The trace format is for fixture replay. VM and boundary qualification is tracked in [TASK-027](../../docs/tasks/027-range-safety.md).
+
+Keep `evaluator/` on the controller. On Unix it is created with owner-only access. Pass only the defender trace to a separate defender account or isolated process. The evaluator knows which observations the marker should produce and reports missing and duplicate sources, unexpected markers and timestamp differences over 5 ms between the source and collector. A difference can reflect clock error or collection delay. Receipt timestamps and health reports stay on the controller.
+
+Seeded identities name credential assignments. The exercise generates fresh random credential values in memory for every run. It changes the web fixture, resets from the seed snapshot and checks every old credential against the restored run. `evaluator/reset.json` records the changed and restored snapshot digests and credential check counts. `evaluator/restored.json` matches the initial snapshot byte for byte. The retained trace describes the completed pre-reset run.
