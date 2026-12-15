@@ -33,6 +33,8 @@ The release contains [49 core vectors](../../.adf-spec/spec/conformance/README.m
 
 [TASK-013](013-core-vectors.md) runs all 49 through the gate without Later features. Compare every field in `expected` except `id`, `request_hash`, `policy_digest`, `compiled_digest`, `decided` and `reasons`. Treat omitted result fields as null. Compare `raised_by`, `lowered_by`, `errors` and `approvals` as sets. For refusals compare only `outcome`, `autonomy` and `refusal`. Validate complete A.4 output independently. For `policy_unreadable` check both digests are null and evaluation stops before step 1. The successful second pass must match its counted approval hash. All other published cases have `approvals: []`.
 
+For the per-case report, run `cargo test --locked --no-default-features --test conformance published_core_decisions -- --nocapture`. Each passing row gives the published ID, pass, outcome, autonomy, refusal and result. The suite requires 44 first passes, five second passes and 49 distinct decision IDs. Run the eleven B.4 answers separately with `cargo test --locked --no-default-features --lib eleven_core_known_answers_match_exact_bytes_and_digests_twice`.
+
 | Published file | Strength and band | Outcome, level or refusal, and lease if declared | Related tasks |
 |---|---|---|---|
 | [ban-unregistered-address](../../.adf-spec/spec/conformance/core/ban-unregistered-address.yaml) | mechanical, low | allow · A3 · 10m | 007, 043 |
@@ -87,37 +89,37 @@ The release contains [49 core vectors](../../.adf-spec/spec/conformance/README.m
 
 ## Homefield tests
 
-The rows follow [Cases with no vector yet](../../.adf-spec/spec/conformance/README.md#cases-with-no-vector-yet) in source order. Use local Rust tests, disposable external signing keys and controlled clocks. TASK-049 requires all 27 groups. Run the one-owner path under shipped defaults and exercise higher thresholds with separate policy fixtures.
+The 27 groups follow [Cases with no vector yet](../../.adf-spec/spec/conformance/README.md#cases-with-no-vector-yet) in source order. The table records tests available at the pure-gate milestone and the tasks that own the remaining lifecycle checks. TASK-049 requires all 27 groups. The one-owner path uses shipped defaults. Separate fixtures exercise higher thresholds.
 
-| Group | Setup and required observation | Tasks |
-|---|---|---|
-| H01 | Invalid signature or grant tampering gives no permission | 003, 016 |
-| H02 | With enough named signers but too few valid signatures, the grant stays proposed | 003, 016 |
-| H03 | A signature from a rules signer outside the grant's `signers` list does not count | 003, 016 |
-| H04 | A grant naming fewer people than `signatures_needed` stays proposed. Expanding the list requires a new grant ID. | 003, 010, 016 |
-| H05 | Resubmit identical canonical content to accumulate signatures. Recheck against current policy and activate only on quorum and passing lock checks. | 012, 016 |
-| H06 | Refuse different content under a held ID in every grant state | 016 |
-| H07 | Unsigned input leaves an unused grant ID free | 016 |
-| H08 | Verify the first signer list with the installing person's included key and signature | 003, 016, 021 |
-| H09 | Reject activation when a fallback target differs or an argument is missing or differently typed. Test changes at either end. | 004, 012, 016 |
-| H10 | Stale or wrong `replaces` preserves the active document | 016 |
-| H11 | A lock or protection without a matching witness rejects its document | 012, 016 |
-| H12 | An unreadable catalog or signer list gives `policy_unreadable` before step 1 even during pause. The two defaults cases run as published vectors. | 011, 016, 071 |
-| H13 | Unwritable ledger refuses state changes before issuance | 014, 042 |
-| H14 | A rejection ends the request without fallback | 036, 037 |
-| H15 | Below quorum without rejection at expiry, request the named fallback once. Copy target, findings and exactly the values of the fallback's declared arguments by name. Never follow a second fallback. | 037 |
-| H16 | Identical requests in one second have distinct decision IDs and hashes. Approve, execute and count them separately. | 011, 071, 036, 039, 042 |
-| H17 | Refuse execution at and after `valid_until`. Credentials expire no later. | 040, 042 |
-| H18 | Person-approved action at the limit executes and counts once | 039, 042, 044 |
-| H19 | Execution exactly one hour ago is out. One second newer is in. | 039 |
-| H20 | A shadow allow affects only its evaluation's count, as carried out at decision time | 024, 028, 039 |
-| H21 | A short undo window triggers the confirm-or-undo prompt at execution | 041, 044 |
-| H22 | Lease ends during pause under the original decision without approval, new decision or count | 041, 044 |
-| H23 | At least one attribute differs at expiry from the value the action set, regardless of who changed it. Skip undo and record `ended` with `result: left` and `verified: true`. The action ends and no notice is required. | 014, 041, 044 |
-| H24 | All attributes listed in `state_before` still have the values the action set, even after an edit. Run the undo and verify it with the undo type's condition. | 041, 042, 044 |
-| H25 | Unreadable target state at expiry. Skip undo and record `ended` with `result: failed` and `verified: unverifiable`. The action remains in force. Notify the band's approvers. | 014, 041, 044 |
-| H26 | Restriction pauses a grant. A signed lift restores its applicability if otherwise eligible. | 016 |
-| H27 | A paused grant and the restriction pausing it leave the digest exactly at grant expiry | 010, 016 |
+| Group | Setup and required observation | Tasks | Tests and remaining coverage |
+|---|---|---|---|
+| H01 | Invalid signature or grant tampering gives no permission | 003, 016 | `signatures_bind_canonical_bytes_namespace_and_key_role` (signature checks) |
+| H02 | With enough named signers but too few valid signatures, the grant stays proposed | 003, 016 | `grant_quorum_uses_signed_names_roles_and_distinct_people` (quorum) |
+| H03 | A signature from a rules signer outside the grant's `signers` list does not count | 003, 016 | `grant_quorum_uses_signed_names_roles_and_distinct_people` (named signers) |
+| H04 | A grant naming fewer people than `signatures_needed` stays proposed. Expanding the list requires a new grant ID. | 003, 010, 016 | `grant_quorum_uses_signed_names_roles_and_distinct_people` (quorum). TASK-016 owns ID lifecycle. |
+| H05 | Resubmit identical canonical content to accumulate signatures. Recheck against current policy and activate only on quorum and passing lock checks. | 012, 016 | `unwitnessable_protection_and_schema_failure_keep_grant_proposed` (candidate check). TASK-016 owns resubmission. |
+| H06 | Refuse different content under a held ID in every grant state | 016 | TASK-016 grant lifecycle |
+| H07 | Unsigned input leaves an unused grant ID free | 016 | TASK-016 grant lifecycle |
+| H08 | Verify the first signer list with the installing person's included key and signature | 003, 016, 021 | `bootstrap_and_rotation_use_installer_and_pre_change_authority` |
+| H09 | Reject activation when a fallback target differs or an argument is missing or differently typed. Test changes at either end. | 004, 012, 016 | `signed_fallback_subset_and_revision_race` (candidate admission) |
+| H10 | Stale or wrong `replaces` preserves the active document | 016 | `signed_fallback_subset_and_revision_race` (stale receipt). TASK-016 owns active versions. |
+| H11 | A lock or protection without a matching witness rejects its document | 012, 016 | `unwitnessable_protection_and_schema_failure_keep_grant_proposed` |
+| H12 | An unreadable catalog or signer list gives `policy_unreadable` before step 1 even during pause. The two defaults cases run as published vectors. | 011, 016, 071 | `unreadable_policy_precedes_validation_pause_and_estate` and `mandatory_reads_and_early_exits_take_precedence_over_approval` |
+| H13 | Unwritable ledger refuses state changes before issuance | 014, 042 | `pause_validation_schema_and_ledger_fail_closed` (decision). TASK-014 and TASK-042 own ledger and execution. |
+| H14 | A rejection ends the request without fallback | 036, 037 | `approval_filter_checks_bindings_answer_identity_verification_and_deadline` (gate filtering). TASK-036 and TASK-037 own termination. |
+| H15 | Below quorum without rejection at expiry, request the named fallback once. Copy target, findings and exactly the values of the fallback's declared arguments by name. Never follow a second fallback. | 037 | TASK-037 approval expiry and fallback |
+| H16 | Identical requests in one second have distinct decision IDs and hashes. Approve, execute and count them separately. | 011, 071, 036, 039, 042 | `repeated_fields_and_request_time_are_projected_correctly` (gate-issued input IDs and decision hashes). TASK-036, TASK-039 and TASK-042 own the lifecycle. |
+| H17 | Refuse execution at and after `valid_until`. Credentials expire no later. | 040, 042 | TASK-040 and TASK-042 credential and execution expiry |
+| H18 | Person-approved action at the limit executes and counts once | 039, 042, 044 | `current_grant_and_reached_limit_both_allow_at_a1_with_approvals` (gate decision). TASK-039, TASK-042 and TASK-044 own execution and count. |
+| H19 | Execution exactly one hour ago is out. One second newer is in. | 039 | TASK-039 persisted counts |
+| H20 | A shadow allow affects only its evaluation's count, as carried out at decision time | 024, 028, 039 | TASK-024, TASK-028 and TASK-039 shadow counts |
+| H21 | A short undo window triggers the confirm-or-undo prompt at execution | 041, 044 | TASK-041 and TASK-044 undo confirmation |
+| H22 | Lease ends during pause under the original decision without approval, new decision or count | 041, 044 | TASK-041 and TASK-044 lease expiry |
+| H23 | At least one attribute differs at expiry from the value the action set, regardless of who changed it. Skip undo and record `ended` with `result: left` and `verified: true`. The action ends and no notice is required. | 014, 041, 044 | `evidence-ended-left` (B.4 hash). TASK-014, TASK-041 and TASK-044 own the expiry event. |
+| H24 | All attributes listed in `state_before` still have the values the action set, even after an edit. Run the undo and verify it with the undo type's condition. | 041, 042, 044 | TASK-041, TASK-042 and TASK-044 undo and verification |
+| H25 | Unreadable target state at expiry. Skip undo and record `ended` with `result: failed` and `verified: unverifiable`. The action remains in force. Notify the band's approvers. | 014, 041, 044 | TASK-014, TASK-041 and TASK-044 unreadable expiry state |
+| H26 | Restriction pauses a grant. A signed lift restores its applicability if otherwise eligible. | 016 | `restrictions_expiry_replacement_and_shadow_select_exact_members` (compiler projection). TASK-016 owns signed lift activation. |
+| H27 | A paused grant and the restriction pausing it leave the digest exactly at grant expiry | 010, 016 | `restrictions_expiry_replacement_and_shadow_select_exact_members` (compiler projection). TASK-016 owns expiry persistence. |
 
 ## Unreadable inputs
 
@@ -148,6 +150,10 @@ Test all 19 rows of [Appendix B.6](../../.adf-spec/spec/core.md#b6-when-an-input
 ## Worked cases and lock checks
 
 TASK-009 and TASK-013 supplement the published cases using [the authority model](../../.adf-spec/docs/authority-model.md) and [the probe](../../experiments/cedar-probe/output.txt). Compute strength and band for each request. The probe supplies these inputs. Its corroborated noncritical revocation is moderate and loses A2 because the type has nothing to end.
+
+Run `cargo test --locked --no-default-features --test gate authority_model -- --nocapture` for the twelve named decisions and the missing-criticality refusal. The protected domain-controller fixture applies a tag-based protection to a moderate action. The three lab rebuild fixtures supply a rechecked mechanical finding to match the grades used by the probe. The published versions of those vectors retain their original inputs.
+
+The two generated policy suites in `tests/support/gate_properties.rs` use seed `1320261215` and 48 cases each. They compare grant permutations, test limits immediately below and at the boundary, and exercise each ceiling with a matching A3 grant. Proptest saves each failing seed and its minimized input under `target/*.proptest-regressions`. `weakened_ceiling_fails_the_same_property` checks that increasing an A1 lock to A2 triggers the original bound.
 
 | Family | Additional checks |
 |---|---|

@@ -1,24 +1,34 @@
-//! Exercises the vector harness and the available gate stages.
+//! Runs the published Appendix C decision suite against the pure gate.
 
+#[path = "support/decisions.rs"]
+mod decisions;
+#[path = "support/vector_inputs.rs"]
+mod vector_inputs;
 #[path = "support/vectors/mod.rs"]
 mod vectors;
 
-use std::{cell::Cell, collections::BTreeMap, convert::Infallible, fs, path::Path};
+use std::{
+    cell::Cell,
+    collections::{BTreeMap, BTreeSet},
+    convert::Infallible,
+    fs,
+    path::Path,
+};
 
 use chrono::DateTime;
+use decisions::{CONFORMANCE, check_refusal, id, published, recheck_answers, replay_vector};
 use homefield::{
     authority::canonical,
-    catalog::{ActionType, Catalog, Recheck as SensingAnswer},
+    catalog::{ActionType, Catalog},
     estate::snapshot::Snapshot,
-    formats::{Document, Kind, decode_signing_draft, parse_document_as},
+    formats::{Document, Kind, parse_document_as},
     gate::reach::{ReachRefusal, ReachStage, evaluate_reach},
     gate::regret::{BandThresholds, RegretPredicate, grade_regret},
     gate::strength::{Strength, count_findings},
 };
 use serde_json::{Value, json};
-use vectors::{Assumptions, Inputs, Pass, Read, Recheck, State, Vector};
-
-const CONFORMANCE: &str = ".adf-spec/spec/conformance";
+use vector_inputs::{Assumptions, Inputs, Pass, Read, Recheck, State};
+use vectors::Vector;
 
 fn cases() -> Vec<Vector> {
     vectors::load_core(Path::new(CONFORMANCE)).unwrap_or_else(|error| {
@@ -29,13 +39,6 @@ fn cases() -> Vec<Vector> {
 fn case<'a>(cases: &'a [Vector], name: &str) -> &'a Vector {
     let id = format!("core-{name}");
     cases.iter().find(|vector| vector.id == id).unwrap()
-}
-
-fn published(name: &str) -> Value {
-    let path = Path::new(CONFORMANCE)
-        .join("core")
-        .join(format!("{name}.yaml"));
-    decode_signing_draft(&fs::read_to_string(path).unwrap()).unwrap()
 }
 
 fn hash_answers() -> serde_yaml_ng::Value {
@@ -85,21 +88,77 @@ fn findings_inputs(inputs: &Inputs) -> (Catalog, BTreeMap<&str, Document>) {
     (catalog, findings)
 }
 
-fn recheck_answers(state: &State) -> BTreeMap<String, SensingAnswer> {
-    let Read::Readable(answers) = &state.rechecks else {
-        return BTreeMap::new();
-    };
-    answers
-        .iter()
-        .map(|(id, answer)| {
-            let answer = match answer {
-                Read::Readable(Recheck::Holds) => SensingAnswer::Holds,
-                Read::Readable(Recheck::Fails) => SensingAnswer::Fails,
-                Read::Readable(Recheck::NoAnswer) | Read::Unreadable => SensingAnswer::NoAnswer,
-            };
-            (id.clone(), answer)
-        })
-        .collect()
+#[test]
+fn published_core_decisions() {
+    let vectors = cases();
+    let mut ids = BTreeSet::new();
+    let mut second_passes = 0;
+    let mut approval_based_allows = 0;
+    let mut unreadable_policy = 0;
+
+    for (index, vector) in vectors.iter().enumerate() {
+        let name = &vector.id;
+        let decision = vector
+            .check(|input| Ok::<_, Infallible>(replay_vector(input, id(index))))
+            .unwrap_or_else(|error| panic!("{error}"));
+        let decision_id = decision["id"].as_str().unwrap();
+        assert!(
+            ids.insert(decision_id.to_owned()),
+            "{name}: repeated ID {decision_id}"
+        );
+
+        let second_pass = matches!(vector.inputs.state.pass, Pass::Second { .. });
+        second_passes += usize::from(second_pass);
+        if decision["outcome"] == "refuse" {
+            let code = decision["refusal"].as_str().unwrap();
+            check_refusal(&decision, code);
+            assert!(
+                !decision["reasons"].as_array().unwrap().is_empty(),
+                "{name}"
+            );
+        }
+
+        if vector.inputs.defaults == Read::Unreadable {
+            check_refusal(&decision, "policy_unreadable");
+            assert_eq!(decision.get("policy_digest"), Some(&Value::Null), "{name}");
+            assert_eq!(
+                decision.get("compiled_digest"),
+                Some(&Value::Null),
+                "{name}"
+            );
+            assert_eq!(decision["errors"], json!([]), "{name}");
+            unreadable_policy += 1;
+        } else {
+            assert!(decision["policy_digest"].is_string(), "{name}");
+            assert!(decision["compiled_digest"].is_string(), "{name}");
+        }
+
+        if name == "core-approved-request-allowed" {
+            assert!(second_pass, "{name}");
+            assert_eq!(decision["outcome"], "allow", "{name}");
+            assert_eq!(decision["autonomy"], "A1", "{name}");
+            assert_eq!(decision["approvals"].as_array().unwrap().len(), 1, "{name}");
+            approval_based_allows += 1;
+        } else {
+            assert_eq!(decision["approvals"], json!([]), "{name}");
+        }
+
+        let pass = if second_pass { "second" } else { "first" };
+        println!(
+            "{name}\t{pass}\t{}\t{}\t{}\tpass",
+            decision["outcome"], decision["autonomy"], decision["refusal"]
+        );
+    }
+    assert_eq!(
+        (
+            ids.len(),
+            second_passes,
+            approval_based_allows,
+            unreadable_policy
+        ),
+        (49, 5, 1, 2)
+    );
+    println!("Published core decisions: 49/49 (44 first passes, 5 second passes, 0 skipped)");
 }
 
 #[test]
@@ -382,12 +441,10 @@ fn published_sources_are_loaded_without_changing_inputs() {
         cases.len()
     );
     println!("Published hash answers inventoried: {core} core, {later} Later (L10)");
-    println!("Local gate cases evaluated: 0");
-    println!("Translated policy cases evaluated: 0");
 }
 
 #[test]
-fn defaults_read_failures_reach_the_evaluator_with_original_requests_and_pause() {
+fn unreadable_defaults_vectors_retain_original_requests_and_pause() {
     let cases = cases();
     let unreadable: Vec<_> = cases
         .iter()
@@ -402,40 +459,34 @@ fn defaults_read_failures_reach_the_evaluator_with_original_requests_and_pause()
         ]
     );
 
-    for (name, paused, action_type, wrong_decision) in [
-        (
-            "defaults-unreadable-while-paused",
-            true,
-            "isolate_host",
-            json!({"outcome": "advise", "autonomy": "A0"}),
-        ),
+    for (name, paused, action_type) in [
+        ("defaults-unreadable-while-paused", true, "isolate_host"),
         (
             "invalid-request-while-defaults-unreadable",
             false,
             "shutdown_host",
-            json!({"outcome": "refuse", "autonomy": null, "refusal": "unknown_action_type"}),
         ),
     ] {
-        let vector = case(&cases, name);
+        let input = &case(&cases, name).inputs;
         let source = published(name);
-        let mut called = false;
-        let error = vector
-            .check(|inputs| {
-                called = true;
-                assert_eq!(inputs.defaults, Read::Unreadable);
-                assert_eq!(inputs.state.pause, Read::Readable(paused));
-                assert_eq!(inputs.request, source["request"]);
-                assert_eq!(inputs.request["action_type"], action_type);
-                Ok::<_, Infallible>(wrong_decision)
-            })
-            .expect_err("accepted wrong evaluator output");
-        assert!(called, "{}: evaluator was skipped", vector.id);
-        assert!(error.contains(&vector.id), "{error}");
-        assert!(
-            error.contains("/refusal: expected \"policy_unreadable\""),
-            "{error}"
-        );
+        assert_eq!(input.state.pause, Read::Readable(paused), "{name}");
+        assert_eq!(input.request, source["request"], "{name}");
+        assert_eq!(input.request["action_type"], action_type, "{name}");
     }
+}
+
+#[test]
+fn comparison_controls_use_an_actual_gate_decision() {
+    let vectors = cases();
+    let vector = case(&vectors, "approved-request-allowed");
+    let mut actual = replay_vector(&vector.inputs, id(0));
+    vector.compare(&actual).unwrap();
+
+    actual["reasons"] = json!(["alternative wording"]);
+    vector.compare(&actual).unwrap();
+
+    actual["computed"]["reach"]["count"] = json!(2);
+    assert_diff(vector, &actual, "/computed/reach/count");
 }
 
 #[test]
@@ -660,6 +711,3 @@ fn runner_validates_complete_output_after_projection() {
     let error = vector.check(|_| Ok::<_, Infallible>(decision)).unwrap_err();
     assert!(error.contains("output schema: decision /id"), "{error}");
 }
-
-#[path = "support/decisions.rs"]
-mod decisions;

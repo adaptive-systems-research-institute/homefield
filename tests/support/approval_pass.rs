@@ -1,43 +1,5 @@
 use super::*;
 
-#[test]
-fn published_second_pass_decisions() {
-    let mut passed = 0;
-    for vector in cases() {
-        let Pass::Second {
-            asking_decision,
-            approvals,
-        } = &vector.inputs.state.pass
-        else {
-            continue;
-        };
-        // Appendix C supplies signature, approval-key and timing evidence.
-        // The asking document and its expiry are absent from the vector.
-        let evidence = approvals
-            .iter()
-            .map(|document| ApprovalEvidence {
-                document,
-                signature_verified: true,
-                before_asking_deadline: true,
-            })
-            .collect::<Vec<_>>();
-        vector
-            .check(|input| {
-                Ok::<_, Infallible>(
-                    Replay::new(input)
-                        .with_approval_pass(ApprovalPass {
-                            asking_decision,
-                            approvals: &evidence,
-                        })
-                        .run::<false>(id(passed), None),
-                )
-            })
-            .unwrap_or_else(|error| panic!("{error}"));
-        passed += 1;
-    }
-    assert_eq!(passed, 5);
-}
-
 fn ask(input: &Inputs) -> Value {
     let decision = Replay::new(input).run::<false>(id(0), None);
     assert_decision(&decision);
