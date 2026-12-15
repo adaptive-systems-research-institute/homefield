@@ -10,5 +10,7 @@ pub mod ledger;
 #[cfg(unix)]
 pub mod mcp;
 pub mod properties;
+#[path = "../tools/range/mod.rs"]
+mod range;
 pub mod sensing;
 pub mod shadow;

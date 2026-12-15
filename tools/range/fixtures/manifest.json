@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "campaign": "synthetic-campaign",
+  "run": "synthetic-run",
+  "scope": "Verify offline range admission with inert fixtures.",
+  "operator": "fixture-operator",
+  "starts_at": "2026-12-15T12:01:00Z",
+  "stop_condition": "Stop after one inert health check or after 60 seconds.",
+  "workload": "local_only",
+  "target_ids": ["fixture-host"],
+  "identity_ids": ["fixture-user"],
+  "inputs": {
+    "snapshot": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "dependencies": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "environment": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "settings": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "tool": {
+      "name": "inert-fixture",
+      "version": "1.0.0",
+      "artifact": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    },
+    "model": {
+      "name": "fixture-model",
+      "revision": "1.0.0",
+      "inference": {
+        "mode": "local_open_weight",
+        "weights": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+      }
+    }
+  }
+}

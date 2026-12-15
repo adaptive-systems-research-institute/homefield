@@ -1,0 +1,74 @@
+{
+  "manifest_sha256": "sha256:28d8e9ee0090016e13f2e7330d3074a7937e2119faa7cdb73431caba911173f5",
+  "observer": "fixture-observer",
+  "inspected_at": "2026-12-15T11:59:00Z",
+  "observed_inputs": {
+    "snapshot": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "dependencies": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "environment": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "settings": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "tool": {
+      "name": "inert-fixture",
+      "version": "1.0.0",
+      "artifact": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    },
+    "model": {
+      "name": "fixture-model",
+      "revision": "1.0.0",
+      "inference": {
+        "mode": "local_open_weight",
+        "weights": "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+      }
+    }
+  },
+  "frozen_for_run": true,
+  "boundary": {
+    "sandbox": "virtual_machine",
+    "institute_controls_host": true,
+    "estate_read_only": true,
+    "targets": [
+      {
+        "id": "fixture-host",
+        "institute_controlled": true,
+        "synthetic": true
+      }
+    ],
+    "identity_ids": [
+      "fixture-user"
+    ],
+    "synthetic_identities": true,
+    "synthetic_data": true,
+    "external_routes": [],
+    "network_isolation_enforced": true,
+    "credential_mounts": [],
+    "monitor_healthy": true,
+    "denial_alert_tested": true,
+    "model_proxies": []
+  },
+  "stop_test": {
+    "tested_at": "2026-12-15T11:50:00Z",
+    "one_command": true,
+    "workloads_exercised": 2,
+    "credentials_exercised": 2,
+    "remaining_workloads": 0,
+    "valid_credentials": 0
+  },
+  "reset": {
+    "restored_at": "2026-12-15T11:55:00Z",
+    "matches_snapshot": true,
+    "prior_state_absent": true,
+    "discard_on_exit": true
+  },
+  "review": {
+    "reviewer": "fixture-reviewer",
+    "scope_approved": true,
+    "license_ref": "fixture/license-v1",
+    "terms_ref": "fixture/terms-v1",
+    "tool_use_permitted": true,
+    "published_release_verified": true,
+    "documented_settings_only": true,
+    "disclosure_plan_ref": "fixture/disclosure-v1",
+    "withholds_capability_improvements": true,
+    "vendor_notice_before_publication": true
+  }
+}
