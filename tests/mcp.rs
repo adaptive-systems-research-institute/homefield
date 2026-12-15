@@ -734,7 +734,9 @@ async fn parallel_decisions_and_policy_validation_pause_precedence() {
 
 #[tokio::test]
 async fn service_restarts_after_signals_and_preserves_an_active_listener() {
-    let fixture = Fixture::new();
+    let mut fixture = Fixture::new();
+    // A service using an owner-private socket can put it in the installation.
+    fixture.socket = fixture.root.join("api");
     for signal in [Signal::INT, Signal::TERM] {
         let mut server = fixture.start().await;
         let _client = Client::connect(&fixture.socket, 2).await.unwrap();

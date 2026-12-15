@@ -50,7 +50,7 @@ use self::{
 /// Bind the local socket over an existing service-owned installation. This
 /// interface exposes the decision service and has no execution callback.
 pub async fn serve(root: &Path, socket: &Path, schema: FactSchema) -> io::Result<()> {
-    let root = local::private_root(root)?;
+    let (root, socket) = local::service_paths(root, socket)?;
     let config = Arc::new(Config::load(&root)?);
     let installation =
         Installation::read(&root).map_err(|error| io::Error::other(error.to_string()))?;
@@ -67,7 +67,7 @@ pub async fn serve(root: &Path, socket: &Path, schema: FactSchema) -> io::Result
         findings: Findings::open(&root)?,
         projector: Projector::new(config.reference_key.as_bytes()),
     });
-    Socket::bind(socket).await?.serve(config, state).await
+    Socket::bind(&socket).await?.serve(config, state).await
 }
 
 /// Adapt a local Unix socket to an MCP harness that launches a stdio child.

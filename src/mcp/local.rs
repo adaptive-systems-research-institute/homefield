@@ -214,19 +214,25 @@ impl Drop for Socket {
     }
 }
 
-pub(super) fn private_root(path: &Path) -> io::Result<PathBuf> {
+pub(super) fn service_paths(root: &Path, socket: &Path) -> io::Result<(PathBuf, PathBuf)> {
     let uid = geteuid().as_raw();
-    let root = path.canonicalize()?;
+    let root = root.canonicalize()?;
+    let socket = socket_path(socket, uid)?;
     trusted_ancestors(&root, uid)?;
     if fs::symlink_metadata(&root)?.mode() & 0o077 != 0 {
         return Err(denied());
     }
-    private_tree(&root, uid)?;
-    Ok(root)
+    private_tree(&root, uid, &socket)?;
+    Ok((root, socket))
 }
 
-fn private_tree(path: &Path, uid: u32) -> io::Result<()> {
+fn private_tree(path: &Path, uid: u32, socket: &Path) -> io::Result<()> {
     let info = fs::symlink_metadata(path)?;
+    // Socket recovery checks this exact endpoint under the socket lock.
+    // All other entries remain subject to the private store rules.
+    if path == socket && info.uid() == uid && info.file_type().is_socket() {
+        return Ok(());
+    }
     if info.uid() != uid || info.mode() & 0o022 != 0 {
         return Err(denied());
     }
@@ -234,7 +240,7 @@ fn private_tree(path: &Path, uid: u32) -> io::Result<()> {
     deny_extended_grants(path)?;
     if info.is_dir() {
         for entry in fs::read_dir(path)? {
-            private_tree(&entry?.path(), uid)?;
+            private_tree(&entry?.path(), uid, socket)?;
         }
     } else if !info.is_file() || info.nlink() != 1 {
         return Err(denied());
