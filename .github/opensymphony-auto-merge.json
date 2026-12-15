@@ -1,0 +1,6 @@
+{
+  "mode": "review-gated",
+  "required_checks": [
+    "workspace"
+  ]
+}
