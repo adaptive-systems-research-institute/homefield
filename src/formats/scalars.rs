@@ -27,7 +27,7 @@ pub(super) fn matches(format: &str, text: &str, mode: Mode) -> bool {
     }
 }
 
-fn identifier(text: &str) -> bool {
+pub(crate) fn identifier(text: &str) -> bool {
     !text.is_empty()
         && text.bytes().all(|byte| {
             byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'.' | b'-' | b'_')
