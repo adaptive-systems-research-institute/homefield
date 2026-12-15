@@ -36,6 +36,7 @@ const DERIVED_FIELDS: &[(&str, FactType)] = &[
     ("dependent_count", FactType::Long),
     ("writers", FactType::StringSet),
     ("agent_writers_sharing_a_credential", FactType::Long),
+    ("admin_reachable_within_two_steps", FactType::Bool),
 ];
 
 /// Declared types for named and derived facts. IP values arrive as strings.

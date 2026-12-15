@@ -2,13 +2,15 @@
 
 use std::{
     borrow::Cow,
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     net::IpAddr,
 };
 
 use chrono::{DateTime, Utc};
 
-use crate::formats::{Document, FormatError, Kind, Problem, Value, validate_asset_observation};
+use crate::formats::{
+    Document, FormatError, Kind, Problem, Value, typed_identifier, validate_asset_observation,
+};
 
 use super::permissions::WriteInventory;
 pub use super::permissions::Writer;
@@ -335,6 +337,9 @@ impl<'a> Asset<'a> {
                 }
             }
         }
+        if attributes.contains("admin_reachable_within_two_steps") {
+            sources.extend(self.short_admin_path().1);
+        }
         if [
             "shared_writable",
             "writers",
@@ -442,9 +447,9 @@ impl<'a> Asset<'a> {
         self.attribute("shared_writable").and_then(Value::as_bool)
     }
 
-    /// Count distinct agents in groups of two or more agents that share an
-    /// inventoried write credential. Multiple grants for an agent count once.
-    pub fn agent_writers_sharing_a_credential(self) -> Option<usize> {
+    /// Return the distinct agent workloads in shared write credential groups.
+    /// Credential IDs stay inside the grouping operation.
+    pub fn agents_sharing_write_credentials(self) -> Option<BTreeSet<&'a str>> {
         let mut groups = BTreeMap::<_, BTreeSet<_>>::new();
         for grant in self.write_grants()? {
             let workload = self.snapshot.asset(grant.workload(), self.now)?;
@@ -460,9 +465,64 @@ impl<'a> Asset<'a> {
                 .into_values()
                 .filter(|group| group.len() > 1)
                 .flatten()
-                .collect::<BTreeSet<_>>()
-                .len(),
+                .collect(),
         )
+    }
+
+    pub fn agent_writers_sharing_a_credential(self) -> Option<usize> {
+        self.agents_sharing_write_credentials()
+            .map(|agents| agents.len())
+    }
+
+    /// Follow explicit identity delegation. A confirmed short path is enough
+    /// to answer true. Answer false only if every path through two steps was
+    /// readable, including the administrator label on each endpoint.
+    fn short_admin_path(self) -> (Option<bool>, BTreeSet<&'a str>) {
+        let mut sources = BTreeSet::new();
+        if self.attribute("type").and_then(Value::as_str) != Some("identity") {
+            return (None, sources);
+        }
+        let mut pending = VecDeque::from([(self.id(), 0)]);
+        let mut visited = BTreeSet::from([self.id()]);
+        let mut complete = true;
+        let mut found = false;
+        while let Some((id, depth)) = pending.pop_front() {
+            let Some(asset) = self.snapshot.asset(id, self.now) else {
+                complete = false;
+                continue;
+            };
+            sources.insert(asset.record["source"].as_str().expect("validated source"));
+            if asset.attribute("type").and_then(Value::as_str) != Some("identity") {
+                complete = false;
+                continue;
+            }
+            let tags = asset.attribute("tags").and_then(Value::as_array);
+            found |= tags.is_some_and(|tags| tags.iter().any(|tag| tag == "administrator"));
+            if depth == 2 {
+                continue;
+            }
+            if let Some(fact) = asset.fact("access_delegates") {
+                sources.insert(fact["source"].as_str().expect("validated source"));
+            }
+            let Some(next) = asset
+                .attribute("access_delegates")
+                .and_then(Value::as_array)
+            else {
+                complete = false;
+                continue;
+            };
+            for endpoint in next {
+                match endpoint
+                    .as_str()
+                    .filter(|id| id.starts_with("identity:") && typed_identifier(id))
+                {
+                    Some(id) if visited.insert(id) => pending.push_back((id, depth + 1)),
+                    Some(_) => {}
+                    None => complete = false,
+                }
+            }
+        }
+        ((found || complete).then_some(found), sources)
     }
 }
 
@@ -534,6 +594,9 @@ impl<'a> ResolvedTarget<'a> {
                     .map(Value::from)
                     .map(Cow::Owned),
                 "shared_writable" => asset.shared_writable().map(Value::from).map(Cow::Owned),
+                "admin_reachable_within_two_steps" => {
+                    asset.short_admin_path().0.map(Value::from).map(Cow::Owned)
+                }
                 _ => asset.attribute(name).map(Cow::Borrowed),
             },
             Self::UnregisteredAddress(address) => {

@@ -1,6 +1,8 @@
 //! Scheduled, read-only evaluation of the effective signed property catalog.
 
 mod evaluate;
+pub mod first_estate;
+mod recheck;
 mod storage;
 
 use std::{
@@ -27,6 +29,7 @@ use evaluate::Check;
 use storage::{State, Storage};
 
 pub const PRODUCER: &str = "check:property-verifier";
+pub use recheck::checks;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PropertyStatus {
@@ -79,6 +82,8 @@ pub struct Finding {
     pub owner: String,
     pub class: String,
     pub subject: String,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub related_assets: BTreeSet<String>,
     pub sources: BTreeSet<String>,
     pub observed: DateTime<Utc>,
     pub outcome: FindingOutcome,
@@ -92,11 +97,11 @@ impl Finding {
     pub fn document(&self) -> Result<Document, FormatError> {
         let evidence = sha256(&self.evidence_bytes());
         let id = evidence.strip_prefix("sha256:").expect("evidence hash");
-        let assets = if self.subject.starts_with("property:") {
-            Vec::new()
-        } else {
-            vec![&self.subject]
-        };
+        let mut assets = Vec::new();
+        if !self.subject.starts_with("property:") {
+            assets.push(&self.subject);
+            assets.extend(self.related_assets.iter().filter(|id| *id != &self.subject));
+        }
         Document::from_value(
             json!({
                 "kind": "finding", "spec": "adf/0.1", "id": format!("f-{id}"),

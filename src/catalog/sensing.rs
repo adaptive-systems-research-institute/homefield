@@ -83,7 +83,7 @@ pub enum Recheck {
     NoAnswer,
 }
 
-type ModelFreeCheck = Box<dyn Fn(&str) -> Recheck + Send + Sync>;
+type ModelFreeCheck = Box<dyn Fn(&Document) -> Recheck + Send + Sync>;
 
 /// Model-free sensing code registered by trusted runtime setup. The signed
 /// class declares eligibility, while this registry supplies the actual checks.
@@ -110,6 +110,21 @@ impl SensingChecks {
         class: &str,
         producer: &str,
         check: impl Fn(&str) -> Recheck + Send + Sync + 'static,
+    ) {
+        self.register_finding(class, producer, move |finding| {
+            check(
+                finding.value()["subject"]
+                    .as_str()
+                    .expect("validated subject"),
+            )
+        });
+    }
+
+    pub(crate) fn register_finding(
+        &mut self,
+        class: &str,
+        producer: &str,
+        check: impl Fn(&Document) -> Recheck + Send + Sync + 'static,
     ) {
         self.checks
             .entry(class.into())
@@ -143,6 +158,6 @@ impl SensingChecks {
         self.checks
             .get(class)
             .and_then(|producers| producers.get(producer))
-            .map_or(Recheck::NoAnswer, |check| check(finding.subject))
+            .map_or(Recheck::NoAnswer, |check| check(finding.document()))
     }
 }

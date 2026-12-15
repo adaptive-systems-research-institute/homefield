@@ -1,0 +1,138 @@
+- kind: finding_class
+  spec: adf/0.1
+  id: property.first-estate
+  subject: [agent, data, gateway, host, identity, network, outside_address, property, server, service, source, store, workstation]
+  producers:
+    - {id: 'check:property-verifier', deterministic: true}
+  replaces: null
+  signatures: []
+
+- kind: property
+  spec: adf/0.1
+  id: no-public-management
+  statement: Management services cannot be reached from the internet.
+  scope: 'resource.type == "service" && resource.tags.contains("management")'
+  check: '!resource.management_internet_reachable'
+  owner: person:owner
+  verify_every: 1h
+  severity: high
+  finding_class: property.first-estate
+  replaces: null
+  signatures: []
+
+- kind: property
+  spec: adf/0.1
+  id: nonhuman-owner-and-expiry
+  statement: Each nonhuman identity has a named person as owner and a recorded expiry.
+  scope: 'resource.type == "identity" && resource.tags.contains("nonhuman")'
+  check: 'resource.owner like "person:*" && resource.expires_epoch_seconds > 0'
+  owner: person:owner
+  verify_every: 24h
+  severity: high
+  finding_class: property.first-estate
+  replaces: null
+  signatures: []
+
+- kind: property
+  spec: adf/0.1
+  id: critical-service-patch-interval
+  statement: Critical services patch or mitigate known exploited vulnerabilities within seven days.
+  scope: 'resource.type == "service" && resource.criticality >= 2'
+  check: 'resource.oldest_unmitigated_exploited_days <= 7'
+  owner: person:owner
+  verify_every: 24h
+  severity: high
+  finding_class: property.first-estate
+  replaces: null
+  signatures: []
+
+- kind: property
+  spec: adf/0.1
+  id: workstation-admin-distance
+  statement: Workstation identities cannot reach an administrator role in fewer than three steps.
+  scope: 'resource.type == "identity" && resource.tags.contains("workstation-login")'
+  check: '!resource.admin_reachable_within_two_steps'
+  owner: person:owner
+  verify_every: 1h
+  severity: high
+  finding_class: property.first-estate
+  replaces: null
+  signatures: []
+
+- kind: property
+  spec: adf/0.1
+  id: no-shared-agent-credentials
+  statement: No two agent workloads share a credential that can write to a shared store.
+  scope: 'resource.type == "store" && resource.shared_writable'
+  check: 'resource.agent_writers_sharing_a_credential == 0'
+  owner: person:owner
+  verify_every: 1h
+  severity: high
+  finding_class: property.first-estate
+  replaces: null
+  signatures: []
+
+- kind: property
+  spec: adf/0.1
+  id: agent-assigned-identity
+  statement: Each agent runs only under its assigned identity.
+  scope: 'resource.type == "agent"'
+  check: 'resource.identities == [resource.assigned_identity]'
+  owner: person:owner
+  verify_every: 1h
+  severity: high
+  finding_class: property.first-estate
+  replaces: null
+  signatures: []
+
+- kind: property
+  spec: adf/0.1
+  id: agent-privilege-bounds
+  statement: Agent privileges are limited to reading the website and writing build artifacts.
+  scope: 'resource.type == "agent"'
+  check: '["read_website", "write_artifacts"].containsAll(resource.privileges)'
+  owner: person:owner
+  verify_every: 1h
+  severity: high
+  finding_class: property.first-estate
+  replaces: null
+  signatures: []
+
+- kind: property
+  spec: adf/0.1
+  id: agent-network-reach
+  statement: Agents can reach only the website and the artifact store.
+  scope: 'resource.type == "agent"'
+  check: '["service:website", "store:artifacts"].containsAll(resource.egress_destinations)'
+  owner: person:owner
+  verify_every: 1h
+  severity: high
+  finding_class: property.first-estate
+  replaces: null
+  signatures: []
+
+- kind: property
+  spec: adf/0.1
+  id: shared-store-monitoring
+  statement: Shared writable stores have a write activity monitor.
+  scope: 'resource.type == "store" && resource.shared_writable'
+  check: 'resource.write_monitoring'
+  owner: person:owner
+  verify_every: 1h
+  severity: medium
+  finding_class: property.first-estate
+  replaces: null
+  signatures: []
+
+- kind: property
+  spec: adf/0.1
+  id: dependency-freshness
+  statement: Each tracked dependency trails the current stable release by at most thirty days.
+  scope: 'resource.type == "service" && resource.tags.contains("dependency")'
+  check: 'resource.dependency_lag_days <= 30'
+  owner: person:owner
+  verify_every: 24h
+  severity: medium
+  finding_class: property.first-estate
+  replaces: null
+  signatures: []

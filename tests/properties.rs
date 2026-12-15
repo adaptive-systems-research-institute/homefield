@@ -15,11 +15,14 @@ use homefield::{
         strength::{Strength, count_findings},
     },
     properties::{
-        AssetResult, CheckResult, FindingOutcome, Gap, PRODUCER, PropertyStatus, Scheduler,
+        AssetResult, CheckResult, Finding, FindingOutcome, Gap, PRODUCER, PropertyStatus, Scheduler,
     },
 };
 use serde_json::json;
 use ssh_key::{HashAlg, LineEnding, PrivateKey, private::Ed25519Keypair};
+
+#[path = "support/first_estate.rs"]
+mod first_estate;
 
 const OWNER: &str = "person:owner";
 const PROPERTY: &str = "no-unmanaged-workstations";
@@ -84,6 +87,12 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        Self::with_schema(
+            FactSchema::new([("enrolled", FactType::Bool), ("managed", FactType::Bool)]).unwrap(),
+        )
+    }
+
+    fn with_schema(schema: FactSchema) -> Self {
         let root = tempfile::tempdir_in("target").unwrap();
         let estate = EstateStore::open(root.path().join("estate")).unwrap();
         let vector = decode_signing_draft(
@@ -95,8 +104,7 @@ impl Fixture {
             root,
             estate,
             vector,
-            schema: FactSchema::new([("enrolled", FactType::Bool), ("managed", FactType::Bool)])
-                .unwrap(),
+            schema,
             clock: Cell::new(at(0)),
         }
     }
