@@ -5,7 +5,7 @@ milestone: "M6: Isolated range and Map acceptance"
 priority: 2
 estimate: 5
 blockedBy: [TASK-026]
-blocks: [TASK-028]
+blocks: [TASK-028, TASK-029]
 areas: [range]
 parent: null
 ---

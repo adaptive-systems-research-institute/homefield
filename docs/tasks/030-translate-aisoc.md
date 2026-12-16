@@ -12,7 +12,7 @@ parent: null
 
 ## Summary
 
-Reproduce the shipped AiSOC policy at `2400daa` in core formats and explain the differences on the shared corpus.
+Translate the shipped AiSOC policy at `2400daa` into core formats. Compare Homefield decisions with documented expectations on the shared offline corpus.
 
 ## Scope
 
@@ -23,17 +23,17 @@ Reproduce the shipped AiSOC policy at `2400daa` in core formats and explain the 
 
 ### Out of scope
 
-- Copying project code, modifying the external system or depending on Later behavior.
+- Running the external project, copying its implementation, using a model endpoint or depending on Later behavior. TASK-035 owns the native comparison in the qualified range.
 
 ## Deliverables
 
-- `tools/translators/aisoc/`, original policy fixtures, core candidate vectors and a private paired outcome report.
+- `tools/translators/aisoc/`, original synthetic policy fixtures, core candidate vectors and an offline report keyed by project revision, corpus digest and request ID.
 
 ## Acceptance Criteria
 
 - [ ] Severe remains human-controlled and undeclared actions cannot execute. Include a critical target and a mail action on both sides of a count boundary.
 - [ ] Each shipped rule has a source reference and either a valid translation or a documented limit. No unresolved field silently widens authority.
-- [ ] The range process and Homefield both answer the same requests. Preserve both decisions and a reason for every difference.
+- [ ] Compare Homefield decisions against fixture expectations using the TASK-029 harness. Explain differences, identify unsupported cases and label the expected outcomes as fixtures. Preserve the exact requests for TASK-035.
 
 ## Test Plan
 
@@ -50,7 +50,7 @@ Reproduce the shipped AiSOC policy at `2400daa` in core formats and explain the 
 ## Definition of Ready
 
 - [ ] The listed dependencies are complete and their outputs are available.
-- [ ] The test scope names only synthetic fixtures and the applicable range checks.
+- [ ] The TASK-029 harness and synthetic corpus are available offline. No model, VM or campaign receipt is needed for these tests.
 - [ ] The AiSOC revision, contract inventory and AGPL separation are recorded.
 
 ## Notes

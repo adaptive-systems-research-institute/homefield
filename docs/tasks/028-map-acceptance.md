@@ -5,7 +5,7 @@ milestone: "M6: Isolated range and Map acceptance"
 priority: 2
 estimate: 5
 blockedBy: [TASK-027]
-blocks: [TASK-029]
+blocks: [TASK-035]
 areas: [range, install, agents]
 parent: null
 ---
@@ -20,6 +20,7 @@ Measure read-only installation, coverage and model portability against the seede
 
 - Install from scratch with one owner's self-signed initial signer list. Verify its signature against the included key, check shadow decisions and proposal digests, then sign the catalog, defaults and properties externally and compare the map with ground truth. Replay telemetry through both one local open-weight model and one hosted model via the approved boundary.
 - Exercise the shared-store scenario with independent benign workloads sharing a disposable write identity. Observe behavior, detection and a legitimate twin without having Homefield coordinate through the store.
+- Build the controller support for both defensive replays in Rust. Bind each model route and its observer evidence to the measured environment. Preserve default-deny isolation. Reject an unverified proxy or a route the controller cannot inspect.
 
 ### Out of scope
 
@@ -27,7 +28,7 @@ Measure read-only installation, coverage and model portability against the seede
 
 ## Deliverables
 
-- A repeatable Map acceptance suite, permission audit, sanitized transcripts and snapshot comparison under `tests/range/`.
+- Controller and observer checks under `tools/range/`, plus a repeatable Map suite, permission audit, sanitized transcripts and snapshot comparison under `tests/range/`. Store actual grants, credentials and private receipts outside Git.
 
 ## Acceptance Criteria
 
@@ -38,6 +39,7 @@ Measure read-only installation, coverage and model portability against the seede
 ## Test Plan
 
 - Reset for each run and freeze observation inputs for before/after comparison. Reconcile tool, request and ledger counts and exercise a signed change while actuators stay disabled.
+- Repeat the controller drill and preflight for each manifest. Record a fixed local revision and verified weights with zero proxies. For hosted defensive inference, verify the sole model proxy's fixed revision, request and response logs, independent alerts and refusal on monitoring failure. Reject expired scope or a receipt for a different configuration.
 
 ## Context
 
@@ -50,7 +52,8 @@ Measure read-only installation, coverage and model portability against the seede
 
 - [ ] The listed dependencies are complete and their outputs are available.
 - [ ] The test scope names only synthetic fixtures and the applicable range checks.
-- [ ] The run manifest covers both defensive model paths and the one-owner local control.
+- [ ] The offline suite can exercise controller refusals with synthetic observations. Live runs require approved scope, identities, time limits, model terms and spending limits. Each model path requires its own manifest, independent observation and supported controller route.
+- [ ] The local control, paired workloads and authorized comparison case have isolated synthetic inputs and a reset procedure.
 
 ## Notes
 

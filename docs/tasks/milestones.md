@@ -93,9 +93,9 @@ Depends on M5. 20 points.
 
 ## M7: Policy translations and read-only exit
 
-Compare all five shipped policies after the range passes its checks. Close the read-only path before Harden.
+After TASK-027, build the comparison harness offline alongside TASK-028. Once TASK-029 lands, the five translators can run in parallel on synthetic fixtures. TASK-035 waits for Map qualification and all five translators, runs the native comparisons in the qualified range and closes the read-only path before Harden.
 
-Depends on M6. 31 points.
+Starts after TASK-027. The read-only exit requires M6. 31 points.
 
 - [TASK-029 Build a common policy comparison harness](029-translation-harness.md)
 - [TASK-030 Translate and compare AiSOC policy at 2400daa](030-translate-aisoc.md)

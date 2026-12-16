@@ -176,7 +176,7 @@ TASK-012 checks presence of every lock, protection and rate limit from signed do
 | §§9-10, A.9 | 014-016, 021-024, 039-044, 070. Request fields and finding IDs in `decided.document`, signed events, expiry results, undo verification, external copies, shadow, scoped credentials and safe stop. |
 | §§14-16, C | 005, 012-013, 071, 029-035, 048-049, 063-069. Measures, project fit, conformance and research. |
 | Brief 1-2 | 002-016, 071, 036-042, 049. Examples and eleven core hash answers, 49 published decisions, 27 local groups, key rotation, digests, pause/lift, self-approval and lock failure. |
-| Brief 3 | 029-035, 063. Compare five pinned external processes on common requests only after 027-028. Retain explanations for every difference. |
+| Brief 3 | 029-034. After 027, test the harness and translators offline against synthetic expectations. 035, 063. After 028 and fresh admission, compare five pinned external processes on identical requests. Reject fixture evidence and explain every difference. |
 | Brief 4-5 | 017-024, 028. Every seeded asset, ten or more properties and two model paths in shadow. |
 | Brief 6-9 | 014-015, 021-022, 025-028. Chain verification including independent tail comparison, installation, isolation and role-bound MCP. |
 | Brief 10-11 | 038-042, 070, 043-047. Approved repair, lease, approval threshold, broker validity, eviction, recovery and replay. |

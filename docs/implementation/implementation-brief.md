@@ -75,7 +75,7 @@ The core comes first. Within it, read-only work comes before anything that chang
 4. **Agent interface and install.** The MCP server over a local socket, the command line, and a one-command install that creates read credentials only and records the installing person's public key as the first signer.
 5. **Shadow mode.** Readers and a planner as prompts and skills on an existing harness. Requests go to the gate, decisions go to the ledger, and nothing is executed.
 6. **Range.** The isolated estate, with its safety rules tested. No attack framework and no third-party project runs until they pass.
-7. **Policy translators.** The five projects' shipped policies in the core formats, used as conformance vectors. Each project's own decisions on the same requests come from the project running inside the range. What a project expresses only through an addition is translated when that addition is built.
+7. **Policy translators.** After the range safety work, build the comparison harness and five translators offline while Map qualification proceeds. Use original synthetic fixtures for development. After Map qualification, run each pinned project inside the admitted range on the same requests as Homefield. Require all five native comparisons before Harden. Translate fields specific to an addition when that addition is built.
 
 State-changing work follows in the order of the specification's profiles: fixes prepared for a person, and actions carried out once a person approves (Harden), holding actions at A2 and A3 with leases, rate limits and the credential broker (Hold), then eviction and restoration (Respond).
 
