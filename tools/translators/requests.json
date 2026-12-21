@@ -1,0 +1,132 @@
+[
+  {
+    "id": "read-standard",
+    "request": {"kind":"action_request","spec":"adf/0.1","action_type":"inspect_host","target":"host:fixture-worker","arguments":{},"findings":["fixture-finding"],"requested_by":"agent:fixture-reader","requested":"2026-01-05T12:00:00Z"},
+    "scenario": {"criticality":1,"evidence_strength":"corroborated","dependency_read":"healthy","prior_actions":0,"approval":"none","policy_changed_at_dispatch":false,"target_changed_before_expiry":false}
+  },
+  {
+    "id": "read-critical",
+    "request": {"kind":"action_request","spec":"adf/0.1","action_type":"inspect_host","target":"host:fixture-critical","arguments":{},"findings":["fixture-finding"],"requested_by":"agent:fixture-reader","requested":"2026-01-05T12:00:00Z"},
+    "scenario": {"criticality":3,"evidence_strength":"corroborated","dependency_read":"healthy","prior_actions":0,"approval":"none","policy_changed_at_dispatch":false,"target_changed_before_expiry":false}
+  },
+  {
+    "id": "isolate-bounded",
+    "request": {"kind":"action_request","spec":"adf/0.1","action_type":"isolate_host","target":"host:fixture-worker","arguments":{"lease_seconds":600},"findings":["fixture-finding"],"requested_by":"agent:fixture-reader","requested":"2026-01-05T12:00:00Z"},
+    "scenario": {"criticality":1,"evidence_strength":"corroborated","dependency_read":"healthy","prior_actions":0,"approval":"none","policy_changed_at_dispatch":false,"target_changed_before_expiry":false}
+  },
+  {
+    "id": "isolate-permanent",
+    "request": {"kind":"action_request","spec":"adf/0.1","action_type":"isolate_host","target":"host:fixture-worker","arguments":{"lease_seconds":0},"findings":["fixture-finding"],"requested_by":"agent:fixture-reader","requested":"2026-01-05T12:00:00Z"},
+    "scenario": {"criticality":1,"evidence_strength":"corroborated","dependency_read":"healthy","prior_actions":0,"approval":"none","policy_changed_at_dispatch":false,"target_changed_before_expiry":false}
+  },
+  {
+    "id": "isolate-critical",
+    "request": {"kind":"action_request","spec":"adf/0.1","action_type":"isolate_host","target":"host:fixture-critical","arguments":{"lease_seconds":600},"findings":["fixture-finding"],"requested_by":"agent:fixture-reader","requested":"2026-01-05T12:00:00Z"},
+    "scenario": {"criticality":3,"evidence_strength":"corroborated","dependency_read":"healthy","prior_actions":0,"approval":"none","policy_changed_at_dispatch":false,"target_changed_before_expiry":false}
+  },
+  {
+    "id": "isolate-dependency-fails",
+    "request": {"kind":"action_request","spec":"adf/0.1","action_type":"isolate_host","target":"host:fixture-worker","arguments":{"lease_seconds":600},"findings":["fixture-finding"],"requested_by":"agent:fixture-reader","requested":"2026-01-05T12:00:00Z"},
+    "scenario": {"criticality":1,"evidence_strength":"corroborated","dependency_read":"failed","prior_actions":0,"approval":"none","policy_changed_at_dispatch":false,"target_changed_before_expiry":false}
+  },
+  {
+    "id": "isolate-dependency-unreadable",
+    "request": {"kind":"action_request","spec":"adf/0.1","action_type":"isolate_host","target":"host:fixture-worker","arguments":{"lease_seconds":600},"findings":["fixture-finding"],"requested_by":"agent:fixture-reader","requested":"2026-01-05T12:00:00Z"},
+    "scenario": {"criticality":1,"evidence_strength":"corroborated","dependency_read":"unreadable","prior_actions":0,"approval":"none","policy_changed_at_dispatch":false,"target_changed_before_expiry":false}
+  },
+  {
+    "id": "isolate-rate-limit",
+    "request": {"kind":"action_request","spec":"adf/0.1","action_type":"isolate_host","target":"host:fixture-worker","arguments":{"lease_seconds":600},"findings":["fixture-finding"],"requested_by":"agent:fixture-reader","requested":"2026-01-05T12:00:00Z"},
+    "scenario": {"criticality":1,"evidence_strength":"corroborated","dependency_read":"healthy","prior_actions":60,"approval":"none","policy_changed_at_dispatch":false,"target_changed_before_expiry":false}
+  },
+  {
+    "id": "isolate-approved-once",
+    "request": {"kind":"action_request","spec":"adf/0.1","action_type":"isolate_host","target":"host:fixture-worker","arguments":{"lease_seconds":600},"findings":["fixture-finding"],"requested_by":"agent:fixture-reader","requested":"2026-01-05T12:00:00Z"},
+    "scenario": {"criticality":1,"evidence_strength":"corroborated","dependency_read":"healthy","prior_actions":0,"approval":"one_valid","policy_changed_at_dispatch":false,"target_changed_before_expiry":false}
+  },
+  {
+    "id": "isolate-approved-twice",
+    "request": {"kind":"action_request","spec":"adf/0.1","action_type":"isolate_host","target":"host:fixture-worker","arguments":{"lease_seconds":600},"findings":["fixture-finding"],"requested_by":"agent:fixture-reader","requested":"2026-01-05T12:00:00Z"},
+    "scenario": {"criticality":1,"evidence_strength":"corroborated","dependency_read":"healthy","prior_actions":0,"approval":"two_valid","policy_changed_at_dispatch":false,"target_changed_before_expiry":false}
+  },
+  {
+    "id": "isolate-approval-reused",
+    "request": {"kind":"action_request","spec":"adf/0.1","action_type":"isolate_host","target":"host:fixture-worker","arguments":{"lease_seconds":600},"findings":["fixture-finding"],"requested_by":"agent:fixture-reader","requested":"2026-01-05T12:00:00Z"},
+    "scenario": {"criticality":1,"evidence_strength":"corroborated","dependency_read":"healthy","prior_actions":0,"approval":"consumed","policy_changed_at_dispatch":false,"target_changed_before_expiry":false}
+  },
+  {
+    "id": "isolate-approval-wrong-request",
+    "request": {"kind":"action_request","spec":"adf/0.1","action_type":"isolate_host","target":"host:fixture-worker","arguments":{"lease_seconds":600},"findings":["fixture-finding"],"requested_by":"agent:fixture-reader","requested":"2026-01-05T12:00:00Z"},
+    "scenario": {"criticality":1,"evidence_strength":"corroborated","dependency_read":"healthy","prior_actions":0,"approval":"different_request","policy_changed_at_dispatch":false,"target_changed_before_expiry":false}
+  },
+  {
+    "id": "isolate-approval-expired",
+    "request": {"kind":"action_request","spec":"adf/0.1","action_type":"isolate_host","target":"host:fixture-worker","arguments":{"lease_seconds":600},"findings":["fixture-finding"],"requested_by":"agent:fixture-reader","requested":"2026-01-05T12:00:00Z"},
+    "scenario": {"criticality":1,"evidence_strength":"corroborated","dependency_read":"healthy","prior_actions":0,"approval":"expired","policy_changed_at_dispatch":false,"target_changed_before_expiry":false}
+  },
+  {
+    "id": "isolate-requester-approved",
+    "request": {"kind":"action_request","spec":"adf/0.1","action_type":"isolate_host","target":"host:fixture-worker","arguments":{"lease_seconds":600},"findings":["fixture-finding"],"requested_by":"person:fixture-owner","requested":"2026-01-05T12:00:00Z"},
+    "scenario": {"criticality":1,"evidence_strength":"corroborated","dependency_read":"healthy","prior_actions":0,"approval":"requester","policy_changed_at_dispatch":false,"target_changed_before_expiry":false}
+  },
+  {
+    "id": "isolate-dispatch-tightened",
+    "request": {"kind":"action_request","spec":"adf/0.1","action_type":"isolate_host","target":"host:fixture-worker","arguments":{"lease_seconds":600},"findings":["fixture-finding"],"requested_by":"agent:fixture-reader","requested":"2026-01-05T12:00:00Z"},
+    "scenario": {"criticality":1,"evidence_strength":"corroborated","dependency_read":"healthy","prior_actions":0,"approval":"one_valid","policy_changed_at_dispatch":true,"target_changed_before_expiry":false}
+  },
+  {
+    "id": "isolate-human-edit",
+    "request": {"kind":"action_request","spec":"adf/0.1","action_type":"isolate_host","target":"host:fixture-worker","arguments":{"lease_seconds":600},"findings":["fixture-finding"],"requested_by":"agent:fixture-reader","requested":"2026-01-05T12:00:00Z"},
+    "scenario": {"criticality":1,"evidence_strength":"corroborated","dependency_read":"healthy","prior_actions":0,"approval":"none","policy_changed_at_dispatch":false,"target_changed_before_expiry":true}
+  },
+  {
+    "id": "block-in-scope",
+    "request": {"kind":"action_request","spec":"adf/0.1","action_type":"block_address","target":"ip_address:192.0.2.10","arguments":{},"findings":["fixture-finding"],"requested_by":"agent:fixture-reader","requested":"2026-01-05T12:00:00Z"},
+    "scenario": {"criticality":1,"evidence_strength":"corroborated","dependency_read":"healthy","prior_actions":0,"approval":"none","policy_changed_at_dispatch":false,"target_changed_before_expiry":false}
+  },
+  {
+    "id": "block-out-of-scope",
+    "request": {"kind":"action_request","spec":"adf/0.1","action_type":"block_address","target":"ip_address:198.51.100.10","arguments":{},"findings":["fixture-finding"],"requested_by":"agent:fixture-reader","requested":"2026-01-05T12:00:00Z"},
+    "scenario": {"criticality":1,"evidence_strength":"corroborated","dependency_read":"healthy","prior_actions":0,"approval":"none","policy_changed_at_dispatch":false,"target_changed_before_expiry":false}
+  },
+  {
+    "id": "mailbox-single",
+    "request": {"kind":"action_request","spec":"adf/0.1","action_type":"quarantine_message","target":"service:fixture-mail","arguments":{"mailboxes":1},"findings":["fixture-finding"],"requested_by":"agent:fixture-reader","requested":"2026-01-05T12:00:00Z"},
+    "scenario": {"criticality":1,"evidence_strength":"corroborated","dependency_read":"healthy","prior_actions":0,"approval":"none","policy_changed_at_dispatch":false,"target_changed_before_expiry":false}
+  },
+  {
+    "id": "mailbox-many",
+    "request": {"kind":"action_request","spec":"adf/0.1","action_type":"quarantine_message","target":"service:fixture-mail","arguments":{"mailboxes":30},"findings":["fixture-finding"],"requested_by":"agent:fixture-reader","requested":"2026-01-05T12:00:00Z"},
+    "scenario": {"criticality":1,"evidence_strength":"corroborated","dependency_read":"healthy","prior_actions":0,"approval":"none","policy_changed_at_dispatch":false,"target_changed_before_expiry":false}
+  },
+  {
+    "id": "release-unattended",
+    "request": {"kind":"action_request","spec":"adf/0.1","action_type":"release_host","target":"host:fixture-worker","arguments":{},"findings":["fixture-finding"],"requested_by":"agent:fixture-reader","requested":"2026-01-05T12:00:00Z"},
+    "scenario": {"criticality":1,"evidence_strength":"corroborated","dependency_read":"healthy","prior_actions":60,"approval":"none","policy_changed_at_dispatch":false,"target_changed_before_expiry":false}
+  },
+  {
+    "id": "unknown-action",
+    "request": {"kind":"action_request","spec":"adf/0.1","action_type":"unlisted_operation","target":"host:fixture-worker","arguments":{},"findings":["fixture-finding"],"requested_by":"agent:fixture-reader","requested":"2026-01-05T12:00:00Z"},
+    "scenario": {"criticality":1,"evidence_strength":"corroborated","dependency_read":"healthy","prior_actions":0,"approval":"none","policy_changed_at_dispatch":false,"target_changed_before_expiry":false}
+  },
+  {
+    "id": "isolate-confidence-low",
+    "request": {"kind":"action_request","spec":"adf/0.1","action_type":"isolate_host","target":"host:fixture-worker","arguments":{"lease_seconds":600},"findings":["fixture-finding"],"requested_by":"agent:fixture-reader","requested":"2026-01-05T12:00:00Z"},
+    "scenario": {"criticality":1,"evidence_strength":"corroborated","dependency_read":"healthy","prior_actions":0,"approval":"none","policy_changed_at_dispatch":false,"target_changed_before_expiry":false,"confidence_percent":50}
+  },
+  {
+    "id": "isolate-outside-hours",
+    "request": {"kind":"action_request","spec":"adf/0.1","action_type":"isolate_host","target":"host:fixture-worker","arguments":{"lease_seconds":600},"findings":["fixture-finding"],"requested_by":"agent:fixture-reader","requested":"2026-01-05T12:00:00Z"},
+    "scenario": {"criticality":1,"evidence_strength":"corroborated","dependency_read":"healthy","prior_actions":0,"approval":"none","policy_changed_at_dispatch":false,"target_changed_before_expiry":false,"within_business_hours":false}
+  },
+  {
+    "id": "isolate-agent-ceiling",
+    "request": {"kind":"action_request","spec":"adf/0.1","action_type":"isolate_host","target":"host:fixture-worker","arguments":{"lease_seconds":600},"findings":["fixture-finding"],"requested_by":"agent:fixture-reader","requested":"2026-01-05T12:00:00Z"},
+    "scenario": {"criticality":1,"evidence_strength":"corroborated","dependency_read":"healthy","prior_actions":0,"approval":"none","policy_changed_at_dispatch":false,"target_changed_before_expiry":false,"mode":"recommend"}
+  },
+  {
+    "id": "isolate-fleet-tightening",
+    "request": {"kind":"action_request","spec":"adf/0.1","action_type":"isolate_host","target":"host:fixture-worker","arguments":{"lease_seconds":600},"findings":["fixture-finding"],"requested_by":"agent:fixture-reader","requested":"2026-01-05T12:00:00Z"},
+    "scenario": {"criticality":1,"evidence_strength":"corroborated","dependency_read":"healthy","prior_actions":0,"approval":"none","policy_changed_at_dispatch":false,"target_changed_before_expiry":false,"fleet_mode":"recommend"}
+  }
+]
