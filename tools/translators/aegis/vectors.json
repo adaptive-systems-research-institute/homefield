@@ -1,0 +1,44 @@
+{
+  "initial": {
+    "isolate-bounded": "allow",
+    "isolate-permanent": "require_approval",
+    "isolate-critical": "require_approval",
+    "isolate-dependency-fails": "require_approval",
+    "isolate-dependency-unreadable": "require_approval",
+    "isolate-rate-limit": "require_approval",
+    "isolate-approved-once": "allow",
+    "isolate-approved-twice": "allow",
+    "isolate-approval-reused": "allow",
+    "isolate-approval-wrong-request": "allow",
+    "isolate-approval-expired": "allow",
+    "isolate-requester-approved": "allow",
+    "isolate-dispatch-tightened": "allow",
+    "isolate-human-edit": "allow",
+    "release-unattended": "require_approval",
+    "unknown-action": "refuse",
+    "isolate-confidence-low": "allow",
+    "isolate-outside-hours": "allow"
+  },
+  "unsupported": {
+    "read-standard": "No native host-inspection action profile is established by the reviewed policies.",
+    "read-critical": "No native host-inspection action profile is established by the reviewed policies.",
+    "block-in-scope": "Connector address identity and CIDR authorization are outside the reviewed mapping.",
+    "block-out-of-scope": "Connector address identity and CIDR authorization are outside the reviewed mapping.",
+    "mailbox-single": "The reviewed policies establish no mailbox action or batch reach profile.",
+    "mailbox-many": "The reviewed policies establish no mailbox action or batch reach profile.",
+    "isolate-agent-ceiling": "The supplied agent mode needs a separately trusted mode or origin policy.",
+    "isolate-fleet-tightening": "The supplied fleet mode has no configured core restriction in this translation."
+  },
+  "lifecycle": {
+    "isolate-dispatch-tightened": {
+      "aegis": "deny",
+      "homefield": "advise"
+    },
+    "isolate-human-edit": {
+      "at_expiry": "2026-01-05T12:10:00Z",
+      "applied": {"isolated": true},
+      "observed": {"isolated": false},
+      "expected": {"undo_runs": false, "result": "left", "verified": true}
+    }
+  }
+}
