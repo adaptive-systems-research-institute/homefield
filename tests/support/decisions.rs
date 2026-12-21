@@ -273,6 +273,7 @@ impl<'a> Replay<'a> {
                 "blocked",
                 "handles_card_data",
                 "image_matches_baseline",
+                "incident_urgent",
                 "isolated",
                 "kodeblue_capacity",
                 "kodeblue_dependency_clear",

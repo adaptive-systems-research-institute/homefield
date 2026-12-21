@@ -1,0 +1,41 @@
+{
+  "incident_severity": "high",
+  "isolation_tier": "gated",
+  "bounded_seconds": 600,
+  "approval_deadline_seconds": 1800,
+  "approval": {"four_eyes": true, "humans_only": true},
+  "defaults": {
+    "kind": "defaults", "spec": "adf/0.1", "signatures_needed": 1,
+    "decision_valid_for": "5m",
+    "bands": {"short_lease": "15m", "small_reach": 1, "wide_reach": 25},
+    "matrix": {
+      "low": {"mechanical": "A2", "corroborated": "A2", "single": "A1"},
+      "moderate": {"mechanical": "A2", "corroborated": "A2", "single": "A1"},
+      "high": {"mechanical": "A1", "corroborated": "A1", "single": "A1"}
+    },
+    "approval": {
+      "low": {"approvers": ["person:owner"], "needed": 1, "deadline": "30m"},
+      "moderate": {"approvers": ["person:owner"], "needed": 1, "deadline": "30m"},
+      "high": {"approvers": ["person:owner"], "needed": 1, "deadline": "30m"}
+    },
+    "record_copy": null, "locks": [], "protected": [], "replaces": null
+  },
+  "isolation": {
+    "kind": "action_type", "spec": "adf/0.1",
+    "id": "isolate_host_10m", "verb": "contain", "target": "host", "arguments": {},
+    "function": "isolate", "technique": "Network Isolation",
+    "preconditions": ["resource.isolation_supported"],
+    "effect": "Set the isolation flag on a synthetic workstation.",
+    "changes_state": true,
+    "reversibility": {
+      "restore": "exact", "persistence": "until_undone", "undo": "release_host",
+      "undo_effort": "automatic", "undo_window": "none", "tested_on": ["workstation"]
+    },
+    "preparation": [], "disruption": "one", "destroys_value": false,
+    "no_value_for": [], "loss_while_in_force": "The synthetic workstation is isolated.",
+    "residue": [], "reach": "dependents", "reach_count": null,
+    "verification": "resource.isolated", "unverifiable": null,
+    "lease": "10m", "rate_limit": 20, "fallback": null, "on_adf_failure": "hold",
+    "replaces": null
+  }
+}
