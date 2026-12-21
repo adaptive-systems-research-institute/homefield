@@ -6,6 +6,7 @@ mod records;
 #[cfg(unix)]
 pub(crate) mod safety;
 pub(crate) mod seeded;
+pub(crate) mod telemetry;
 #[cfg(test)]
 mod tests;
 
