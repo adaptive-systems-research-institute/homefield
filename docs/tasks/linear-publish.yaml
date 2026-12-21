@@ -215,6 +215,16 @@ tasks:
     issue: ADA-29
     issueId: aa0f3c8e-969b-4d5f-938c-9ad6001e1b11
     url: https://linear.app/adaptivesystems/issue/ADA-29/prove-boundary-monitoring-kill-and-reset
+  TASK-072:
+    file: docs/tasks/072-plexus-gateway.md
+    issue: ADA-75
+    issueId: 2f30dfaf-1802-4c59-857c-26487afec25a
+    url: https://linear.app/adaptivesystems/issue/ADA-75/provision-and-qualify-plexus-for-hosted-defensive-inference
+  TASK-073:
+    file: docs/tasks/073-plexus-telemetry.md
+    issue: ADA-76
+    issueId: 3c1a5b69-6cd4-4ff3-a50e-3a4f29b0a70a
+    url: https://linear.app/adaptivesystems/issue/ADA-76/correlate-plexus-telemetry-with-harness-calls-and-homefield-decisions
   TASK-028:
     file: docs/tasks/028-map-acceptance.md
     issue: ADA-30

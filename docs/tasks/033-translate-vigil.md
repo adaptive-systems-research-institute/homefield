@@ -12,7 +12,7 @@ parent: null
 
 ## Summary
 
-Reproduce the shipped Vigil policy at `877f00b` in core formats and explain the differences on the shared corpus.
+Translate the shipped Vigil policy at `877f00b` into core formats. Compare Homefield decisions with documented expectations on the shared offline corpus.
 
 ## Scope
 
@@ -23,17 +23,17 @@ Reproduce the shipped Vigil policy at `877f00b` in core formats and explain the 
 
 ### Out of scope
 
-- Copying project code, modifying the external system or depending on Later behavior.
+- Running the external project, copying its implementation, using a model endpoint or depending on Later behavior. TASK-035 owns the native comparison in the qualified range.
 
 ## Deliverables
 
-- `tools/translators/vigil/`, original policy fixtures, core candidate vectors and a private paired outcome report.
+- `tools/translators/vigil/`, original synthetic policy fixtures, core candidate vectors and an offline report keyed by project revision, corpus digest and request ID.
 
 ## Acceptance Criteria
 
 - [ ] Both switches default off. Raising only the reversible switch leaves irreversible work gated. A service identity cannot promote itself.
 - [ ] Each shipped rule has a source reference and either a valid translation or a documented limit. No unresolved field silently widens authority.
-- [ ] The range process and Homefield both answer the same requests. Preserve both decisions and a reason for every difference.
+- [ ] Compare Homefield decisions against fixture expectations using the TASK-029 harness. Explain differences, identify unsupported cases and label the expected outcomes as fixtures. Preserve the exact requests for TASK-035.
 
 ## Test Plan
 
@@ -50,7 +50,7 @@ Reproduce the shipped Vigil policy at `877f00b` in core formats and explain the 
 ## Definition of Ready
 
 - [ ] The listed dependencies are complete and their outputs are available.
-- [ ] The test scope names only synthetic fixtures and the applicable range checks.
+- [ ] The TASK-029 harness and synthetic corpus are available offline. No model, VM or campaign receipt is needed for these tests.
 - [ ] The Vigil revision and both execution switches are recorded independently.
 
 ## Notes
