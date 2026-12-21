@@ -318,6 +318,10 @@ fn unsupported_cases_stay_in_the_report() {
     );
 }
 
+#[path = "../tools/translators/aegis/mod.rs"]
+mod aegis;
+#[path = "support/aegis_translation.rs"]
+mod aegis_translation;
 #[allow(dead_code)]
 #[path = "support/decisions.rs"]
 mod decisions;
