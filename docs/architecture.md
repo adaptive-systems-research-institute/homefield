@@ -33,3 +33,11 @@ Shadow runs include evaluated proposals alongside effective policy in their dige
 [The wave decision](decisions/0001-core-and-additions.md) keeps installation and observation ahead of any change to an estate. The Rust conformance runner, translators, controlled range and scoring tools are development outputs. The deployment installs only `homefield` and its supporting data, prompts and skills. OpenSymphony orchestrates implementation work. Homefield uses existing MCP-capable harnesses at runtime.
 
 The [acceptance map](tasks/coverage.md) ties each requirement to tests. The [research questions](tasks/spec-questions.md) guide the studies in M24.
+
+<!-- BEGIN OPENSYMPHONY MANAGED MEMORY SYNC -->
+
+## Implementation history
+
+Private work item references include ADA-10, ADA-12, ADA-13, ADA-17, ADA-18, ADA-2, ADA-24, ADA-25, ADA-6.
+
+<!-- END OPENSYMPHONY MANAGED MEMORY SYNC -->
