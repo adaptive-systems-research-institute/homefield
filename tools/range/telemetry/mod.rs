@@ -272,12 +272,17 @@ fn reconcile(root: &Path, capture: &Capture, records: &[Document], now_ms: i64) 
     let mut attempts = BTreeMap::new();
     let mut inference = BTreeMap::new();
     let mut gateway_ids = BTreeSet::new();
-    for id in capture
-        .attempts
-        .iter()
-        .filter_map(|attempt| attempt.plexus_id.as_ref())
-    {
-        require(gateway_ids.insert(id), Failure::Duplicate)?;
+    let mut direct_refs = BTreeSet::new();
+    for attempt in &capture.attempts {
+        if let Some(id) = &attempt.plexus_id {
+            require(gateway_ids.insert(id), Failure::Duplicate)?;
+        }
+        if let Some(direct) = &attempt.direct {
+            require(
+                direct_refs.insert(&direct.request_ref) && direct_refs.insert(&direct.terminal_ref),
+                Failure::Duplicate,
+            )?;
+        }
     }
     for attempt in &capture.attempts {
         require(attempt.run == capture.run, Failure::CrossRun)?;
@@ -440,9 +445,7 @@ fn measure(
             require(attempt.plexus_id.is_none(), Failure::Attribution)?;
             let direct = attempt.direct.as_ref().ok_or(Failure::BoundaryCapture)?;
             require(
-                identifier(&direct.request_ref)
-                    && identifier(&direct.terminal_ref)
-                    && direct.request_ref != direct.terminal_ref,
+                identifier(&direct.request_ref) && identifier(&direct.terminal_ref),
                 Failure::BoundaryCapture,
             )?;
             output.tokens_input = direct.tokens_input;

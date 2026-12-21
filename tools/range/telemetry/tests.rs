@@ -174,6 +174,19 @@ fn direct_harness_disambiguates_zero_and_absent_usage_without_gateway() {
     assert!(report["inference"][0]["reported_cost"].is_null());
     assert_eq!(report["counts"]["tool_free_turns"], 1);
     assert_eq!(report["live_certified"], false);
+
+    let mut duplicated = capture.clone();
+    duplicated["turns"][0]["attempts"] = json!(2);
+    let mut second = duplicated["attempts"][0].clone();
+    second["key"]["attempt"] = json!(1);
+    second["started_ms"] = json!(10500);
+    second["ended_ms"] = json!(10700);
+    duplicated["attempts"].as_array_mut().unwrap().push(second);
+    assert_eq!(
+        evaluate(root.path(), &duplicated, &[]),
+        Err(Failure::Duplicate)
+    );
+
     capture["source"] = json!("observer");
     capture["expires_ms"] = json!(14000);
     assert_eq!(
