@@ -36,6 +36,7 @@ pub use event::{
     Verification,
 };
 pub use export::{D3fendTactic, export_a9, export_ocsf};
+pub(crate) use verify::telemetry_records;
 pub use verify::{Checkpoint, HeadComparison, VerifiedLedger, verify_ledger};
 
 use copy::RecordCopy;
@@ -520,4 +521,4 @@ fn invalid(error: impl std::fmt::Display) -> io::Error {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

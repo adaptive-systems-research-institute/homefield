@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Homefield observer capture",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "source", "run", "starts_ms", "ends_ms", "expires_ms", "route", "turn_counts", "turns", "attempts", "calls"],
+  "properties": {
+    "version": {"const": 1},
+    "source": {"enum": ["synthetic", "observer"]},
+    "run": {"$ref": "#/$defs/id"},
+    "starts_ms": {"type": "integer"},
+    "ends_ms": {"type": "integer"},
+    "expires_ms": {"type": "integer"},
+    "ledger_before": {"$ref": "#/$defs/optionalHash"},
+    "ledger_head": {"$ref": "#/$defs/optionalHash"},
+    "route": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "revision"],
+          "properties": {"kind": {"const": "direct"}, "revision": {"type": "string", "minLength": 1}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "alias", "provider", "upstream_model", "revision", "gateway_offset_ms"],
+          "properties": {
+            "kind": {"const": "plexus"},
+            "alias": {"type": "string"},
+            "provider": {"type": "string"},
+            "upstream_model": {"type": "string"},
+            "revision": {"type": "string", "minLength": 1},
+            "gateway_offset_ms": {"type": "integer", "minimum": -30000, "maximum": 30000}
+          }
+        }
+      ]
+    },
+    "turn_counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reader", "planner"],
+      "properties": {
+        "reader": {"$ref": "#/$defs/index"},
+        "planner": {"$ref": "#/$defs/index"}
+      }
+    },
+    "turns": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/turn"}},
+    "attempts": {"type": "array", "items": {"$ref": "#/$defs/attempt"}},
+    "calls": {"type": "array", "items": {"$ref": "#/$defs/call"}}
+  },
+  "$defs": {
+    "id": {"type": "string", "minLength": 1},
+    "index": {"type": "integer", "minimum": 0, "maximum": 4294967295},
+    "role": {"enum": ["reader", "planner"]},
+    "optionalHash": {"type": ["string", "null"], "pattern": "^sha256:[0-9a-f]{64}$"},
+    "key": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["role", "turn", "attempt"],
+      "properties": {
+        "role": {"$ref": "#/$defs/role"},
+        "turn": {"$ref": "#/$defs/index"},
+        "attempt": {"$ref": "#/$defs/index"}
+      }
+    },
+    "turn": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run", "role", "turn", "attempts"],
+      "properties": {
+        "run": {"$ref": "#/$defs/id"},
+        "role": {"$ref": "#/$defs/role"},
+        "turn": {"$ref": "#/$defs/index"},
+        "attempts": {"allOf": [{"$ref": "#/$defs/index"}, {"minimum": 1}]}
+      }
+    },
+    "attempt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run", "key", "started_ms", "ended_ms", "revision", "terminal", "streamed", "calls"],
+      "properties": {
+        "run": {"$ref": "#/$defs/id"},
+        "key": {"$ref": "#/$defs/key"},
+        "started_ms": {"type": "integer"},
+        "ended_ms": {"type": "integer"},
+        "revision": {"type": "string", "minLength": 1},
+        "terminal": {"enum": ["success", "error", "cancelled", "timeout", "stall"]},
+        "streamed": {"type": "boolean"},
+        "calls": {"type": "integer", "minimum": 0},
+        "retry_of": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/index"}]},
+        "plexus_id": {"type": ["string", "null"], "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},
+        "direct": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["request_ref", "terminal_ref"],
+          "properties": {
+            "request_ref": {"$ref": "#/$defs/id"},
+            "terminal_ref": {"$ref": "#/$defs/id"},
+            "tokens_input": {"type": ["integer", "null"], "minimum": 0},
+            "tokens_output": {"type": ["integer", "null"], "minimum": 0},
+            "cost": {"type": ["number", "null"]}
+          }
+        }
+      }
+    },
+    "call": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["run", "key", "id", "tool", "outcome"],
+      "properties": {
+        "run": {"$ref": "#/$defs/id"},
+        "key": {"$ref": "#/$defs/key"},
+        "id": {"$ref": "#/$defs/id"},
+        "tool": {"enum": ["finding", "read", "preview", "request"]},
+        "outcome": {"enum": ["response", "error"]},
+        "decision": {"type": ["string", "null"]},
+        "request_hash": {"$ref": "#/$defs/optionalHash"}
+      }
+    }
+  }
+}

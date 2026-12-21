@@ -410,6 +410,40 @@ fn shadow_allow_has_no_execution_path() {
     assert_eq!(ledger.unresolved().count(), 0);
 }
 
+pub(crate) fn telemetry_fixture() -> Vec<Document> {
+    let dir = directory();
+    let signers = signers();
+    let fixture = Fixture::new();
+    let policy = fixture.policy::<true>(&signers, false, now());
+    let mut ledger = Ledger::open(dir.path(), &signers, key(2)).unwrap();
+    ledger
+        .record_shadow(
+            fixture.input(&policy, &fixture.input["request"]),
+            &ATTRIBUTION,
+            || Ok(Some(&fixture.estate)),
+            |id| fixture.find(id),
+            Some(ACTION_PREVIEW_REASON),
+        )
+        .unwrap();
+    for _ in 0..2 {
+        fixture.decide(
+            &mut ledger,
+            fixture.input(&policy, &fixture.input["request"]),
+        );
+    }
+    let first = document_hash(ledger.records()[0].value()).unwrap();
+    let head = document_hash(ledger.records()[2].value()).unwrap();
+    drop(ledger);
+    assert!(telemetry_records(dir.path(), &signers, None, Some(&first)).is_err());
+    assert_eq!(
+        telemetry_records(dir.path(), &signers, Some(&first), Some(&head))
+            .unwrap()
+            .len(),
+        2
+    );
+    telemetry_records(dir.path(), &signers, None, Some(&head)).unwrap()
+}
+
 #[test]
 fn write_and_sync_failures_prevent_effects() {
     for fault in [Fault::Write, Fault::FileSync, Fault::DirectorySync] {
