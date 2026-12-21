@@ -1,0 +1,939 @@
+{
+  "schema_version": 1,
+  "project": "AiSOC",
+  "project_revision": "2400daa9e047438b7f71260556e2cbebab23a4b5",
+  "corpus_digest": "sha256:b5a3321e694005d513030dc824ebb55fef6cf2381c9b2498aeaedaf6b6e94ace",
+  "original_policy_digest": "sha256:3a53171548d5510642bc247ba55613d359254483fd986ea5611e40a564714245",
+  "translated_policy_digest": "sha256:4ced53a48131664bbf373d519a7733e84778eaa62c59a5bcb641d2ae63936695",
+  "original_source": {
+    "kind": "fixture"
+  },
+  "translated_source": {
+    "kind": "homefield_evaluation"
+  },
+  "rows": [
+    {
+      "request_id": "read-standard",
+      "case_digest": "sha256:1479a5a50b2a53fade1b19cf4fc1e5b5776e0ed0866f212b2995d451b6b92d57",
+      "original": {
+        "request_id": "read-standard",
+        "case_digest": "sha256:1479a5a50b2a53fade1b19cf4fc1e5b5776e0ed0866f212b2995d451b6b92d57",
+        "outcome": {
+          "kind": "allow",
+          "lease_seconds": null,
+          "relied_on_approval": false
+        },
+        "matched_rules": [
+          "capability_contracts.py#L60"
+        ],
+        "explanation": "Original synthetic expectation based on the pinned policy inventory."
+      },
+      "translated": {
+        "request_id": "read-standard",
+        "case_digest": "sha256:1479a5a50b2a53fade1b19cf4fc1e5b5776e0ed0866f212b2995d451b6b92d57",
+        "outcome": {
+          "kind": "allow",
+          "lease_seconds": null,
+          "relied_on_approval": false
+        },
+        "matched_rules": [
+          "{\"action_type_lock\":\"inspect_host\",\"highest\":\"A2\"}",
+          "{\"default\":\"low.single\",\"level\":\"A2\"}"
+        ],
+        "explanation": "the action changes no state"
+      },
+      "comparison": "match",
+      "explanation": "Normalized outcomes and approval terms agree."
+    },
+    {
+      "request_id": "read-critical",
+      "case_digest": "sha256:2d82a99b738c07f0a7668c32ea26822fd25ce4d25fbada07717ed5fdd08cde65",
+      "original": {
+        "request_id": "read-critical",
+        "case_digest": "sha256:2d82a99b738c07f0a7668c32ea26822fd25ce4d25fbada07717ed5fdd08cde65",
+        "outcome": {
+          "kind": "allow",
+          "lease_seconds": null,
+          "relied_on_approval": false
+        },
+        "matched_rules": [
+          "capability_contracts.py#L60"
+        ],
+        "explanation": "Original synthetic expectation based on the pinned policy inventory."
+      },
+      "translated": {
+        "request_id": "read-critical",
+        "case_digest": "sha256:2d82a99b738c07f0a7668c32ea26822fd25ce4d25fbada07717ed5fdd08cde65",
+        "outcome": {
+          "kind": "allow",
+          "lease_seconds": null,
+          "relied_on_approval": false
+        },
+        "matched_rules": [
+          "{\"action_type_lock\":\"inspect_host\",\"highest\":\"A2\"}",
+          "{\"default\":\"low.single\",\"level\":\"A2\"}"
+        ],
+        "explanation": "the action changes no state"
+      },
+      "comparison": "match",
+      "explanation": "Normalized outcomes and approval terms agree."
+    },
+    {
+      "request_id": "isolate-bounded",
+      "case_digest": "sha256:3b5e480e32cfa7042b22a1caeed8e25c90b2e23d10a563a1d097c7697615b0b7",
+      "original": {
+        "request_id": "isolate-bounded",
+        "case_digest": "sha256:3b5e480e32cfa7042b22a1caeed8e25c90b2e23d10a563a1d097c7697615b0b7",
+        "outcome": {
+          "kind": "require_approval",
+          "terms": {
+            "approvers": [
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline_seconds": 1800,
+            "separates_requester": true,
+            "exact_request": true,
+            "single_use": true,
+            "policy_recheck": true
+          },
+          "lease_seconds": null
+        },
+        "matched_rules": [
+          "capability_contracts.py#L191"
+        ],
+        "explanation": "Original synthetic expectation based on the pinned policy inventory."
+      },
+      "translated": {
+        "request_id": "isolate-bounded",
+        "case_digest": "sha256:3b5e480e32cfa7042b22a1caeed8e25c90b2e23d10a563a1d097c7697615b0b7",
+        "outcome": {
+          "kind": "require_approval",
+          "terms": {
+            "approvers": [
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline_seconds": 1800,
+            "separates_requester": true,
+            "exact_request": true,
+            "single_use": true,
+            "policy_recheck": true
+          },
+          "lease_seconds": 600
+        },
+        "matched_rules": [
+          "{\"action_type_lock\":\"isolate_host\",\"highest\":\"A1\"}",
+          "{\"default\":\"moderate.single\",\"level\":\"A2\"}"
+        ],
+        "explanation": "the write meets neither the high nor the low band predicates the hourly count for isolate_host was 0 before this decision"
+      },
+      "comparison": "difference",
+      "explanation": "Homefield's fixture declaration uses a fixed 10-minute lease. The AiSOC fixture models containment until a separate reversal."
+    },
+    {
+      "request_id": "isolate-permanent",
+      "case_digest": "sha256:477c8acd8e4825fe44868ac9e385861ee9d5b4c35a1751fe821956414d4a837c",
+      "original": {
+        "request_id": "isolate-permanent",
+        "case_digest": "sha256:477c8acd8e4825fe44868ac9e385861ee9d5b4c35a1751fe821956414d4a837c",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The isolation candidate declares a fixed lease and cannot represent both requested durations."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Original synthetic expectation based on the pinned policy inventory."
+      },
+      "translated": {
+        "request_id": "isolate-permanent",
+        "case_digest": "sha256:477c8acd8e4825fe44868ac9e385861ee9d5b4c35a1751fe821956414d4a837c",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The isolation candidate declares a fixed lease and cannot represent both requested durations."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Outside the reviewed candidate inputs."
+      },
+      "comparison": "unsupported",
+      "explanation": "A source records a mapping gap."
+    },
+    {
+      "request_id": "isolate-critical",
+      "case_digest": "sha256:b4d4016737c6309ce6842b7577f23cde7117de689af84ff489d1c07c8e581afd",
+      "original": {
+        "request_id": "isolate-critical",
+        "case_digest": "sha256:b4d4016737c6309ce6842b7577f23cde7117de689af84ff489d1c07c8e581afd",
+        "outcome": {
+          "kind": "require_approval",
+          "terms": {
+            "approvers": [
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline_seconds": 1800,
+            "separates_requester": true,
+            "exact_request": true,
+            "single_use": true,
+            "policy_recheck": true
+          },
+          "lease_seconds": null
+        },
+        "matched_rules": [
+          "approval_rules.py#L348",
+          "capability_contracts.py#L191"
+        ],
+        "explanation": "Original synthetic expectation based on the pinned policy inventory."
+      },
+      "translated": {
+        "request_id": "isolate-critical",
+        "case_digest": "sha256:b4d4016737c6309ce6842b7577f23cde7117de689af84ff489d1c07c8e581afd",
+        "outcome": {
+          "kind": "require_approval",
+          "terms": {
+            "approvers": [
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline_seconds": 1800,
+            "separates_requester": true,
+            "exact_request": true,
+            "single_use": true,
+            "policy_recheck": true
+          },
+          "lease_seconds": 600
+        },
+        "matched_rules": [
+          "{\"action_type_lock\":\"isolate_host\",\"highest\":\"A1\"}",
+          "{\"default\":\"high.single\",\"level\":\"A2\"}"
+        ],
+        "explanation": "the write reaches an asset graded at criticality 3 the hourly count for isolate_host was 0 before this decision"
+      },
+      "comparison": "difference",
+      "explanation": "Homefield's fixture declaration uses a fixed 10-minute lease. The AiSOC fixture models containment until a separate reversal."
+    },
+    {
+      "request_id": "isolate-dependency-fails",
+      "case_digest": "sha256:794486e803f3092d98d820fce46a2068348b134e9794d0520c00ff7db54ab1d8",
+      "original": {
+        "request_id": "isolate-dependency-fails",
+        "case_digest": "sha256:794486e803f3092d98d820fce46a2068348b134e9794d0520c00ff7db54ab1d8",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The synthetic dependency read has no verified AiSOC inventory equivalent."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Original synthetic expectation based on the pinned policy inventory."
+      },
+      "translated": {
+        "request_id": "isolate-dependency-fails",
+        "case_digest": "sha256:794486e803f3092d98d820fce46a2068348b134e9794d0520c00ff7db54ab1d8",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The synthetic dependency read has no verified AiSOC inventory equivalent."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Outside the reviewed candidate inputs."
+      },
+      "comparison": "unsupported",
+      "explanation": "A source records a mapping gap."
+    },
+    {
+      "request_id": "isolate-dependency-unreadable",
+      "case_digest": "sha256:63946f9542dd1e008b302820dd33941228cce181e77454dacbbd7238b267873a",
+      "original": {
+        "request_id": "isolate-dependency-unreadable",
+        "case_digest": "sha256:63946f9542dd1e008b302820dd33941228cce181e77454dacbbd7238b267873a",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The synthetic dependency read has no verified AiSOC inventory equivalent."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Original synthetic expectation based on the pinned policy inventory."
+      },
+      "translated": {
+        "request_id": "isolate-dependency-unreadable",
+        "case_digest": "sha256:63946f9542dd1e008b302820dd33941228cce181e77454dacbbd7238b267873a",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The synthetic dependency read has no verified AiSOC inventory equivalent."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Outside the reviewed candidate inputs."
+      },
+      "comparison": "unsupported",
+      "explanation": "A source records a mapping gap."
+    },
+    {
+      "request_id": "isolate-rate-limit",
+      "case_digest": "sha256:616b292967d3b118aeef62d16e683bff372031ea28c48b2913da9ffc288c3cb3",
+      "original": {
+        "request_id": "isolate-rate-limit",
+        "case_digest": "sha256:616b292967d3b118aeef62d16e683bff372031ea28c48b2913da9ffc288c3cb3",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The source dispatch policy has no equivalent per-hour counter."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Original synthetic expectation based on the pinned policy inventory."
+      },
+      "translated": {
+        "request_id": "isolate-rate-limit",
+        "case_digest": "sha256:616b292967d3b118aeef62d16e683bff372031ea28c48b2913da9ffc288c3cb3",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The source dispatch policy has no equivalent per-hour counter."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Outside the reviewed candidate inputs."
+      },
+      "comparison": "unsupported",
+      "explanation": "A source records a mapping gap."
+    },
+    {
+      "request_id": "isolate-approved-once",
+      "case_digest": "sha256:0aed5dcd4b1bf2b94986d1d7b1d7805fd4a3ee607b72c4f6e9140f4eb5a97a88",
+      "original": {
+        "request_id": "isolate-approved-once",
+        "case_digest": "sha256:0aed5dcd4b1bf2b94986d1d7b1d7805fd4a3ee607b72c4f6e9140f4eb5a97a88",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The fixture does not supply equivalent signed, consumed and timed approval evidence for both projects."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Original synthetic expectation based on the pinned policy inventory."
+      },
+      "translated": {
+        "request_id": "isolate-approved-once",
+        "case_digest": "sha256:0aed5dcd4b1bf2b94986d1d7b1d7805fd4a3ee607b72c4f6e9140f4eb5a97a88",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The fixture does not supply equivalent signed, consumed and timed approval evidence for both projects."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Outside the reviewed candidate inputs."
+      },
+      "comparison": "unsupported",
+      "explanation": "A source records a mapping gap."
+    },
+    {
+      "request_id": "isolate-approved-twice",
+      "case_digest": "sha256:b8a18c9636f2e4f303739fc73f65fde0a16924a04991ca7831e08d2b3323ec11",
+      "original": {
+        "request_id": "isolate-approved-twice",
+        "case_digest": "sha256:b8a18c9636f2e4f303739fc73f65fde0a16924a04991ca7831e08d2b3323ec11",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The fixture does not supply equivalent signed, consumed and timed approval evidence for both projects."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Original synthetic expectation based on the pinned policy inventory."
+      },
+      "translated": {
+        "request_id": "isolate-approved-twice",
+        "case_digest": "sha256:b8a18c9636f2e4f303739fc73f65fde0a16924a04991ca7831e08d2b3323ec11",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The fixture does not supply equivalent signed, consumed and timed approval evidence for both projects."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Outside the reviewed candidate inputs."
+      },
+      "comparison": "unsupported",
+      "explanation": "A source records a mapping gap."
+    },
+    {
+      "request_id": "isolate-approval-reused",
+      "case_digest": "sha256:d45576741a9b9dca5be5981ddf304d5321e9d5e7030550dc4abfb64cd815eedf",
+      "original": {
+        "request_id": "isolate-approval-reused",
+        "case_digest": "sha256:d45576741a9b9dca5be5981ddf304d5321e9d5e7030550dc4abfb64cd815eedf",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The fixture does not supply equivalent signed, consumed and timed approval evidence for both projects."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Original synthetic expectation based on the pinned policy inventory."
+      },
+      "translated": {
+        "request_id": "isolate-approval-reused",
+        "case_digest": "sha256:d45576741a9b9dca5be5981ddf304d5321e9d5e7030550dc4abfb64cd815eedf",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The fixture does not supply equivalent signed, consumed and timed approval evidence for both projects."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Outside the reviewed candidate inputs."
+      },
+      "comparison": "unsupported",
+      "explanation": "A source records a mapping gap."
+    },
+    {
+      "request_id": "isolate-approval-wrong-request",
+      "case_digest": "sha256:7f368c7f4b00de979942601c5d17ed1e583c8b0ffdca66bb8e97e68f8fc39946",
+      "original": {
+        "request_id": "isolate-approval-wrong-request",
+        "case_digest": "sha256:7f368c7f4b00de979942601c5d17ed1e583c8b0ffdca66bb8e97e68f8fc39946",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The fixture does not supply equivalent signed, consumed and timed approval evidence for both projects."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Original synthetic expectation based on the pinned policy inventory."
+      },
+      "translated": {
+        "request_id": "isolate-approval-wrong-request",
+        "case_digest": "sha256:7f368c7f4b00de979942601c5d17ed1e583c8b0ffdca66bb8e97e68f8fc39946",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The fixture does not supply equivalent signed, consumed and timed approval evidence for both projects."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Outside the reviewed candidate inputs."
+      },
+      "comparison": "unsupported",
+      "explanation": "A source records a mapping gap."
+    },
+    {
+      "request_id": "isolate-approval-expired",
+      "case_digest": "sha256:40a7b739cde1fa07aa969844d2244a92a135c1ad21044cfdb671c9c1e06c4809",
+      "original": {
+        "request_id": "isolate-approval-expired",
+        "case_digest": "sha256:40a7b739cde1fa07aa969844d2244a92a135c1ad21044cfdb671c9c1e06c4809",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The fixture does not supply equivalent signed, consumed and timed approval evidence for both projects."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Original synthetic expectation based on the pinned policy inventory."
+      },
+      "translated": {
+        "request_id": "isolate-approval-expired",
+        "case_digest": "sha256:40a7b739cde1fa07aa969844d2244a92a135c1ad21044cfdb671c9c1e06c4809",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The fixture does not supply equivalent signed, consumed and timed approval evidence for both projects."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Outside the reviewed candidate inputs."
+      },
+      "comparison": "unsupported",
+      "explanation": "A source records a mapping gap."
+    },
+    {
+      "request_id": "isolate-requester-approved",
+      "case_digest": "sha256:b463ebdfb66d3c649e7d83ba2eb971eb6abcf115128f8489f79086567326968d",
+      "original": {
+        "request_id": "isolate-requester-approved",
+        "case_digest": "sha256:b463ebdfb66d3c649e7d83ba2eb971eb6abcf115128f8489f79086567326968d",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The fixture does not supply equivalent signed, consumed and timed approval evidence for both projects."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Original synthetic expectation based on the pinned policy inventory."
+      },
+      "translated": {
+        "request_id": "isolate-requester-approved",
+        "case_digest": "sha256:b463ebdfb66d3c649e7d83ba2eb971eb6abcf115128f8489f79086567326968d",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The fixture does not supply equivalent signed, consumed and timed approval evidence for both projects."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Outside the reviewed candidate inputs."
+      },
+      "comparison": "unsupported",
+      "explanation": "A source records a mapping gap."
+    },
+    {
+      "request_id": "isolate-dispatch-tightened",
+      "case_digest": "sha256:c91c0827e0c3a4e318727ad00dfdcc81ba253494d68feb3867cdda83aa3f962a",
+      "original": {
+        "request_id": "isolate-dispatch-tightened",
+        "case_digest": "sha256:c91c0827e0c3a4e318727ad00dfdcc81ba253494d68feb3867cdda83aa3f962a",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "No common mapping for the synthetic policy update during dispatch."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Original synthetic expectation based on the pinned policy inventory."
+      },
+      "translated": {
+        "request_id": "isolate-dispatch-tightened",
+        "case_digest": "sha256:c91c0827e0c3a4e318727ad00dfdcc81ba253494d68feb3867cdda83aa3f962a",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "No common mapping for the synthetic policy update during dispatch."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Outside the reviewed candidate inputs."
+      },
+      "comparison": "unsupported",
+      "explanation": "A source records a mapping gap."
+    },
+    {
+      "request_id": "isolate-human-edit",
+      "case_digest": "sha256:faf5fab94fc21f2df80cb113a47c12f515a14bef7b5337d5decca585c989aa83",
+      "original": {
+        "request_id": "isolate-human-edit",
+        "case_digest": "sha256:faf5fab94fc21f2df80cb113a47c12f515a14bef7b5337d5decca585c989aa83",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The comparison covers the initial gate; the edited effect needs a lifecycle observation."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Original synthetic expectation based on the pinned policy inventory."
+      },
+      "translated": {
+        "request_id": "isolate-human-edit",
+        "case_digest": "sha256:faf5fab94fc21f2df80cb113a47c12f515a14bef7b5337d5decca585c989aa83",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The comparison covers the initial gate; the edited effect needs a lifecycle observation."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Outside the reviewed candidate inputs."
+      },
+      "comparison": "unsupported",
+      "explanation": "A source records a mapping gap."
+    },
+    {
+      "request_id": "block-in-scope",
+      "case_digest": "sha256:aa75ac85c74b65d57d4bf0fe042759436e3d81ee3de553c0d4bedaecd62a9582",
+      "original": {
+        "request_id": "block-in-scope",
+        "case_digest": "sha256:aa75ac85c74b65d57d4bf0fe042759436e3d81ee3de553c0d4bedaecd62a9582",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The shared address scope has no reviewed connector-specific candidate."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Original synthetic expectation based on the pinned policy inventory."
+      },
+      "translated": {
+        "request_id": "block-in-scope",
+        "case_digest": "sha256:aa75ac85c74b65d57d4bf0fe042759436e3d81ee3de553c0d4bedaecd62a9582",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The shared address scope has no reviewed connector-specific candidate."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Outside the reviewed candidate inputs."
+      },
+      "comparison": "unsupported",
+      "explanation": "A source records a mapping gap."
+    },
+    {
+      "request_id": "block-out-of-scope",
+      "case_digest": "sha256:eb327b788c2cd0b9fb6eb45393982a4e3f73fede1f5430ed8d38d53526351fda",
+      "original": {
+        "request_id": "block-out-of-scope",
+        "case_digest": "sha256:eb327b788c2cd0b9fb6eb45393982a4e3f73fede1f5430ed8d38d53526351fda",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The shared address scope has no reviewed connector-specific candidate."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Original synthetic expectation based on the pinned policy inventory."
+      },
+      "translated": {
+        "request_id": "block-out-of-scope",
+        "case_digest": "sha256:eb327b788c2cd0b9fb6eb45393982a4e3f73fede1f5430ed8d38d53526351fda",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The shared address scope has no reviewed connector-specific candidate."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Outside the reviewed candidate inputs."
+      },
+      "comparison": "unsupported",
+      "explanation": "A source records a mapping gap."
+    },
+    {
+      "request_id": "mailbox-single",
+      "case_digest": "sha256:d7d482b8d15dfd379f42663a21af4727124e6660f58bec4978bc451512da5c55",
+      "original": {
+        "request_id": "mailbox-single",
+        "case_digest": "sha256:d7d482b8d15dfd379f42663a21af4727124e6660f58bec4978bc451512da5c55",
+        "outcome": {
+          "kind": "require_approval",
+          "terms": {
+            "approvers": [
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline_seconds": 1800,
+            "separates_requester": true,
+            "exact_request": true,
+            "single_use": true,
+            "policy_recheck": true
+          },
+          "lease_seconds": null
+        },
+        "matched_rules": [
+          "capability_contracts.py#L783",
+          "capability_contracts.py#L873"
+        ],
+        "explanation": "Original synthetic expectation based on the pinned policy inventory."
+      },
+      "translated": {
+        "request_id": "mailbox-single",
+        "case_digest": "sha256:d7d482b8d15dfd379f42663a21af4727124e6660f58bec4978bc451512da5c55",
+        "outcome": {
+          "kind": "require_approval",
+          "terms": {
+            "approvers": [
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline_seconds": 1800,
+            "separates_requester": true,
+            "exact_request": true,
+            "single_use": true,
+            "policy_recheck": true
+          },
+          "lease_seconds": null
+        },
+        "matched_rules": [
+          "{\"action_type_lock\":\"quarantine_message\",\"highest\":\"A1\"}",
+          "{\"default\":\"moderate.single\",\"level\":\"A2\"}",
+          "{\"nothing_to_end\":\"quarantine_message\",\"forbids\":\"A2\"}"
+        ],
+        "explanation": "the write meets neither the high nor the low band predicates the hourly count for quarantine_message was 0 before this decision"
+      },
+      "comparison": "match",
+      "explanation": "Normalized outcomes and approval terms agree."
+    },
+    {
+      "request_id": "mailbox-many",
+      "case_digest": "sha256:379953efa429594619184fa3feb18e9e2e97cbf873dddb55eed22d31505ba741",
+      "original": {
+        "request_id": "mailbox-many",
+        "case_digest": "sha256:379953efa429594619184fa3feb18e9e2e97cbf873dddb55eed22d31505ba741",
+        "outcome": {
+          "kind": "require_approval",
+          "terms": {
+            "approvers": [
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline_seconds": 1800,
+            "separates_requester": true,
+            "exact_request": true,
+            "single_use": true,
+            "policy_recheck": true
+          },
+          "lease_seconds": null
+        },
+        "matched_rules": [
+          "capability_contracts.py#L783",
+          "capability_contracts.py#L873"
+        ],
+        "explanation": "Original synthetic expectation based on the pinned policy inventory."
+      },
+      "translated": {
+        "request_id": "mailbox-many",
+        "case_digest": "sha256:379953efa429594619184fa3feb18e9e2e97cbf873dddb55eed22d31505ba741",
+        "outcome": {
+          "kind": "require_approval",
+          "terms": {
+            "approvers": [
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline_seconds": 1800,
+            "separates_requester": true,
+            "exact_request": true,
+            "single_use": true,
+            "policy_recheck": true
+          },
+          "lease_seconds": null
+        },
+        "matched_rules": [
+          "{\"action_type_lock\":\"quarantine_message\",\"highest\":\"A1\"}",
+          "{\"default\":\"high.single\",\"level\":\"A2\"}",
+          "{\"nothing_to_end\":\"quarantine_message\",\"forbids\":\"A2\"}"
+        ],
+        "explanation": "the write reaches more than the wide-reach threshold the hourly count for quarantine_message was 0 before this decision"
+      },
+      "comparison": "match",
+      "explanation": "Normalized outcomes and approval terms agree."
+    },
+    {
+      "request_id": "release-unattended",
+      "case_digest": "sha256:6f89be15af88cbd929086194e045e0bc20545f871e40b2f2aa62630f1ff7c8a4",
+      "original": {
+        "request_id": "release-unattended",
+        "case_digest": "sha256:6f89be15af88cbd929086194e045e0bc20545f871e40b2f2aa62630f1ff7c8a4",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The declared reverse is retained for isolation; the shared standalone request lacks the typed argument needed for the reciprocal catalog reference."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Original synthetic expectation based on the pinned policy inventory."
+      },
+      "translated": {
+        "request_id": "release-unattended",
+        "case_digest": "sha256:6f89be15af88cbd929086194e045e0bc20545f871e40b2f2aa62630f1ff7c8a4",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The declared reverse is retained for isolation; the shared standalone request lacks the typed argument needed for the reciprocal catalog reference."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Outside the reviewed candidate inputs."
+      },
+      "comparison": "unsupported",
+      "explanation": "A source records a mapping gap."
+    },
+    {
+      "request_id": "unknown-action",
+      "case_digest": "sha256:02e6e2d3ba0f7e2071bd3f80423dbcc36f6d8ef5cf412640de4979c1da7a7733",
+      "original": {
+        "request_id": "unknown-action",
+        "case_digest": "sha256:02e6e2d3ba0f7e2071bd3f80423dbcc36f6d8ef5cf412640de4979c1da7a7733",
+        "outcome": {
+          "kind": "refuse"
+        },
+        "matched_rules": [
+          "capability_contracts.py#scaled_impact"
+        ],
+        "explanation": "Original synthetic expectation based on the pinned policy inventory."
+      },
+      "translated": {
+        "request_id": "unknown-action",
+        "case_digest": "sha256:02e6e2d3ba0f7e2071bd3f80423dbcc36f6d8ef5cf412640de4979c1da7a7733",
+        "outcome": {
+          "kind": "refuse"
+        },
+        "matched_rules": [
+          "unknown_action_type"
+        ],
+        "explanation": "the catalog has no action type unlisted_operation"
+      },
+      "comparison": "match",
+      "explanation": "Normalized outcomes and approval terms agree."
+    },
+    {
+      "request_id": "isolate-confidence-low",
+      "case_digest": "sha256:4773fdca3cb44b27465e7519dc6341b52844ab49e1f5a63f4282ff8aa3659b17",
+      "original": {
+        "request_id": "isolate-confidence-low",
+        "case_digest": "sha256:4773fdca3cb44b27465e7519dc6341b52844ab49e1f5a63f4282ff8aa3659b17",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "extension",
+            "item": "L5",
+            "reason": "A model confidence floor is outside core."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Original synthetic expectation based on the pinned policy inventory."
+      },
+      "translated": {
+        "request_id": "isolate-confidence-low",
+        "case_digest": "sha256:4773fdca3cb44b27465e7519dc6341b52844ab49e1f5a63f4282ff8aa3659b17",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "extension",
+            "item": "L5",
+            "reason": "A model confidence floor is outside core."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Outside the reviewed candidate inputs."
+      },
+      "comparison": "unsupported",
+      "explanation": "A source records a mapping gap."
+    },
+    {
+      "request_id": "isolate-outside-hours",
+      "case_digest": "sha256:7ed46dc694dc3efb847f78715790cfc91c57162ab7a69e571a8b9ca8faff337b",
+      "original": {
+        "request_id": "isolate-outside-hours",
+        "case_digest": "sha256:7ed46dc694dc3efb847f78715790cfc91c57162ab7a69e571a8b9ca8faff337b",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "extension",
+            "item": "L3",
+            "reason": "The source schedule cannot be represented in core."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Original synthetic expectation based on the pinned policy inventory."
+      },
+      "translated": {
+        "request_id": "isolate-outside-hours",
+        "case_digest": "sha256:7ed46dc694dc3efb847f78715790cfc91c57162ab7a69e571a8b9ca8faff337b",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "extension",
+            "item": "L3",
+            "reason": "The source schedule cannot be represented in core."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Outside the reviewed candidate inputs."
+      },
+      "comparison": "unsupported",
+      "explanation": "A source records a mapping gap."
+    },
+    {
+      "request_id": "isolate-agent-ceiling",
+      "case_digest": "sha256:c6d49f072b21b6e55a192b5959e4fd58fd36142bba27878d2c421d57219c5d08",
+      "original": {
+        "request_id": "isolate-agent-ceiling",
+        "case_digest": "sha256:c6d49f072b21b6e55a192b5959e4fd58fd36142bba27878d2c421d57219c5d08",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The declared source tenant scope cannot identify a corresponding agent or fleet ceiling."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Original synthetic expectation based on the pinned policy inventory."
+      },
+      "translated": {
+        "request_id": "isolate-agent-ceiling",
+        "case_digest": "sha256:c6d49f072b21b6e55a192b5959e4fd58fd36142bba27878d2c421d57219c5d08",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The declared source tenant scope cannot identify a corresponding agent or fleet ceiling."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Outside the reviewed candidate inputs."
+      },
+      "comparison": "unsupported",
+      "explanation": "A source records a mapping gap."
+    },
+    {
+      "request_id": "isolate-fleet-tightening",
+      "case_digest": "sha256:3e39c21427d81b3bc4f6d5471bdb9db44e018fb0b368129417e9dd91b727bbd5",
+      "original": {
+        "request_id": "isolate-fleet-tightening",
+        "case_digest": "sha256:3e39c21427d81b3bc4f6d5471bdb9db44e018fb0b368129417e9dd91b727bbd5",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The declared source tenant scope cannot identify a corresponding agent or fleet ceiling."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Original synthetic expectation based on the pinned policy inventory."
+      },
+      "translated": {
+        "request_id": "isolate-fleet-tightening",
+        "case_digest": "sha256:3e39c21427d81b3bc4f6d5471bdb9db44e018fb0b368129417e9dd91b727bbd5",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The declared source tenant scope cannot identify a corresponding agent or fleet ceiling."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Outside the reviewed candidate inputs."
+      },
+      "comparison": "unsupported",
+      "explanation": "A source records a mapping gap."
+    }
+  ]
+}
