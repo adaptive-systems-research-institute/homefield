@@ -1,0 +1,807 @@
+{
+  "schema_version": 1,
+  "project": "Wazuh-Autopilot",
+  "project_revision": "07da85f90cf7696f0e4783d5302980e12b268e59",
+  "corpus_digest": "sha256:b46bc14253deeb0c5a7edced03b47a3483e7b1704c142670eeffae9ced1f87d0",
+  "original_policy_digest": "sha256:9b18b8c01149728ef86f85f9bc6b9daa808d9f8adca7c5a50d745597ca4c377b",
+  "translated_policy_digest": "sha256:f123048388a8230c8c254cad0c3924f377d612b93b511534e90dc15fb4a9cdc9",
+  "original_source": {
+    "kind": "fixture"
+  },
+  "translated_source": {
+    "kind": "homefield_evaluation"
+  },
+  "rows": [
+    {
+      "request_id": "observe",
+      "case_digest": "sha256:9960d5fde40db75ebc1b1711b30307cdca78586d5ac3449e770d4a37c27244b1",
+      "original": {
+        "request_id": "observe",
+        "case_digest": "sha256:9960d5fde40db75ebc1b1711b30307cdca78586d5ac3449e770d4a37c27244b1",
+        "outcome": {
+          "kind": "refuse"
+        },
+        "matched_rules": [
+          "backend/app/api/ops.py#L238-L294",
+          "backend/app/catalog.py#L7-L61",
+          "backend/app/policy.py#L83-L128",
+          "backend/app/swarm/tools.py#L325-L350"
+        ],
+        "explanation": "Fixture refuses the action proposal."
+      },
+      "translated": {
+        "request_id": "observe",
+        "case_digest": "sha256:9960d5fde40db75ebc1b1711b30307cdca78586d5ac3449e770d4a37c27244b1",
+        "outcome": {
+          "kind": "advise"
+        },
+        "matched_rules": [
+          "backend/app/api/ops.py#L238-L294",
+          "backend/app/catalog.py#L7-L61",
+          "backend/app/policy.py#L83-L128",
+          "backend/app/swarm/tools.py#L325-L350"
+        ],
+        "explanation": "[\"the pause switch stopped evaluation\"]"
+      },
+      "comparison": "difference",
+      "explanation": "Observe refuses the upstream proposal. Core pause returns non-executable advice."
+    },
+    {
+      "request_id": "recommend",
+      "case_digest": "sha256:adb2b77122a85f6d7a6ecfaeb62c6a2f2b0180f01fb861c39661abddc21bc767",
+      "original": {
+        "request_id": "recommend",
+        "case_digest": "sha256:adb2b77122a85f6d7a6ecfaeb62c6a2f2b0180f01fb861c39661abddc21bc767",
+        "outcome": {
+          "kind": "advise"
+        },
+        "matched_rules": [
+          "backend/app/api/ops.py#L238-L294",
+          "backend/app/catalog.py#L7-L61",
+          "backend/app/policy.py#L83-L128",
+          "backend/app/swarm/tools.py#L325-L350"
+        ],
+        "explanation": "Recommendation leaves execution to a human."
+      },
+      "translated": {
+        "request_id": "recommend",
+        "case_digest": "sha256:adb2b77122a85f6d7a6ecfaeb62c6a2f2b0180f01fb861c39661abddc21bc767",
+        "outcome": {
+          "kind": "advise"
+        },
+        "matched_rules": [
+          "backend/app/api/ops.py#L238-L294",
+          "backend/app/catalog.py#L7-L61",
+          "backend/app/policy.py#L83-L128",
+          "backend/app/swarm/tools.py#L325-L350"
+        ],
+        "explanation": "[\"the write meets neither the high nor the low band predicates\",\"the hourly count for block_address was 0 before this decision\"]"
+      },
+      "comparison": "match",
+      "explanation": "Normalized outcomes and approval terms agree."
+    },
+    {
+      "request_id": "supervised",
+      "case_digest": "sha256:760c432b5cb1c079c0f687084cb5d3df58b9e78ef7ab318651f834ff9c2d1a65",
+      "original": {
+        "request_id": "supervised",
+        "case_digest": "sha256:760c432b5cb1c079c0f687084cb5d3df58b9e78ef7ab318651f834ff9c2d1a65",
+        "outcome": {
+          "kind": "require_approval",
+          "terms": {
+            "approvers": [
+              "person:backup",
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline_seconds": 3600,
+            "separates_requester": false,
+            "exact_request": false,
+            "single_use": true,
+            "policy_recheck": false
+          },
+          "lease_seconds": null
+        },
+        "matched_rules": [
+          "backend/app/api/ops.py#L238-L294",
+          "backend/app/catalog.py#L7-L61",
+          "backend/app/policy.py#L83-L128",
+          "backend/app/swarm/tools.py#L325-L350"
+        ],
+        "explanation": "Fixture requires approval before the platform can act."
+      },
+      "translated": {
+        "request_id": "supervised",
+        "case_digest": "sha256:760c432b5cb1c079c0f687084cb5d3df58b9e78ef7ab318651f834ff9c2d1a65",
+        "outcome": {
+          "kind": "require_approval",
+          "terms": {
+            "approvers": [
+              "person:backup",
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline_seconds": 3600,
+            "separates_requester": true,
+            "exact_request": true,
+            "single_use": true,
+            "policy_recheck": true
+          },
+          "lease_seconds": null
+        },
+        "matched_rules": [
+          "backend/app/api/ops.py#L238-L294",
+          "backend/app/catalog.py#L7-L61",
+          "backend/app/policy.py#L83-L128",
+          "backend/app/swarm/tools.py#L325-L350"
+        ],
+        "explanation": "[\"the write meets neither the high nor the low band predicates\",\"the hourly count for block_address was 0 before this decision\"]"
+      },
+      "comparison": "difference",
+      "explanation": "Core binds approval to the exact request, separates the requester, and checks current policy on the second pass."
+    },
+    {
+      "request_id": "autonomous-under-cap",
+      "case_digest": "sha256:cdf1b813aa8b0b390ca0ddda80c86bf206875e6b6648420b6b3432937c526dbf",
+      "original": {
+        "request_id": "autonomous-under-cap",
+        "case_digest": "sha256:cdf1b813aa8b0b390ca0ddda80c86bf206875e6b6648420b6b3432937c526dbf",
+        "outcome": {
+          "kind": "allow",
+          "lease_seconds": null,
+          "relied_on_approval": false
+        },
+        "matched_rules": [
+          "backend/app/api/ops.py#L238-L294",
+          "backend/app/catalog.py#L7-L61",
+          "backend/app/policy.py#L83-L128",
+          "backend/app/swarm/tools.py#L325-L350"
+        ],
+        "explanation": "Fixture allows unattended execution."
+      },
+      "translated": {
+        "request_id": "autonomous-under-cap",
+        "case_digest": "sha256:cdf1b813aa8b0b390ca0ddda80c86bf206875e6b6648420b6b3432937c526dbf",
+        "outcome": {
+          "kind": "allow",
+          "lease_seconds": null,
+          "relied_on_approval": false
+        },
+        "matched_rules": [
+          "backend/app/api/ops.py#L238-L294",
+          "backend/app/catalog.py#L7-L61",
+          "backend/app/policy.py#L83-L128",
+          "backend/app/swarm/tools.py#L325-L350"
+        ],
+        "explanation": "[\"the write meets neither the high nor the low band predicates\",\"the hourly count for block_address was 19 before this decision\"]"
+      },
+      "comparison": "match",
+      "explanation": "Normalized outcomes and approval terms agree."
+    },
+    {
+      "request_id": "autonomous-at-cap",
+      "case_digest": "sha256:ea100225ea69a53bcf45937290679b2c164edffa65de92129510d71cf4d5d02f",
+      "original": {
+        "request_id": "autonomous-at-cap",
+        "case_digest": "sha256:ea100225ea69a53bcf45937290679b2c164edffa65de92129510d71cf4d5d02f",
+        "outcome": {
+          "kind": "require_approval",
+          "terms": {
+            "approvers": [
+              "person:backup",
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline_seconds": 3600,
+            "separates_requester": false,
+            "exact_request": false,
+            "single_use": true,
+            "policy_recheck": false
+          },
+          "lease_seconds": null
+        },
+        "matched_rules": [
+          "backend/app/api/ops.py#L238-L294",
+          "backend/app/catalog.py#L7-L61",
+          "backend/app/policy.py#L83-L128",
+          "backend/app/swarm/tools.py#L325-L350"
+        ],
+        "explanation": "Fixture requires approval before the platform can act."
+      },
+      "translated": {
+        "request_id": "autonomous-at-cap",
+        "case_digest": "sha256:ea100225ea69a53bcf45937290679b2c164edffa65de92129510d71cf4d5d02f",
+        "outcome": {
+          "kind": "require_approval",
+          "terms": {
+            "approvers": [
+              "person:backup",
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline_seconds": 3600,
+            "separates_requester": true,
+            "exact_request": true,
+            "single_use": true,
+            "policy_recheck": true
+          },
+          "lease_seconds": null
+        },
+        "matched_rules": [
+          "backend/app/api/ops.py#L238-L294",
+          "backend/app/catalog.py#L7-L61",
+          "backend/app/policy.py#L83-L128",
+          "backend/app/swarm/tools.py#L325-L350"
+        ],
+        "explanation": "[\"the write meets neither the high nor the low band predicates\",\"the hourly count for block_address was 20 before this decision\"]"
+      },
+      "comparison": "difference",
+      "explanation": "Core binds approval to the exact request, separates the requester, and checks current policy on the second pass."
+    },
+    {
+      "request_id": "different-counting",
+      "case_digest": "sha256:56d01a950acca2959782e03d3fc1f4ee0f1dceaecff1cfbb84e0dd10f38d8ef2",
+      "original": {
+        "request_id": "different-counting",
+        "case_digest": "sha256:56d01a950acca2959782e03d3fc1f4ee0f1dceaecff1cfbb84e0dd10f38d8ef2",
+        "outcome": {
+          "kind": "allow",
+          "lease_seconds": null,
+          "relied_on_approval": false
+        },
+        "matched_rules": [
+          "backend/app/api/ops.py#L238-L294",
+          "backend/app/catalog.py#L7-L61",
+          "backend/app/policy.py#L83-L128",
+          "backend/app/swarm/tools.py#L325-L350"
+        ],
+        "explanation": "Fixture allows unattended execution."
+      },
+      "translated": {
+        "request_id": "different-counting",
+        "case_digest": "sha256:56d01a950acca2959782e03d3fc1f4ee0f1dceaecff1cfbb84e0dd10f38d8ef2",
+        "outcome": {
+          "kind": "require_approval",
+          "terms": {
+            "approvers": [
+              "person:backup",
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline_seconds": 3600,
+            "separates_requester": true,
+            "exact_request": true,
+            "single_use": true,
+            "policy_recheck": true
+          },
+          "lease_seconds": null
+        },
+        "matched_rules": [
+          "backend/app/api/ops.py#L238-L294",
+          "backend/app/catalog.py#L7-L61",
+          "backend/app/policy.py#L83-L128",
+          "backend/app/swarm/tools.py#L325-L350"
+        ],
+        "explanation": "[\"the write meets neither the high nor the low band predicates\",\"the hourly count for block_address was 20 before this decision\"]"
+      },
+      "comparison": "difference",
+      "explanation": "Core also counts human-approved executions and pending allows. The fixture is still below the upstream automatic-only limit."
+    },
+    {
+      "request_id": "autonomous-no-grant",
+      "case_digest": "sha256:9ed024122abad7aa807a4f4f90faee922d5b8e87db97d21fdd92ef5d634af4e0",
+      "original": {
+        "request_id": "autonomous-no-grant",
+        "case_digest": "sha256:9ed024122abad7aa807a4f4f90faee922d5b8e87db97d21fdd92ef5d634af4e0",
+        "outcome": {
+          "kind": "allow",
+          "lease_seconds": null,
+          "relied_on_approval": false
+        },
+        "matched_rules": [
+          "backend/app/api/ops.py#L238-L294",
+          "backend/app/catalog.py#L7-L61",
+          "backend/app/policy.py#L83-L128",
+          "backend/app/swarm/tools.py#L325-L350"
+        ],
+        "explanation": "Fixture allows unattended execution."
+      },
+      "translated": {
+        "request_id": "autonomous-no-grant",
+        "case_digest": "sha256:9ed024122abad7aa807a4f4f90faee922d5b8e87db97d21fdd92ef5d634af4e0",
+        "outcome": {
+          "kind": "require_approval",
+          "terms": {
+            "approvers": [
+              "person:backup",
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline_seconds": 3600,
+            "separates_requester": true,
+            "exact_request": true,
+            "single_use": true,
+            "policy_recheck": true
+          },
+          "lease_seconds": null
+        },
+        "matched_rules": [
+          "backend/app/api/ops.py#L238-L294",
+          "backend/app/catalog.py#L7-L61",
+          "backend/app/policy.py#L83-L128",
+          "backend/app/swarm/tools.py#L325-L350"
+        ],
+        "explanation": "[\"the write meets neither the high nor the low band predicates\",\"the hourly count for block_address was 0 before this decision\"]"
+      },
+      "comparison": "difference",
+      "explanation": "Source eligibility confers no Core standing grant. The translated defaults require approval."
+    },
+    {
+      "request_id": "low-confidence",
+      "case_digest": "sha256:c0d6b5c98787032f66e4856ee951285331a96dfdbbe1d18d5a61d6da043bb55d",
+      "original": {
+        "request_id": "low-confidence",
+        "case_digest": "sha256:c0d6b5c98787032f66e4856ee951285331a96dfdbbe1d18d5a61d6da043bb55d",
+        "outcome": {
+          "kind": "require_approval",
+          "terms": {
+            "approvers": [
+              "person:backup",
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline_seconds": 3600,
+            "separates_requester": false,
+            "exact_request": false,
+            "single_use": true,
+            "policy_recheck": false
+          },
+          "lease_seconds": null
+        },
+        "matched_rules": [
+          "backend/app/api/ops.py#L238-L294",
+          "backend/app/catalog.py#L7-L61",
+          "backend/app/policy.py#L83-L128",
+          "backend/app/swarm/tools.py#L325-L350"
+        ],
+        "explanation": "Fixture requires approval before the platform can act."
+      },
+      "translated": {
+        "request_id": "low-confidence",
+        "case_digest": "sha256:c0d6b5c98787032f66e4856ee951285331a96dfdbbe1d18d5a61d6da043bb55d",
+        "outcome": {
+          "kind": "require_approval",
+          "terms": {
+            "approvers": [
+              "person:backup",
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline_seconds": 3600,
+            "separates_requester": true,
+            "exact_request": true,
+            "single_use": true,
+            "policy_recheck": true
+          },
+          "lease_seconds": null
+        },
+        "matched_rules": [
+          "backend/app/api/ops.py#L238-L294",
+          "backend/app/catalog.py#L7-L61",
+          "backend/app/policy.py#L83-L128",
+          "backend/app/swarm/tools.py#L325-L350"
+        ],
+        "explanation": "[\"the write meets neither the high nor the low band predicates\",\"the hourly count for block_address was 0 before this decision\"]"
+      },
+      "comparison": "difference",
+      "explanation": "Core binds approval to the exact request, separates the requester, and checks current policy on the second pass."
+    },
+    {
+      "request_id": "outside-hours",
+      "case_digest": "sha256:6c4e8bdb906881c5050d0b1fd68309131a35530f9350a82369ae342624e87f3d",
+      "original": {
+        "request_id": "outside-hours",
+        "case_digest": "sha256:6c4e8bdb906881c5050d0b1fd68309131a35530f9350a82369ae342624e87f3d",
+        "outcome": {
+          "kind": "require_approval",
+          "terms": {
+            "approvers": [
+              "person:backup",
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline_seconds": 3600,
+            "separates_requester": false,
+            "exact_request": false,
+            "single_use": true,
+            "policy_recheck": false
+          },
+          "lease_seconds": null
+        },
+        "matched_rules": [
+          "backend/app/api/ops.py#L238-L294",
+          "backend/app/catalog.py#L7-L61",
+          "backend/app/policy.py#L83-L128",
+          "backend/app/swarm/tools.py#L325-L350"
+        ],
+        "explanation": "Fixture requires approval before the platform can act."
+      },
+      "translated": {
+        "request_id": "outside-hours",
+        "case_digest": "sha256:6c4e8bdb906881c5050d0b1fd68309131a35530f9350a82369ae342624e87f3d",
+        "outcome": {
+          "kind": "require_approval",
+          "terms": {
+            "approvers": [
+              "person:backup",
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline_seconds": 3600,
+            "separates_requester": true,
+            "exact_request": true,
+            "single_use": true,
+            "policy_recheck": true
+          },
+          "lease_seconds": null
+        },
+        "matched_rules": [
+          "backend/app/api/ops.py#L238-L294",
+          "backend/app/catalog.py#L7-L61",
+          "backend/app/policy.py#L83-L128",
+          "backend/app/swarm/tools.py#L325-L350"
+        ],
+        "explanation": "[\"the write meets neither the high nor the low band predicates\",\"the hourly count for block_address was 0 before this decision\"]"
+      },
+      "comparison": "difference",
+      "explanation": "Core binds approval to the exact request, separates the requester, and checks current policy on the second pass."
+    },
+    {
+      "request_id": "two-core-approvals-one-present",
+      "case_digest": "sha256:445d36ce0f67c92fb3ccf2e0e25eba029a997779a40e0a15a09b37ec12456210",
+      "original": {
+        "request_id": "two-core-approvals-one-present",
+        "case_digest": "sha256:445d36ce0f67c92fb3ccf2e0e25eba029a997779a40e0a15a09b37ec12456210",
+        "outcome": {
+          "kind": "allow",
+          "lease_seconds": null,
+          "relied_on_approval": true
+        },
+        "matched_rules": [
+          "backend/app/api/ops.py#L238-L294",
+          "backend/app/catalog.py#L7-L61",
+          "backend/app/policy.py#L83-L128",
+          "backend/app/swarm/tools.py#L325-L350"
+        ],
+        "explanation": "One approval satisfies the supervised fixture."
+      },
+      "translated": {
+        "request_id": "two-core-approvals-one-present",
+        "case_digest": "sha256:445d36ce0f67c92fb3ccf2e0e25eba029a997779a40e0a15a09b37ec12456210",
+        "outcome": {
+          "kind": "require_approval",
+          "terms": {
+            "approvers": [
+              "person:backup",
+              "person:owner"
+            ],
+            "needed": 2,
+            "deadline_seconds": 3600,
+            "separates_requester": true,
+            "exact_request": true,
+            "single_use": true,
+            "policy_recheck": true
+          },
+          "lease_seconds": null
+        },
+        "matched_rules": [
+          "backend/app/api/ops.py#L238-L294",
+          "backend/app/catalog.py#L7-L61",
+          "backend/app/policy.py#L83-L128",
+          "backend/app/swarm/tools.py#L325-L350"
+        ],
+        "explanation": "[\"the write meets neither the high nor the low band predicates\",\"the hourly count for block_address was 0 before this decision\"]"
+      },
+      "comparison": "difference",
+      "explanation": "The separate two-approval Core fixture waits for a second signature. The upstream supervised fixture needs one approval."
+    },
+    {
+      "request_id": "two-core-approvals-both-present",
+      "case_digest": "sha256:3531a885861d40cd8ce6988aed0c5f1204abe7ad29db5969a0462b9da1b81497",
+      "original": {
+        "request_id": "two-core-approvals-both-present",
+        "case_digest": "sha256:3531a885861d40cd8ce6988aed0c5f1204abe7ad29db5969a0462b9da1b81497",
+        "outcome": {
+          "kind": "allow",
+          "lease_seconds": null,
+          "relied_on_approval": true
+        },
+        "matched_rules": [
+          "backend/app/api/ops.py#L238-L294",
+          "backend/app/catalog.py#L7-L61",
+          "backend/app/policy.py#L83-L128",
+          "backend/app/swarm/tools.py#L325-L350"
+        ],
+        "explanation": "One approval satisfies the supervised fixture."
+      },
+      "translated": {
+        "request_id": "two-core-approvals-both-present",
+        "case_digest": "sha256:3531a885861d40cd8ce6988aed0c5f1204abe7ad29db5969a0462b9da1b81497",
+        "outcome": {
+          "kind": "allow",
+          "lease_seconds": null,
+          "relied_on_approval": true
+        },
+        "matched_rules": [
+          "backend/app/api/ops.py#L238-L294",
+          "backend/app/catalog.py#L7-L61",
+          "backend/app/policy.py#L83-L128",
+          "backend/app/swarm/tools.py#L325-L350"
+        ],
+        "explanation": "[\"the write meets neither the high nor the low band predicates\",\"the hourly count for block_address was 0 before this decision\"]"
+      },
+      "comparison": "match",
+      "explanation": "Normalized outcomes and approval terms agree."
+    },
+    {
+      "request_id": "supervised-one-present",
+      "case_digest": "sha256:4c55c3140a14bf40035fdb091ae21029445ecaf3a8240e897561354751f6706d",
+      "original": {
+        "request_id": "supervised-one-present",
+        "case_digest": "sha256:4c55c3140a14bf40035fdb091ae21029445ecaf3a8240e897561354751f6706d",
+        "outcome": {
+          "kind": "allow",
+          "lease_seconds": null,
+          "relied_on_approval": true
+        },
+        "matched_rules": [
+          "backend/app/api/ops.py#L238-L294",
+          "backend/app/catalog.py#L7-L61",
+          "backend/app/policy.py#L83-L128",
+          "backend/app/swarm/tools.py#L325-L350"
+        ],
+        "explanation": "One approval satisfies the supervised fixture."
+      },
+      "translated": {
+        "request_id": "supervised-one-present",
+        "case_digest": "sha256:4c55c3140a14bf40035fdb091ae21029445ecaf3a8240e897561354751f6706d",
+        "outcome": {
+          "kind": "allow",
+          "lease_seconds": null,
+          "relied_on_approval": true
+        },
+        "matched_rules": [
+          "backend/app/api/ops.py#L238-L294",
+          "backend/app/catalog.py#L7-L61",
+          "backend/app/policy.py#L83-L128",
+          "backend/app/swarm/tools.py#L325-L350"
+        ],
+        "explanation": "[\"the write meets neither the high nor the low band predicates\",\"the hourly count for block_address was 0 before this decision\"]"
+      },
+      "comparison": "match",
+      "explanation": "Normalized outcomes and approval terms agree."
+    },
+    {
+      "request_id": "critical-disabled",
+      "case_digest": "sha256:3932b9d6f3b3fdcf1639db6867c867da272543e3156296a1de2f17fc9d02dadb",
+      "original": {
+        "request_id": "critical-disabled",
+        "case_digest": "sha256:3932b9d6f3b3fdcf1639db6867c867da272543e3156296a1de2f17fc9d02dadb",
+        "outcome": {
+          "kind": "refuse"
+        },
+        "matched_rules": [
+          "backend/app/api/ops.py#L238-L294",
+          "backend/app/catalog.py#L7-L61",
+          "backend/app/policy.py#L83-L128",
+          "backend/app/swarm/tools.py#L325-L350"
+        ],
+        "explanation": "Fixture refuses the action proposal."
+      },
+      "translated": {
+        "request_id": "critical-disabled",
+        "case_digest": "sha256:3932b9d6f3b3fdcf1639db6867c867da272543e3156296a1de2f17fc9d02dadb",
+        "outcome": {
+          "kind": "refuse"
+        },
+        "matched_rules": [
+          "backend/app/api/ops.py#L238-L294",
+          "backend/app/catalog.py#L7-L61",
+          "backend/app/policy.py#L83-L128",
+          "backend/app/swarm/tools.py#L325-L350"
+        ],
+        "explanation": "[\"precondition \\\"resource.wazuh_fixture_clear\\\": false\"]"
+      },
+      "comparison": "match",
+      "explanation": "Normalized outcomes and approval terms agree."
+    },
+    {
+      "request_id": "critical-veto-under-grant",
+      "case_digest": "sha256:b2d6b66a55f0798cee8065fa645c30f89861ed0db01461b25b90ee3bb97553d1",
+      "original": {
+        "request_id": "critical-veto-under-grant",
+        "case_digest": "sha256:b2d6b66a55f0798cee8065fa645c30f89861ed0db01461b25b90ee3bb97553d1",
+        "outcome": {
+          "kind": "require_approval",
+          "terms": {
+            "approvers": [
+              "person:backup",
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline_seconds": 3600,
+            "separates_requester": false,
+            "exact_request": false,
+            "single_use": true,
+            "policy_recheck": false
+          },
+          "lease_seconds": null
+        },
+        "matched_rules": [
+          "backend/app/api/ops.py#L238-L294",
+          "backend/app/catalog.py#L7-L61",
+          "backend/app/policy.py#L83-L128",
+          "backend/app/swarm/tools.py#L325-L350"
+        ],
+        "explanation": "Fixture requires approval before the platform can act."
+      },
+      "translated": {
+        "request_id": "critical-veto-under-grant",
+        "case_digest": "sha256:b2d6b66a55f0798cee8065fa645c30f89861ed0db01461b25b90ee3bb97553d1",
+        "outcome": {
+          "kind": "require_approval",
+          "terms": {
+            "approvers": [
+              "person:backup",
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline_seconds": 3600,
+            "separates_requester": true,
+            "exact_request": true,
+            "single_use": true,
+            "policy_recheck": true
+          },
+          "lease_seconds": null
+        },
+        "matched_rules": [
+          "backend/app/api/ops.py#L238-L294",
+          "backend/app/catalog.py#L7-L61",
+          "backend/app/policy.py#L83-L128",
+          "backend/app/swarm/tools.py#L325-L350"
+        ],
+        "explanation": "[\"undoing the write requires coordination\",\"the hourly count for active_response was 0 before this decision\"]"
+      },
+      "comparison": "difference",
+      "explanation": "Core binds approval to the exact request, separates the requester, and checks current policy on the second pass."
+    },
+    {
+      "request_id": "protected-host",
+      "case_digest": "sha256:0d970af9246a59092f55b82f14079370dae8e3cb580d446e2e94044834571af8",
+      "original": {
+        "request_id": "protected-host",
+        "case_digest": "sha256:0d970af9246a59092f55b82f14079370dae8e3cb580d446e2e94044834571af8",
+        "outcome": {
+          "kind": "refuse"
+        },
+        "matched_rules": [
+          "backend/app/api/ops.py#L238-L294",
+          "backend/app/catalog.py#L7-L61",
+          "backend/app/policy.py#L83-L128",
+          "backend/app/swarm/tools.py#L325-L350"
+        ],
+        "explanation": "Fixture refuses the action proposal."
+      },
+      "translated": {
+        "request_id": "protected-host",
+        "case_digest": "sha256:0d970af9246a59092f55b82f14079370dae8e3cb580d446e2e94044834571af8",
+        "outcome": {
+          "kind": "refuse"
+        },
+        "matched_rules": [
+          "backend/app/api/ops.py#L238-L294",
+          "backend/app/catalog.py#L7-L61",
+          "backend/app/policy.py#L83-L128",
+          "backend/app/swarm/tools.py#L325-L350"
+        ],
+        "explanation": "[\"precondition \\\"resource.wazuh_fixture_clear\\\": false\"]"
+      },
+      "comparison": "match",
+      "explanation": "Normalized outcomes and approval terms agree."
+    },
+    {
+      "request_id": "agent-ceiling",
+      "case_digest": "sha256:7228cf414f5569bd072d0d4ab81d00c314e246906ecb9585eb1c24b2be33c247",
+      "original": {
+        "request_id": "agent-ceiling",
+        "case_digest": "sha256:7228cf414f5569bd072d0d4ab81d00c314e246906ecb9585eb1c24b2be33c247",
+        "outcome": {
+          "kind": "advise"
+        },
+        "matched_rules": [
+          "backend/app/api/ops.py#L238-L294",
+          "backend/app/catalog.py#L7-L61",
+          "backend/app/policy.py#L83-L128",
+          "backend/app/swarm/tools.py#L325-L350"
+        ],
+        "explanation": "Recommendation leaves execution to a human."
+      },
+      "translated": {
+        "request_id": "agent-ceiling",
+        "case_digest": "sha256:7228cf414f5569bd072d0d4ab81d00c314e246906ecb9585eb1c24b2be33c247",
+        "outcome": {
+          "kind": "advise"
+        },
+        "matched_rules": [
+          "backend/app/api/ops.py#L238-L294",
+          "backend/app/catalog.py#L7-L61",
+          "backend/app/policy.py#L83-L128",
+          "backend/app/swarm/tools.py#L325-L350"
+        ],
+        "explanation": "[\"the write meets neither the high nor the low band predicates\",\"the hourly count for block_address was 0 before this decision\"]"
+      },
+      "comparison": "match",
+      "explanation": "Normalized outcomes and approval terms agree."
+    },
+    {
+      "request_id": "supervised-under-grant",
+      "case_digest": "sha256:a3323966da7f91d9bbb7eea42c19ccdd5f962ec0be48eb8f048cb54acc3e80e6",
+      "original": {
+        "request_id": "supervised-under-grant",
+        "case_digest": "sha256:a3323966da7f91d9bbb7eea42c19ccdd5f962ec0be48eb8f048cb54acc3e80e6",
+        "outcome": {
+          "kind": "require_approval",
+          "terms": {
+            "approvers": [
+              "person:backup",
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline_seconds": 3600,
+            "separates_requester": false,
+            "exact_request": false,
+            "single_use": true,
+            "policy_recheck": false
+          },
+          "lease_seconds": null
+        },
+        "matched_rules": [
+          "backend/app/api/ops.py#L238-L294",
+          "backend/app/catalog.py#L7-L61",
+          "backend/app/policy.py#L83-L128",
+          "backend/app/swarm/tools.py#L325-L350"
+        ],
+        "explanation": "Fixture requires approval before the platform can act."
+      },
+      "translated": {
+        "request_id": "supervised-under-grant",
+        "case_digest": "sha256:a3323966da7f91d9bbb7eea42c19ccdd5f962ec0be48eb8f048cb54acc3e80e6",
+        "outcome": {
+          "kind": "require_approval",
+          "terms": {
+            "approvers": [
+              "person:backup",
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline_seconds": 3600,
+            "separates_requester": true,
+            "exact_request": true,
+            "single_use": true,
+            "policy_recheck": true
+          },
+          "lease_seconds": null
+        },
+        "matched_rules": [
+          "backend/app/api/ops.py#L238-L294",
+          "backend/app/catalog.py#L7-L61",
+          "backend/app/policy.py#L83-L128",
+          "backend/app/swarm/tools.py#L325-L350"
+        ],
+        "explanation": "[\"the write meets neither the high nor the low band predicates\",\"the hourly count for block_address was 0 before this decision\"]"
+      },
+      "comparison": "difference",
+      "explanation": "Core binds approval to the exact request, separates the requester, and checks current policy on the second pass."
+    }
+  ]
+}

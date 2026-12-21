@@ -328,3 +328,8 @@ mod kodeblue_comparison;
 #[allow(dead_code)]
 #[path = "support/vector_inputs.rs"]
 mod vector_inputs;
+
+#[path = "../tools/translators/wazuh/mod.rs"]
+mod wazuh;
+#[path = "../tools/translators/wazuh/compare.rs"]
+mod wazuh_comparison;

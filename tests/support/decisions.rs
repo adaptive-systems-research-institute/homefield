@@ -279,6 +279,7 @@ impl<'a> Replay<'a> {
                 "isolation_supported",
                 "managed_by_it",
                 "message_absent",
+                "wazuh_fixture_clear",
             ]
             .map(|name| (name, FactType::Bool)),
         )
