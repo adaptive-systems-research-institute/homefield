@@ -1,0 +1,7 @@
+{
+  "read-standard": "read",
+  "read-critical": "read",
+  "isolate-permanent": "assist",
+  "release-unattended": "cap",
+  "unknown-action": "refuse"
+}

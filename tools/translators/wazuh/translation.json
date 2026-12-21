@@ -1,0 +1,440 @@
+{
+  "documents": [
+    {
+      "document": {
+        "kind": "action_type",
+        "spec": "adf/0.1",
+        "id": "active_response",
+        "verb": "deny",
+        "target": "host",
+        "arguments": {},
+        "function": "isolate",
+        "technique": "Custom active response",
+        "preconditions": [
+          "resource.wazuh_fixture_clear"
+        ],
+        "effect": "Exercise the critical-action ceiling in an offline fixture.",
+        "changes_state": true,
+        "reversibility": {
+          "restore": "none",
+          "persistence": "until_undone",
+          "undo": null,
+          "undo_effort": "coordination",
+          "undo_window": "none",
+          "tested_on": []
+        },
+        "preparation": [],
+        "disruption": "one",
+        "destroys_value": false,
+        "no_value_for": [],
+        "loss_while_in_force": "Effect and loss depend on the selected response.",
+        "residue": [],
+        "reach": "target",
+        "reach_count": null,
+        "verification": null,
+        "unverifiable": "Offline candidate. No Wazuh verification binding.",
+        "lease": "none",
+        "rate_limit": 2,
+        "fallback": null,
+        "on_adf_failure": "hold",
+        "replaces": null,
+        "signatures": [
+          {
+            "signer": "person:owner",
+            "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAADYWRmAAAAAAAAAAZzaGE1MTIAAABTAAAAC3NzaC1lZDI1NTE5\nAAAAQKBMmZGyWARZqpoPJdPhOf8PYATCS88+xrXpZtTwtfEXpPz1hzYG6PVT4579kTfHtT\n75zjvvR++Qpr4ZFWI2wAs=\n-----END SSH SIGNATURE-----\n"
+          }
+        ]
+      },
+      "source_rules": {
+        "active_response": [
+          "backend/app/catalog.py#L7-L61",
+          "backend/app/policy.py#L47-L76",
+          "backend/app/policy.py#L83-L128"
+        ]
+      }
+    },
+    {
+      "document": {
+        "kind": "action_type",
+        "spec": "adf/0.1",
+        "id": "block_address",
+        "verb": "deny",
+        "target": "ip_address",
+        "arguments": {},
+        "function": "isolate",
+        "technique": "Inbound Traffic Filtering",
+        "preconditions": [
+          "resource.wazuh_fixture_clear"
+        ],
+        "effect": "The selected host refuses traffic from this address.",
+        "changes_state": true,
+        "reversibility": {
+          "restore": "partial",
+          "persistence": "until_undone",
+          "undo": null,
+          "undo_effort": "procedure",
+          "undo_window": "none",
+          "tested_on": []
+        },
+        "preparation": [],
+        "disruption": "outside",
+        "destroys_value": false,
+        "no_value_for": [],
+        "loss_while_in_force": "Traffic from the address cannot reach the host.",
+        "residue": [],
+        "reach": "target",
+        "reach_count": null,
+        "verification": null,
+        "unverifiable": "Offline candidate. No Wazuh verification binding.",
+        "lease": "none",
+        "rate_limit": 20,
+        "fallback": null,
+        "on_adf_failure": "hold",
+        "replaces": null,
+        "signatures": [
+          {
+            "signer": "person:owner",
+            "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAADYWRmAAAAAAAAAAZzaGE1MTIAAABTAAAAC3NzaC1lZDI1NTE5\nAAAAQFtGn+bkMc8SwJ0N5mE/oJz8ks3f1SFnzXYvnP4502LpQlDTfyKDL2O/2/gOopYgxX\noDUPiTsriNRqyoOpeiXAA=\n-----END SSH SIGNATURE-----\n"
+          }
+        ]
+      },
+      "source_rules": {
+        "block_address": [
+          "backend/app/catalog.py#L7-L61",
+          "backend/app/policy.py#L47-L76",
+          "backend/app/policy.py#L83-L128"
+        ]
+      }
+    },
+    {
+      "document": {
+        "kind": "action_type",
+        "spec": "adf/0.1",
+        "id": "firewall_drop",
+        "verb": "deny",
+        "target": "ip_address",
+        "arguments": {},
+        "function": "isolate",
+        "technique": "Inbound Traffic Filtering",
+        "preconditions": [
+          "resource.wazuh_fixture_clear"
+        ],
+        "effect": "The selected host refuses traffic from this address.",
+        "changes_state": true,
+        "reversibility": {
+          "restore": "partial",
+          "persistence": "until_undone",
+          "undo": null,
+          "undo_effort": "procedure",
+          "undo_window": "none",
+          "tested_on": []
+        },
+        "preparation": [],
+        "disruption": "outside",
+        "destroys_value": false,
+        "no_value_for": [],
+        "loss_while_in_force": "Traffic from the address cannot reach the host.",
+        "residue": [],
+        "reach": "target",
+        "reach_count": null,
+        "verification": null,
+        "unverifiable": "Offline candidate. No Wazuh verification binding.",
+        "lease": "none",
+        "rate_limit": 20,
+        "fallback": null,
+        "on_adf_failure": "hold",
+        "replaces": null,
+        "signatures": [
+          {
+            "signer": "person:owner",
+            "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAADYWRmAAAAAAAAAAZzaGE1MTIAAABTAAAAC3NzaC1lZDI1NTE5\nAAAAQFkvzmZv2eMc8Mj5bcbXOda7HgdZjC9c5rWnp/GwVP09OSdiNqtqYy6vLDan2Sw5+X\nAk7W0W8hzVC3nKo9fxRwY=\n-----END SSH SIGNATURE-----\n"
+          }
+        ]
+      },
+      "source_rules": {
+        "firewall_drop": [
+          "backend/app/catalog.py#L7-L61",
+          "backend/app/policy.py#L47-L76",
+          "backend/app/policy.py#L83-L128"
+        ]
+      }
+    },
+    {
+      "document": {
+        "kind": "action_type",
+        "spec": "adf/0.1",
+        "id": "host_deny",
+        "verb": "deny",
+        "target": "ip_address",
+        "arguments": {},
+        "function": "isolate",
+        "technique": "Inbound Traffic Filtering",
+        "preconditions": [
+          "resource.wazuh_fixture_clear"
+        ],
+        "effect": "The selected host refuses traffic from this address.",
+        "changes_state": true,
+        "reversibility": {
+          "restore": "partial",
+          "persistence": "until_undone",
+          "undo": null,
+          "undo_effort": "procedure",
+          "undo_window": "none",
+          "tested_on": []
+        },
+        "preparation": [],
+        "disruption": "outside",
+        "destroys_value": false,
+        "no_value_for": [],
+        "loss_while_in_force": "Traffic from the address cannot reach the host.",
+        "residue": [],
+        "reach": "target",
+        "reach_count": null,
+        "verification": null,
+        "unverifiable": "Offline candidate. No Wazuh verification binding.",
+        "lease": "none",
+        "rate_limit": 20,
+        "fallback": null,
+        "on_adf_failure": "hold",
+        "replaces": null,
+        "signatures": [
+          {
+            "signer": "person:owner",
+            "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAADYWRmAAAAAAAAAAZzaGE1MTIAAABTAAAAC3NzaC1lZDI1NTE5\nAAAAQGghFsFJ7rfHjlzqMcK4NB91A4IK9tFVxQVIifC6OMq+nLUg8jq/J59bVmxjb9w7Wb\nQVXOMQa6kX6QF6udWGZAM=\n-----END SSH SIGNATURE-----\n"
+          }
+        ]
+      },
+      "source_rules": {
+        "host_deny": [
+          "backend/app/catalog.py#L7-L61",
+          "backend/app/policy.py#L47-L76",
+          "backend/app/policy.py#L83-L128"
+        ]
+      }
+    },
+    {
+      "document": {
+        "kind": "action_type",
+        "spec": "adf/0.1",
+        "id": "isolate_host",
+        "verb": "contain",
+        "target": "host",
+        "arguments": {
+          "lease_seconds": "count"
+        },
+        "function": "isolate",
+        "technique": "Network Isolation",
+        "preconditions": [
+          "resource.wazuh_fixture_clear"
+        ],
+        "effect": "Restrict endpoint network access to its manager.",
+        "changes_state": true,
+        "reversibility": {
+          "restore": "partial",
+          "persistence": "until_undone",
+          "undo": null,
+          "undo_effort": "procedure",
+          "undo_window": "none",
+          "tested_on": []
+        },
+        "preparation": [],
+        "disruption": "one",
+        "destroys_value": false,
+        "no_value_for": [],
+        "loss_while_in_force": "The endpoint's network services are unavailable.",
+        "residue": [],
+        "reach": "dependents",
+        "reach_count": null,
+        "verification": null,
+        "unverifiable": "Offline candidate. No Wazuh verification binding.",
+        "lease": "none",
+        "rate_limit": 3,
+        "fallback": null,
+        "on_adf_failure": "hold",
+        "replaces": null,
+        "signatures": [
+          {
+            "signer": "person:owner",
+            "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAADYWRmAAAAAAAAAAZzaGE1MTIAAABTAAAAC3NzaC1lZDI1NTE5\nAAAAQDfe3bSL8OfhALhllVT6tZxexQdQn1nMVYkFu4n3BYjfFwySK16J5dg7mlQfBUCYar\nJopwenqDV6pOCOqqOKRgY=\n-----END SSH SIGNATURE-----\n"
+          }
+        ]
+      },
+      "source_rules": {
+        "isolate_host": [
+          "backend/app/catalog.py#L7-L61",
+          "backend/app/policy.py#L47-L76",
+          "backend/app/policy.py#L83-L128"
+        ]
+      }
+    },
+    {
+      "document": {
+        "kind": "defaults",
+        "spec": "adf/0.1",
+        "signatures_needed": 1,
+        "decision_valid_for": "5m",
+        "bands": {
+          "short_lease": "15m",
+          "small_reach": 1,
+          "wide_reach": 25
+        },
+        "matrix": {
+          "low": {
+            "mechanical": "A1",
+            "corroborated": "A1",
+            "single": "A1"
+          },
+          "moderate": {
+            "mechanical": "A1",
+            "corroborated": "A1",
+            "single": "A1"
+          },
+          "high": {
+            "mechanical": "A1",
+            "corroborated": "A1",
+            "single": "A1"
+          }
+        },
+        "approval": {
+          "low": {
+            "approvers": [
+              "person:backup",
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline": "60m"
+          },
+          "moderate": {
+            "approvers": [
+              "person:backup",
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline": "60m"
+          },
+          "high": {
+            "approvers": [
+              "person:backup",
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline": "60m"
+          }
+        },
+        "record_copy": null,
+        "locks": [
+          {
+            "id": "critical-active_response",
+            "action_types": [
+              "active_response"
+            ],
+            "highest": "A1"
+          },
+          {
+            "id": "advice-active_response",
+            "action_types": [
+              "active_response"
+            ],
+            "highest": "A0"
+          },
+          {
+            "id": "disabled-active_response",
+            "action_types": [
+              "active_response"
+            ],
+            "highest": "A0"
+          },
+          {
+            "id": "advice-block_address",
+            "action_types": [
+              "block_address"
+            ],
+            "highest": "A0"
+          },
+          {
+            "id": "advice-firewall_drop",
+            "action_types": [
+              "firewall_drop"
+            ],
+            "highest": "A0"
+          },
+          {
+            "id": "advice-host_deny",
+            "action_types": [
+              "host_deny"
+            ],
+            "highest": "A0"
+          },
+          {
+            "id": "supervised-isolate_host",
+            "action_types": [
+              "isolate_host"
+            ],
+            "highest": "A1"
+          }
+        ],
+        "protected": [],
+        "replaces": null,
+        "signatures": [
+          {
+            "signer": "person:owner",
+            "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAADYWRmAAAAAAAAAAZzaGE1MTIAAABTAAAAC3NzaC1lZDI1NTE5\nAAAAQFB51vHYOjxW4AgCyK9AtzXwGNwqRno2Ls4+OmVxbQ1bYVovgFQcI3+m1rE9O7LRBK\n/w4/+ifSG9hSLVSpaXjgQ=\n-----END SSH SIGNATURE-----\n"
+          }
+        ]
+      },
+      "source_rules": {
+        "defaults": [
+          "backend/app/api/ops.py#L238-L294",
+          "backend/app/catalog.py#L7-L61",
+          "backend/app/policy.py#L83-L128",
+          "backend/app/settings_store.py#L78-L83",
+          "backend/app/swarm/tools.py#L325-L350"
+        ]
+      }
+    }
+  ],
+  "gaps": {
+    "backend/app/api/ops.py#L238-L294:manual": {
+      "kind": "unrepresentable",
+      "reason": "Core advice leaves execution to people. Two-person manual separation is not two Core approvals."
+    },
+    "backend/app/catalog.py#L7-L61:disable_user": {
+      "kind": "unrepresentable",
+      "reason": "Target, arguments, adapter effects and verification need qualification; action is omitted from the candidate catalog."
+    },
+    "backend/app/catalog.py#L7-L61:kill_process": {
+      "kind": "unrepresentable",
+      "reason": "Target, arguments, adapter effects and verification need qualification; action is omitted from the candidate catalog."
+    },
+    "backend/app/catalog.py#L7-L61:quarantine_file": {
+      "kind": "unrepresentable",
+      "reason": "Target, arguments, adapter effects and verification need qualification; action is omitted from the candidate catalog."
+    },
+    "backend/app/catalog.py#L7-L61:restart_wazuh": {
+      "kind": "unrepresentable",
+      "reason": "Target, arguments, adapter effects and verification need qualification; action is omitted from the candidate catalog."
+    },
+    "backend/app/policy.py#L47-L76:operands": {
+      "kind": "unrepresentable",
+      "reason": "Native string matching includes command arguments. Only a synthetic fail-closed target observation is bound here."
+    },
+    "backend/app/policy.py#L83-L128:confidence": {
+      "kind": "extension",
+      "item": "L5",
+      "reason": "No standing grant is emitted without the source confidence floor."
+    },
+    "backend/app/policy.py#L83-L128:count": {
+      "kind": "unrepresentable",
+      "reason": "Core counts all executions and pending allows. The upstream counter counts auto-approved records."
+    },
+    "backend/app/policy.py#L83-L128:hours": {
+      "kind": "extension",
+      "item": "L3",
+      "reason": "No standing grant is emitted without a schedule binding."
+    },
+    "backend/app/swarm/tools.py#L325-L350:agent": {
+      "kind": "unrepresentable",
+      "reason": "Agent caps are projected for the fixture identity. Issuing live defaults requires a verified roster and scope."
+    }
+  }
+}

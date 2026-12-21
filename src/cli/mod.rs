@@ -84,6 +84,11 @@ pub fn run() -> ExitCode {
                 None => Err(invalid("range seed must be an unsigned 64-bit integer").into()),
             }
         }
+        [command, capture, ledger, key, list, installer] if command == "range-telemetry" => {
+            load_initial_signers(Path::new(key), Path::new(list), installer)
+                .and_then(|signers| crate::range::telemetry::run(Path::new(capture), Path::new(ledger), &signers))
+                .map(|()| ExitCode::SUCCESS)
+        }
         #[cfg(unix)]
         [command, root, socket] if command == "mcp-serve" => {
             run_mcp(Path::new(root), Path::new(socket), None).map(|()| ExitCode::SUCCESS)
@@ -166,6 +171,7 @@ fn usage() -> ExitCode {
          homefield range-drill <manifest.json> <seed> <controller-socket>\n       \
          homefield range-build <seed> <new-directory>\n       \
          homefield range-exercise <seed> <new-directory>\n       \
+         homefield range-telemetry <capture-directory> <ledger-directory> <ledger-public-key> <initial-signers> <installer>\n       \
          homefield grant <dir> <signed-grant> [loss-statement-file] [--witnesses <request-list>]\n       \
          homefield pause <dir> <restriction-id>\n       \
          homefield lift <dir> <signed-lift> [--witnesses <request-list>]\n       \
@@ -214,6 +220,19 @@ fn run_mcp_client(socket: &Path, token: &Path, uid: u32) -> CliResult<()> {
     Ok(())
 }
 
+fn load_initial_signers(
+    public_key: &Path,
+    signers: &Path,
+    installer: &OsStr,
+) -> CliResult<SignerList> {
+    let key = LedgerKey::from_openssh(&fs::read_to_string(public_key)?)?;
+    let list = parse_document_as(&fs::read_to_string(signers)?, Kind::Signers)?;
+    let installer = installer
+        .to_str()
+        .ok_or("installer identity must be UTF-8")?;
+    Ok(SignerList::verify_first(&list, installer, &key)?)
+}
+
 fn run_verify(
     directory: &Path,
     public_key: &Path,
@@ -221,12 +240,7 @@ fn run_verify(
     installer: &OsStr,
     checkpoint: Checkpoint<'_>,
 ) -> Result<ExitCode, Box<dyn std::error::Error>> {
-    let key = LedgerKey::from_openssh(&fs::read_to_string(public_key)?)?;
-    let list = parse_document_as(&fs::read_to_string(signers)?, Kind::Signers)?;
-    let installer = installer
-        .to_str()
-        .ok_or("installer identity must be UTF-8")?;
-    let signers = SignerList::verify_first(&list, installer, &key)?;
+    let signers = load_initial_signers(public_key, signers, installer)?;
     let verified = verify_ledger(directory, &signers, checkpoint)?;
     println!(
         "Verified {} local records. Head {}.",

@@ -66,6 +66,29 @@ pub fn verify_ledger(
     })
 }
 
+/// Return the run's signed suffix from a frozen ledger, bounded by the
+/// observer's independently retained heads before and after the run.
+pub(crate) fn telemetry_records(
+    directory: &Path,
+    initial_signers: &SignerList,
+    before: Option<&str>,
+    head: Option<&str>,
+) -> io::Result<Vec<Document>> {
+    let history = read(directory, initial_signers)?;
+    if history.head.as_deref() != head {
+        return Err(invalid("telemetry ledger head mismatch"));
+    }
+    let start = match before {
+        None => 0,
+        Some(hash) => match compare_hash(&history, hash)? {
+            HeadComparison::Match => history.records.len(),
+            HeadComparison::CheckpointBehind { records } => records,
+            _ => return Err(invalid("telemetry ledger base mismatch")),
+        },
+    };
+    Ok(history.records.into_iter().skip(start).collect())
+}
+
 fn compare_hash(local: &History, hash: &str) -> io::Result<HeadComparison> {
     let digits = hash.strip_prefix("sha256:").unwrap_or_default();
     if digits.len() != 64

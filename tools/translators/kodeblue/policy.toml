@@ -1,0 +1,33 @@
+# Original synthetic inputs for the offline comparison.
+[hosts.one.response]
+mode = "contain"
+max_actions_per_hour = 5
+
+[hosts.two.response]
+mode = "contain"
+max_actions_per_hour = 5
+
+[hosts.review.response]
+mode = "contain"
+max_actions_per_hour = 5
+
+[hosts.disabled.response]
+mode = "off"
+max_actions_per_hour = 5
+
+[fleet.review]
+mode = "recommend"
+max_actions_per_hour = 4
+
+[rule]
+id = "fixture-address-rule"
+action = "block_ip"
+detection = "fixture.repeated-failed-login"
+cidr = "192.0.2.0/24"
+approved_at = "2026-01-05T11:00:00Z"
+days = 2
+max_per_hour = 2
+
+[core]
+# Independent type limit for this synthetic estate.
+block_address_per_hour = 4

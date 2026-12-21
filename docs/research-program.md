@@ -92,3 +92,11 @@ Agent runs vary from one run to the next, so every comparison uses repeated runs
 ## Models, access and compute
 
 The attack side of the range runs on local open-weight models. That matches how OpenAI describes the threat, attackers "abusing increasingly available open-weight models", and what the FBI reports from attacker-controlled ARTEX instances, where DeepSeek-family models were the most common. The defensive side starts on general-purpose models and keeps a vetted open-weight model available: Hugging Face reports that hosted frontier models refused forensic work on real attack payloads during its July 2026 incident, and it ran an open-weight model on its own infrastructure. Applications to trusted-access programs for cyber-capable models come once the range and the first results exist, because those results are the evidence an application needs. Stage 1 of the catalog and Layer 1 of the evaluation fit on local hardware.
+
+<!-- BEGIN OPENSYMPHONY MANAGED MEMORY SYNC -->
+
+## Implementation history
+
+Private work item references include ADA-20, ADA-27, ADA-28, ADA-29, ADA-31. Related changes include PR #30.
+
+<!-- END OPENSYMPHONY MANAGED MEMORY SYNC -->

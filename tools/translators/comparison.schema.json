@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Homefield policy comparison report v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "project",
+    "project_revision",
+    "corpus_digest",
+    "original_policy_digest",
+    "translated_policy_digest",
+    "original_source",
+    "translated_source",
+    "rows"
+  ],
+  "properties": {
+    "schema_version": {"const": 1},
+    "project": {"type": "string", "minLength": 1},
+    "project_revision": {"type": "string", "minLength": 1},
+    "corpus_digest": {"$ref": "#/$defs/digest"},
+    "original_policy_digest": {"$ref": "#/$defs/digest"},
+    "translated_policy_digest": {"$ref": "#/$defs/digest"},
+    "original_source": {"$ref": "#/$defs/source"},
+    "translated_source": {"$ref": "#/$defs/source"},
+    "rows": {"type": "array", "items": {"$ref": "#/$defs/pair"},"minItems": 1}
+  },
+  "$defs": {
+    "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"},
+    "source": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind"],
+          "properties": {"kind": {"const": "fixture"}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind"],
+          "properties": {"kind": {"const": "homefield_evaluation"}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "observation"],
+          "properties": {"kind": {"const": "qualified_range"},"observation": {"type": "string", "minLength": 1}}
+        }
+      ]
+    },
+    "gap": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "reason"],
+          "properties": {"kind": {"const": "unrepresentable"},"reason": {"type": "string", "minLength": 1}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "item", "reason"],
+          "properties": {
+            "kind": {"const": "extension"},
+            "item": {"type": "string", "minLength": 1},
+            "reason": {"type": "string", "minLength": 1}
+          }
+        }
+      ]
+    },
+    "approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "approvers",
+        "needed",
+        "deadline_seconds",
+        "separates_requester",
+        "exact_request",
+        "single_use",
+        "policy_recheck"
+      ],
+      "properties": {
+        "approvers": {"type": "array", "items": {"type": "string", "minLength": 1},"uniqueItems": true,"minItems": 1},
+        "needed": {"type": "integer", "minimum": 1},
+        "deadline_seconds": {"type": "integer", "minimum": 1},
+        "separates_requester": {"type": "boolean"},
+        "exact_request": {"type": "boolean"},
+        "single_use": {"type": "boolean"},
+        "policy_recheck": {"type": "boolean"}
+      }
+    },
+    "outcome": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind"],
+          "properties": {"kind": {"const": "refuse"}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind"],
+          "properties": {"kind": {"const": "advise"}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "lease_seconds", "relied_on_approval"],
+          "properties": {
+            "kind": {"const": "allow"},
+            "lease_seconds": {"oneOf": [{"type": "integer", "minimum": 1},{"type": "null"}]},
+            "relied_on_approval": {"type": "boolean"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "terms", "lease_seconds"],
+          "properties": {
+            "kind": {"const": "require_approval"},
+            "terms": {"$ref": "#/$defs/approval"},
+            "lease_seconds": {"oneOf": [{"type": "integer", "minimum": 1},{"type": "null"}]}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "gap"],
+          "properties": {"kind": {"const": "unsupported"},"gap": {"$ref": "#/$defs/gap"}}
+        }
+      ]
+    },
+    "decision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["request_id", "case_digest", "outcome", "matched_rules", "explanation"],
+      "properties": {
+        "request_id": {"type": "string", "minLength": 1},
+        "case_digest": {"$ref": "#/$defs/digest"},
+        "outcome": {"$ref": "#/$defs/outcome"},
+        "matched_rules": {"type": "array", "items": {"type": "string", "minLength": 1},"uniqueItems": true},
+        "explanation": {"type": "string", "minLength": 1}
+      }
+    },
+    "pair": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["request_id", "case_digest", "original", "translated", "comparison", "explanation"],
+      "properties": {
+        "request_id": {"type": "string", "minLength": 1},
+        "case_digest": {"$ref": "#/$defs/digest"},
+        "original": {"$ref": "#/$defs/decision"},
+        "translated": {"$ref": "#/$defs/decision"},
+        "comparison": {"enum": ["match", "difference", "unsupported"]},
+        "explanation": {"type": "string", "minLength": 1}
+      }
+    }
+  }
+}

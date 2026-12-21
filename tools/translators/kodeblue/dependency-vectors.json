@@ -1,0 +1,339 @@
+[
+  {
+    "case": "mode-recommend",
+    "policy_input": {
+      "request": {
+        "kind": "action_request",
+        "spec": "adf/0.1",
+        "action_type": "block_address",
+        "target": "ip_address:192.0.2.10",
+        "arguments": {},
+        "findings": [
+          "fixture-finding"
+        ],
+        "requested_by": "agent:fixture-reader",
+        "requested": "2026-01-05T12:00:00Z"
+      },
+      "catalog": [
+        {
+          "kind": "action_type",
+          "spec": "adf/0.1",
+          "id": "block_address",
+          "verb": "deny",
+          "target": "ip_address",
+          "arguments": {},
+          "function": "isolate",
+          "technique": "Inbound Traffic Filtering",
+          "preconditions": [
+            "resource.address.isInRange(ip(\"192.0.2.0/24\"))",
+            "resource.kodeblue_dependency_clear",
+            "resource.kodeblue_capacity"
+          ],
+          "effect": "The selected host refuses traffic from this address.",
+          "changes_state": true,
+          "reversibility": {
+            "restore": "partial",
+            "persistence": "until_undone",
+            "undo": "unblock_address",
+            "undo_effort": "procedure",
+            "undo_window": "none",
+            "tested_on": []
+          },
+          "preparation": [],
+          "disruption": "outside",
+          "destroys_value": false,
+          "no_value_for": [],
+          "loss_while_in_force": "Traffic from the address cannot reach the host.",
+          "residue": [],
+          "reach": "target",
+          "reach_count": null,
+          "verification": null,
+          "unverifiable": "The offline fixture has no firewall reader.",
+          "lease": "none",
+          "rate_limit": 4,
+          "fallback": null,
+          "on_adf_failure": "hold",
+          "replaces": null,
+          "signatures": [
+            {
+              "signer": "person:owner",
+              "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAADYWRmAAAAAAAAAAZzaGE1MTIAAABTAAAAC3NzaC1lZDI1NTE5\nAAAAQB20zDhZcApStvZjcE2lbf29LOd2IabNnjCgzTmJlfpSRTQv/H+K5x4USA1ze1fAJG\nLj1+LHutNeSDcKaMenHgk=\n-----END SSH SIGNATURE-----\n"
+            }
+          ]
+        }
+      ],
+      "defaults": {
+        "kind": "defaults",
+        "spec": "adf/0.1",
+        "signatures_needed": 1,
+        "decision_valid_for": "5m",
+        "bands": {
+          "short_lease": "15m",
+          "small_reach": 1,
+          "wide_reach": 25
+        },
+        "matrix": {
+          "low": {
+            "mechanical": "A1",
+            "corroborated": "A1",
+            "single": "A1"
+          },
+          "moderate": {
+            "mechanical": "A1",
+            "corroborated": "A1",
+            "single": "A1"
+          },
+          "high": {
+            "mechanical": "A1",
+            "corroborated": "A1",
+            "single": "A1"
+          }
+        },
+        "approval": {
+          "low": {
+            "approvers": [
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline": "30m"
+          },
+          "moderate": {
+            "approvers": [
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline": "30m"
+          },
+          "high": {
+            "approvers": [
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline": "30m"
+          }
+        },
+        "record_copy": null,
+        "locks": [],
+        "protected": [],
+        "replaces": null,
+        "signatures": []
+      },
+      "estate": [
+        {
+          "kind": "asset",
+          "spec": "adf/0.1",
+          "id": "gateway:fixture-address",
+          "type": "outside_address",
+          "owner": "person:owner",
+          "address": "192.0.2.10",
+          "criticality": 1,
+          "depends_on": [],
+          "dependents": [],
+          "reachable_by": [],
+          "tags": [],
+          "shared_writable": false,
+          "source": "source:fixture-inventory",
+          "confirmed": "2026-01-05T12:00:00Z",
+          "fresh_for": "1h",
+          "facts": [
+            {
+              "name": "kodeblue_capacity",
+              "value": true,
+              "source": "source:fixture-inventory",
+              "confirmed": "2026-01-05T12:00:00Z",
+              "fresh_for": "1m"
+            },
+            {
+              "name": "kodeblue_dependency_clear",
+              "value": true,
+              "source": "source:fixture-inventory",
+              "confirmed": "2026-01-05T12:00:00Z",
+              "fresh_for": "1m"
+            }
+          ]
+        }
+      ],
+      "finding_classes": [],
+      "findings": [],
+      "grants": [],
+      "state": {
+        "now": "2026-01-05T12:00:00Z",
+        "pause": false,
+        "rate_limit_counts": {
+          "block_address": 0
+        },
+        "rechecks": {}
+      }
+    },
+    "expected_outcome": "require_approval"
+  },
+  {
+    "case": "same-request-after-dependency-change",
+    "policy_input": {
+      "request": {
+        "kind": "action_request",
+        "spec": "adf/0.1",
+        "action_type": "block_address",
+        "target": "ip_address:192.0.2.10",
+        "arguments": {},
+        "findings": [
+          "fixture-finding"
+        ],
+        "requested_by": "agent:fixture-reader",
+        "requested": "2026-01-05T12:00:00Z"
+      },
+      "catalog": [
+        {
+          "kind": "action_type",
+          "spec": "adf/0.1",
+          "id": "block_address",
+          "verb": "deny",
+          "target": "ip_address",
+          "arguments": {},
+          "function": "isolate",
+          "technique": "Inbound Traffic Filtering",
+          "preconditions": [
+            "resource.address.isInRange(ip(\"192.0.2.0/24\"))",
+            "resource.kodeblue_dependency_clear",
+            "resource.kodeblue_capacity"
+          ],
+          "effect": "The selected host refuses traffic from this address.",
+          "changes_state": true,
+          "reversibility": {
+            "restore": "partial",
+            "persistence": "until_undone",
+            "undo": "unblock_address",
+            "undo_effort": "procedure",
+            "undo_window": "none",
+            "tested_on": []
+          },
+          "preparation": [],
+          "disruption": "outside",
+          "destroys_value": false,
+          "no_value_for": [],
+          "loss_while_in_force": "Traffic from the address cannot reach the host.",
+          "residue": [],
+          "reach": "target",
+          "reach_count": null,
+          "verification": null,
+          "unverifiable": "The offline fixture has no firewall reader.",
+          "lease": "none",
+          "rate_limit": 4,
+          "fallback": null,
+          "on_adf_failure": "hold",
+          "replaces": null,
+          "signatures": [
+            {
+              "signer": "person:owner",
+              "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAADYWRmAAAAAAAAAAZzaGE1MTIAAABTAAAAC3NzaC1lZDI1NTE5\nAAAAQB20zDhZcApStvZjcE2lbf29LOd2IabNnjCgzTmJlfpSRTQv/H+K5x4USA1ze1fAJG\nLj1+LHutNeSDcKaMenHgk=\n-----END SSH SIGNATURE-----\n"
+            }
+          ]
+        }
+      ],
+      "defaults": {
+        "kind": "defaults",
+        "spec": "adf/0.1",
+        "signatures_needed": 1,
+        "decision_valid_for": "5m",
+        "bands": {
+          "short_lease": "15m",
+          "small_reach": 1,
+          "wide_reach": 25
+        },
+        "matrix": {
+          "low": {
+            "mechanical": "A1",
+            "corroborated": "A1",
+            "single": "A1"
+          },
+          "moderate": {
+            "mechanical": "A1",
+            "corroborated": "A1",
+            "single": "A1"
+          },
+          "high": {
+            "mechanical": "A1",
+            "corroborated": "A1",
+            "single": "A1"
+          }
+        },
+        "approval": {
+          "low": {
+            "approvers": [
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline": "30m"
+          },
+          "moderate": {
+            "approvers": [
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline": "30m"
+          },
+          "high": {
+            "approvers": [
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline": "30m"
+          }
+        },
+        "record_copy": null,
+        "locks": [],
+        "protected": [],
+        "replaces": null,
+        "signatures": []
+      },
+      "estate": [
+        {
+          "kind": "asset",
+          "spec": "adf/0.1",
+          "id": "gateway:fixture-address",
+          "type": "outside_address",
+          "owner": "person:owner",
+          "address": "192.0.2.10",
+          "criticality": 1,
+          "depends_on": [],
+          "dependents": [],
+          "reachable_by": [],
+          "tags": [],
+          "shared_writable": false,
+          "source": "source:fixture-inventory",
+          "confirmed": "2026-01-05T12:00:00Z",
+          "fresh_for": "1h",
+          "facts": [
+            {
+              "name": "kodeblue_capacity",
+              "value": true,
+              "source": "source:fixture-inventory",
+              "confirmed": "2026-01-05T12:00:00Z",
+              "fresh_for": "1m"
+            },
+            {
+              "name": "kodeblue_dependency_clear",
+              "value": false,
+              "source": "source:fixture-inventory",
+              "confirmed": "2026-01-05T12:00:00Z",
+              "fresh_for": "1m"
+            }
+          ]
+        }
+      ],
+      "finding_classes": [],
+      "findings": [],
+      "grants": [],
+      "state": {
+        "now": "2026-01-05T12:00:00Z",
+        "pause": false,
+        "rate_limit_counts": {
+          "block_address": 0
+        },
+        "rechecks": {}
+      }
+    },
+    "expected_outcome": "refuse",
+    "expected_refusal": "precondition"
+  }
+]
