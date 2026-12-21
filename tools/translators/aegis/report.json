@@ -101,7 +101,7 @@
           "relied_on_approval": false
         },
         "matched_rules": [
-          "policies/examples/contain_first_with_timed_revert.rego#contain_first"
+          "default:low.corroborated"
         ],
         "explanation": "Homefield gate returned allow."
       },
@@ -153,7 +153,9 @@
           "lease_seconds": null
         },
         "matched_rules": [
-          "policies/default.rego#gated"
+          "action_type_lock:isolate_host_permanent",
+          "default:moderate.corroborated",
+          "nothing_to_end:isolate_host_permanent"
         ],
         "explanation": "Homefield gate returned require_approval."
       },
@@ -195,7 +197,7 @@
           "lease_seconds": 600
         },
         "matched_rules": [
-          "policies/examples/contain_first_with_timed_revert.rego#contain_first"
+          "default:high.corroborated"
         ],
         "explanation": "Homefield gate returned require_approval."
       },
@@ -237,7 +239,7 @@
           "lease_seconds": 600
         },
         "matched_rules": [
-          "policies/examples/contain_first_with_timed_revert.rego#contain_first"
+          "default:high.corroborated"
         ],
         "explanation": "Homefield gate returned require_approval."
       },
@@ -279,7 +281,7 @@
           "lease_seconds": 600
         },
         "matched_rules": [
-          "policies/examples/contain_first_with_timed_revert.rego#contain_first"
+          "default:high.corroborated"
         ],
         "explanation": "Homefield gate returned require_approval."
       },
@@ -321,7 +323,8 @@
           "lease_seconds": 600
         },
         "matched_rules": [
-          "policies/examples/contain_first_with_timed_revert.rego#contain_first"
+          "default:low.corroborated",
+          "rate_limit:isolate_host_10m"
         ],
         "explanation": "Homefield gate returned require_approval."
       },
@@ -353,7 +356,7 @@
           "relied_on_approval": false
         },
         "matched_rules": [
-          "policies/examples/contain_first_with_timed_revert.rego#contain_first"
+          "default:low.corroborated"
         ],
         "explanation": "Homefield gate returned allow."
       },
@@ -385,7 +388,7 @@
           "relied_on_approval": false
         },
         "matched_rules": [
-          "policies/examples/contain_first_with_timed_revert.rego#contain_first"
+          "default:low.corroborated"
         ],
         "explanation": "Homefield gate returned allow."
       },
@@ -417,7 +420,7 @@
           "relied_on_approval": false
         },
         "matched_rules": [
-          "policies/examples/contain_first_with_timed_revert.rego#contain_first"
+          "default:low.corroborated"
         ],
         "explanation": "Homefield gate returned allow."
       },
@@ -449,7 +452,7 @@
           "relied_on_approval": false
         },
         "matched_rules": [
-          "policies/examples/contain_first_with_timed_revert.rego#contain_first"
+          "default:low.corroborated"
         ],
         "explanation": "Homefield gate returned allow."
       },
@@ -481,7 +484,7 @@
           "relied_on_approval": false
         },
         "matched_rules": [
-          "policies/examples/contain_first_with_timed_revert.rego#contain_first"
+          "default:low.corroborated"
         ],
         "explanation": "Homefield gate returned allow."
       },
@@ -513,7 +516,7 @@
           "relied_on_approval": false
         },
         "matched_rules": [
-          "policies/examples/contain_first_with_timed_revert.rego#contain_first"
+          "default:low.corroborated"
         ],
         "explanation": "Homefield gate returned allow."
       },
@@ -545,7 +548,7 @@
           "relied_on_approval": false
         },
         "matched_rules": [
-          "policies/examples/contain_first_with_timed_revert.rego#contain_first"
+          "default:low.corroborated"
         ],
         "explanation": "Homefield gate returned allow."
       },
@@ -577,7 +580,7 @@
           "relied_on_approval": false
         },
         "matched_rules": [
-          "policies/examples/contain_first_with_timed_revert.rego#contain_first"
+          "default:low.corroborated"
         ],
         "explanation": "Homefield gate returned allow."
       },
@@ -757,8 +760,10 @@
           "lease_seconds": null
         },
         "matched_rules": [
-          "policies/default.rego#gated",
-          "policies/examples/contain_first_with_timed_revert.rego#timed_revert"
+          "action_type_lock:release_host",
+          "default:moderate.corroborated",
+          "nothing_to_end:release_host",
+          "rate_limit:release_host"
         ],
         "explanation": "Homefield gate returned require_approval."
       },
@@ -816,7 +821,7 @@
           "relied_on_approval": false
         },
         "matched_rules": [
-          "policies/examples/contain_first_with_timed_revert.rego#contain_first"
+          "default:low.corroborated"
         ],
         "explanation": "Homefield gate returned allow."
       },
@@ -848,7 +853,7 @@
           "relied_on_approval": false
         },
         "matched_rules": [
-          "policies/examples/contain_first_with_timed_revert.rego#contain_first"
+          "default:low.corroborated"
         ],
         "explanation": "Homefield gate returned allow."
       },

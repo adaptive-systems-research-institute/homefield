@@ -244,12 +244,12 @@ impl DecisionSource for Homefield<'_> {
                 );
                 let digest = decision["policy_digest"].as_str().unwrap();
                 assert_eq!(policy_digest.get_or_insert(digest.to_owned()), digest);
-                let rules = self
-                    .translation
-                    .documents
-                    .iter()
-                    .filter(|doc| doc.document().value()["id"] == vector["request"]["action_type"])
-                    .flat_map(|doc| doc.source_rules()["document"].iter().cloned())
+                let rules = ["raised_by", "lowered_by"]
+                    .into_iter()
+                    .flat_map(|field| decision[field].as_array().unwrap())
+                    .flat_map(|entry| entry.as_object().unwrap())
+                    .filter(|(key, _)| !matches!(key.as_str(), "highest" | "level" | "forbids"))
+                    .map(|(key, value)| format!("{key}:{}", value.as_str().unwrap()))
                     .collect();
                 row(
                     case,
@@ -334,6 +334,19 @@ fn compares_pinned_aegis_policy_offline() {
         .unwrap()
     };
     let report = run(&first);
+    let report_value = serde_json::to_value(&report).unwrap();
+    let rate_limited = report_value["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["request_id"] == "isolate-rate-limit")
+        .unwrap();
+    assert!(
+        rate_limited["translated"]["matched_rules"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("rate_limit:isolate_host_10m"))
+    );
     let serialized = serde_json::to_string_pretty(&report).unwrap();
     assert_eq!(
         serialized,
