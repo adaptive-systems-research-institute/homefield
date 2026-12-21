@@ -91,6 +91,7 @@ struct Capture {
     ledger_before: Option<String>,
     ledger_head: Option<String>,
     route: Route,
+    turn_counts: TurnCounts,
     turns: Vec<Turn>,
     attempts: Vec<Attempt>,
     calls: Vec<Call>,
@@ -109,6 +110,13 @@ enum Route {
         revision: String,
         gateway_offset_ms: i64,
     },
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TurnCounts {
+    reader: u32,
+    planner: u32,
 }
 
 #[derive(Deserialize)]
@@ -260,6 +268,15 @@ fn reconcile(root: &Path, capture: &Capture, records: &[Document], now_ms: i64) 
         )?;
     }
     require(!turns.is_empty(), Failure::IncompleteHarness)?;
+    for (role, expected) in [
+        (Role::Reader, capture.turn_counts.reader),
+        (Role::Planner, capture.turn_counts.planner),
+    ] {
+        let declared = turns
+            .range((role, 0)..=(role, u32::MAX))
+            .map(|(&(_, turn), _)| turn);
+        require(declared.eq(0..expected), Failure::IncompleteHarness)?;
+    }
 
     let mut usage = match capture.route {
         Route::Direct { .. } => BTreeMap::new(),

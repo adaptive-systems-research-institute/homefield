@@ -15,6 +15,7 @@
     "revision": "range-revision",
     "gateway_offset_ms": 6000
   },
+  "turn_counts": {"reader": 1, "planner": 2},
   "turns": [
     {"run": "range-test", "role": "reader", "turn": 0, "attempts": 1},
     {"run": "range-test", "role": "planner", "turn": 0, "attempts": 2},

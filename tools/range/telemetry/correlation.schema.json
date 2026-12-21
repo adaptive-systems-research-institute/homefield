@@ -3,7 +3,7 @@
   "title": "Homefield observer capture",
   "type": "object",
   "additionalProperties": false,
-  "required": ["version", "source", "run", "starts_ms", "ends_ms", "expires_ms", "route", "turns", "attempts", "calls"],
+  "required": ["version", "source", "run", "starts_ms", "ends_ms", "expires_ms", "route", "turn_counts", "turns", "attempts", "calls"],
   "properties": {
     "version": {"const": 1},
     "source": {"enum": ["synthetic", "observer"]},
@@ -35,6 +35,15 @@
           }
         }
       ]
+    },
+    "turn_counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reader", "planner"],
+      "properties": {
+        "reader": {"$ref": "#/$defs/index"},
+        "planner": {"$ref": "#/$defs/index"}
+      }
     },
     "turns": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/turn"}},
     "attempts": {"type": "array", "items": {"$ref": "#/$defs/attempt"}},

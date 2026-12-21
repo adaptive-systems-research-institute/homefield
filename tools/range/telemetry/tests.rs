@@ -160,6 +160,7 @@ fn direct_harness_disambiguates_zero_and_absent_usage_without_gateway() {
     let root = tempfile::tempdir().unwrap();
     let mut capture = capture();
     capture["route"] = json!({"kind":"direct","revision":"range-revision"});
+    capture["turn_counts"] = json!({"reader":1,"planner":0});
     capture["turns"] = json!([capture["turns"][0]]);
     capture["calls"] = json!([]);
     capture["attempts"] = json!([capture["attempts"][0]]);
@@ -174,6 +175,20 @@ fn direct_harness_disambiguates_zero_and_absent_usage_without_gateway() {
     assert!(report["inference"][0]["reported_cost"].is_null());
     assert_eq!(report["counts"]["tool_free_turns"], 1);
     assert_eq!(report["live_certified"], false);
+
+    let mut gap = capture.clone();
+    gap["turns"][0]["turn"] = json!(1);
+    gap["attempts"][0]["key"]["turn"] = json!(1);
+    assert_eq!(
+        evaluate(root.path(), &gap, &[]),
+        Err(Failure::IncompleteHarness)
+    );
+    let mut truncated = capture.clone();
+    truncated["turn_counts"]["reader"] = json!(2);
+    assert_eq!(
+        evaluate(root.path(), &truncated, &[]),
+        Err(Failure::IncompleteHarness)
+    );
 
     let mut duplicated = capture.clone();
     duplicated["turns"][0]["attempts"] = json!(2);
