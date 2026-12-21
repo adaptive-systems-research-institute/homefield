@@ -1,0 +1,9 @@
+{
+  "read-standard": "allow",
+  "read-critical": "allow",
+  "isolate-bounded": "approval",
+  "isolate-critical": "approval",
+  "mailbox-single": "approval",
+  "mailbox-many": "approval",
+  "unknown-action": "refuse"
+}
