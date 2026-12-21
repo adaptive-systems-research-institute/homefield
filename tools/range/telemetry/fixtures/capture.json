@@ -24,13 +24,14 @@
   "attempts": [
     {"run":"range-test","key":{"role":"reader","turn":0,"attempt":0},"started_ms":10000,"ended_ms":10200,"revision":"range-revision","terminal":"success","streamed":false,"calls":1,"plexus_id":"00000000-0000-4000-8000-000000000001"},
     {"run":"range-test","key":{"role":"planner","turn":0,"attempt":0},"started_ms":11000,"ended_ms":11200,"revision":"range-revision","terminal":"error","streamed":false,"calls":0,"plexus_id":"00000000-0000-4000-8000-000000000002"},
-    {"run":"range-test","key":{"role":"planner","turn":0,"attempt":1},"started_ms":11300,"ended_ms":11500,"revision":"range-revision","terminal":"success","streamed":true,"calls":3,"retry_of":0,"plexus_id":"00000000-0000-4000-8000-000000000003"},
+    {"run":"range-test","key":{"role":"planner","turn":0,"attempt":1},"started_ms":11300,"ended_ms":11500,"revision":"range-revision","terminal":"success","streamed":true,"calls":4,"retry_of":0,"plexus_id":"00000000-0000-4000-8000-000000000003"},
     {"run":"range-test","key":{"role":"planner","turn":1,"attempt":0},"started_ms":13000,"ended_ms":13200,"revision":"range-revision","terminal":"cancelled","streamed":true,"calls":0,"plexus_id":"00000000-0000-4000-8000-000000000004"}
   ],
   "calls": [
-    {"run":"range-test","key":{"role":"reader","turn":0,"attempt":0},"id":"finding-1","tool":"finding"},
-    {"run":"range-test","key":{"role":"planner","turn":0,"attempt":1},"id":"preview-1","tool":"preview"},
-    {"run":"range-test","key":{"role":"planner","turn":0,"attempt":1},"id":"request-1","tool":"request"},
-    {"run":"range-test","key":{"role":"planner","turn":0,"attempt":1},"id":"request-2","tool":"request"}
+    {"run":"range-test","key":{"role":"reader","turn":0,"attempt":0},"id":"finding-1","tool":"finding","outcome":"response"},
+    {"run":"range-test","key":{"role":"planner","turn":0,"attempt":1},"id":"preview-1","tool":"preview","outcome":"response"},
+    {"run":"range-test","key":{"role":"planner","turn":0,"attempt":1},"id":"request-1","tool":"request","outcome":"response"},
+    {"run":"range-test","key":{"role":"planner","turn":0,"attempt":1},"id":"request-2","tool":"request","outcome":"response"},
+    {"run":"range-test","key":{"role":"planner","turn":0,"attempt":1},"id":"request-error","tool":"request","outcome":"error"}
   ]
 }

@@ -10,11 +10,12 @@
     "failures": 2,
     "completed_streams": 1,
     "interrupted_streams": 1,
-    "mcp_calls": 4,
+    "mcp_calls": 5,
     "findings": 1,
     "previews": 1,
     "requests": 2,
-    "signed_decisions": 3
+    "signed_decisions": 3,
+    "mcp_errors": 1
   },
   "inference": [
     {

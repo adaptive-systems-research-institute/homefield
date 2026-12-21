@@ -96,6 +96,15 @@ fn replay_signed_shadow_with_pinned_pages() {
     assert!(!report.to_string().contains("range-model"));
     assert!(!report.to_string().contains("range-test"));
 
+    let mut altered = capture.clone();
+    altered["calls"][4]["outcome"] = json!("response");
+    assert_eq!(evaluate(root, &altered, &records), Err(Failure::LedgerJoin));
+    altered["calls"][4]["outcome"] = json!("error");
+    altered["calls"][3]["outcome"] = json!("error");
+    altered["calls"][3]["decision"] = Value::Null;
+    altered["calls"][3]["request_hash"] = Value::Null;
+    assert_eq!(evaluate(root, &altered, &records), Err(Failure::LedgerJoin));
+
     rows.reverse();
     pages(root, &rows);
     for field in ["turns", "attempts", "calls"] {

@@ -171,6 +171,13 @@ enum Tool {
     Request,
 }
 
+#[derive(Clone, Copy, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "snake_case")]
+enum CallOutcome {
+    Response,
+    Error,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Call {
@@ -178,6 +185,7 @@ struct Call {
     key: Key,
     id: String,
     tool: Tool,
+    outcome: CallOutcome,
     decision: Option<String>,
     request_hash: Option<String>,
 }
@@ -192,6 +200,7 @@ struct Counts {
     completed_streams: usize,
     interrupted_streams: usize,
     mcp_calls: usize,
+    mcp_errors: usize,
     findings: usize,
     previews: usize,
     requests: usize,
@@ -357,13 +366,30 @@ fn reconcile(root: &Path, capture: &Capture, records: &[Document], now_ms: i64) 
         match call.tool {
             Tool::Preview | Tool::Request => {
                 require(call.key.role == Role::Planner, Failure::Attribution)?;
+            }
+            Tool::Finding => require(call.key.role == Role::Reader, Failure::Attribution)?,
+            Tool::Read => {}
+        }
+        if call.outcome == CallOutcome::Error {
+            require(
+                call.decision.is_none() && call.request_hash.is_none(),
+                Failure::LedgerJoin,
+            )?;
+            counts.mcp_errors += 1;
+            continue;
+        }
+        match call.tool {
+            Tool::Preview | Tool::Request => {
                 let id = call.decision.as_deref().ok_or(Failure::LedgerJoin)?;
                 let record = decisions.remove(id).ok_or(Failure::LedgerJoin)?;
+                let signed = &record.value()["document"];
+                let digest_matches = match call.request_hash.as_deref() {
+                    Some(digest) => sha256_digest(digest) && signed["request_hash"] == digest,
+                    None => signed["request_hash"].is_null() && signed["outcome"] == "refuse",
+                };
                 require(
                     (call.tool == Tool::Preview) == is_action_preview(record.value())
-                        && call.request_hash.as_deref().is_some_and(sha256_digest)
-                        && call.request_hash.as_deref()
-                            == record.value()["document"]["request_hash"].as_str(),
+                        && digest_matches,
                     Failure::LedgerJoin,
                 )?;
                 counts.previews += usize::from(call.tool == Tool::Preview);
@@ -374,10 +400,6 @@ fn reconcile(root: &Path, capture: &Capture, records: &[Document], now_ms: i64) 
                 require(
                     call.decision.is_none() && call.request_hash.is_none(),
                     Failure::LedgerJoin,
-                )?;
-                require(
-                    call.tool != Tool::Finding || call.key.role == Role::Reader,
-                    Failure::Attribution,
                 )?;
                 counts.findings += usize::from(call.tool == Tool::Finding);
             }

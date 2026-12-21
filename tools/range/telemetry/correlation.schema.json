@@ -107,12 +107,13 @@
     "call": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["run", "key", "id", "tool"],
+      "required": ["run", "key", "id", "tool", "outcome"],
       "properties": {
         "run": {"$ref": "#/$defs/id"},
         "key": {"$ref": "#/$defs/key"},
         "id": {"$ref": "#/$defs/id"},
         "tool": {"enum": ["finding", "read", "preview", "request"]},
+        "outcome": {"enum": ["response", "error"]},
         "decision": {"type": ["string", "null"]},
         "request_hash": {"$ref": "#/$defs/optionalHash"}
       }
