@@ -1,0 +1,86 @@
+{
+  "core/response/ceiling.py#L188-L200": {
+    "kind": "unrepresentable",
+    "reason": "The environment interlock and its precedence are outside the synthetic snapshot. Core pause also stops reads."
+  },
+  "core/response/ceiling.py#L266-L280": {
+    "kind": "extension",
+    "item": "L1",
+    "reason": "A workflow act tier can replace the fleet reversible flag. The candidate follows explicit fleet switches and grants no authority from a workflow tier."
+  },
+  "core/response/ceiling.py#L309-L350": {
+    "kind": "unrepresentable",
+    "reason": "Workflow identity and crown-jewel selectors can veto calls. The synthetic host is preselected outside that hold. Core protected targets use estate conditions."
+  },
+  "core/response/ceiling.py#L389-L470": {
+    "kind": "unrepresentable",
+    "reason": "Workflow score bars and incident-priority caps have no core equivalents. The fixture selects a resolved proposal that passes both."
+  },
+  "core/response/ceiling.py#L667-L791": {
+    "kind": "unrepresentable",
+    "reason": "Vigil's role, lock and write-transaction rules have no shared update format. Core instead requires an eligible owner's signature on a replacement that loosens authority."
+  },
+  "core/response/ceiling.py#L792-L838": {
+    "kind": "unrepresentable",
+    "reason": "Core pause advises even for reads. Vigil stop can hold previously approved work for separate release. Resuming either system creates no new authority for held requests."
+  },
+  "core/response/ceiling.py#L1043-L1237": {
+    "kind": "extension",
+    "item": "L1",
+    "reason": "Evidence floors, false closes, earned tiers and automatic demotion have no core equivalence."
+  },
+  "core/response/ceiling.py#L1446-L1514": {
+    "kind": "extension",
+    "item": "L1",
+    "reason": "The source can reassess the tier on a model change. The candidate emits no promotion or model-bound grant."
+  },
+  "core/response/ceiling.py#L1756-L1818": {
+    "kind": "extension",
+    "item": "L4",
+    "reason": "Trusted run claims and the separate direct-call and proposal checks exceed core. An origin condition alone does not cover release rules and execution-time checks."
+  },
+  "core/response/ceiling.py#L1821-L1908": {
+    "kind": "unrepresentable",
+    "reason": "Unclassified tools and mutable classification have no candidate authority. Read and read_unverified are both no-state action types. The catalog carries no tool classification update endpoint."
+  },
+  "core/response/ceiling.py#L1927-L2122": {
+    "kind": "extension",
+    "item": "L10",
+    "reason": "Vigil binds approved calls to the tool definition and withholds changed pins. Core binds its typed request and policy and has no live tool definition pin."
+  },
+  "core/response/containment.py#L856-L966": {
+    "kind": "unrepresentable",
+    "reason": "Proposal selection, four-eyes, other holds and a second tool-call check are distinct from the core gate. No unresolved route is projected into the candidate."
+  },
+  "core/response/containment.py#L1045-L1063": {
+    "kind": "unrepresentable",
+    "reason": "Vigil counts ceiling-approved proposals across types by approval time. Core counts executions plus valid pending allows per type. The candidate projects only a single isolated stream."
+  },
+  "core/response/reversals.py#L1-L43": {
+    "kind": "extension",
+    "item": "L2",
+    "reason": "The hold after an operator reverses or rejects a containment is separate from core lease expiry."
+  },
+  "core/response/ceiling.py#L1711-L1741": {
+    "kind": "extension",
+    "item": "L9",
+    "reason": "Exception creation, closing cases and dismissal have source-specific write rules. No disposition is declared by the candidate."
+  },
+  "core/response/approval_service.py#L290-L307": {
+    "kind": "unrepresentable",
+    "reason": "Vigil's four-eyes option uses the source principal. Core approval terms identify eligible people for each regret band. Fixture terms are normalized, with no claim about native timing or eligibility."
+  },
+  "core/intent.py#L77-L195": {
+    "kind": "unrepresentable",
+    "reason": "The fixture intersects the two reviewed declared flag constraints with the stored flags. Other intent keys, tool bindings, workflow intent and Git reconciliation have no core translation here. Unknown fixture fields fail translation."
+  },
+  "core/agents/tools_router.py#L421-L500": {
+    "kind": "extension",
+    "item": "L4",
+    "reason": "A person-started call is checked against the person’s live role and an approval for the exact write. An unattended call is checked against the class ceiling. Core has no equivalent live role check."
+  },
+  "core/agents/tools_router.py#L552-L665": {
+    "kind": "unrepresentable",
+    "reason": "Connector schema, emulation scoping and per-run case access checks have no common synthetic input. The core candidate has no connector bindings."
+  }
+}
