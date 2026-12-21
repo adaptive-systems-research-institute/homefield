@@ -82,6 +82,10 @@ tasks:
     file: docs/tasks/026-seeded-range.md
   - id: TASK-027
     file: docs/tasks/027-range-safety.md
+  - id: TASK-072
+    file: docs/tasks/072-plexus-gateway.md
+  - id: TASK-073
+    file: docs/tasks/073-plexus-telemetry.md
   - id: TASK-028
     file: docs/tasks/028-map-acceptance.md
   - id: TASK-029

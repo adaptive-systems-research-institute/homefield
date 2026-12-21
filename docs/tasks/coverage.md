@@ -165,6 +165,17 @@ The two generated policy suites in `tests/support/gate_properties.rs` use seed `
 
 TASK-012 checks presence of every lock, protection and rate limit from signed documents and effective restrictions, strict schema validation and at least one effective witness per lock and protection. TASK-016 preserves the active policy on failure. TASK-013 tests grant monotonicity, permutation invariance and non-increasing ceilings. TASK-064 separately explores symbolic proof.
 
+## Plexus and shadow evidence
+
+After [range safety](027-range-safety.md), the gateway, collector and [offline comparison harness](029-translation-harness.md) can proceed independently. The first two share the pinned Plexus API and a run-scoped request ID. Their joint live test belongs to Map acceptance.
+
+| Task | Required evidence | Negative control |
+|---|---|---|
+| [TASK-072](072-plexus-gateway.md) | Pinned Plexus deployment, one approved hosted route, capture in both directions, independent alert, stop, revocation and reset. Local runs have zero proxies. | Lose capture on restart, change the route or interrupt the observer. Verify refusal and invalidate the stale receipt. |
+| [TASK-073](073-plexus-telemetry.md) | Observer-side joins across provider attempt, harness turn, MCP call, decision ID and signed record. Account separately for retries and turns without actions. | Remove a response, duplicate a join or mix runs. Reject incomplete proof and prevent sensitive text from reaching the planner or report. |
+| [TASK-028](028-map-acceptance.md) | Both prerequisites complete. Run real local and hosted shadow inference over identical frozen observations. Keep host and network evidence distinct from inference traces. | Reject fixture-only evidence, missing identities, writes or shared counters. |
+| [TASK-035](035-read-only-exit.md) | Map qualification and all five offline translations precede the five native comparisons. All must pass before Harden. | Reject a fixture presented as a native decision or a missing comparison. |
+
 ## Specification and brief
 
 | Source | Implementation and acceptance |
@@ -177,8 +188,8 @@ TASK-012 checks presence of every lock, protection and rate limit from signed do
 | §§14-16, C | 005, 012-013, 071, 029-035, 048-049, 063-069. Measures, project fit, conformance and research. |
 | Brief 1-2 | 002-016, 071, 036-042, 049. Examples and eleven core hash answers, 49 published decisions, 27 local groups, key rotation, digests, pause/lift, self-approval and lock failure. |
 | Brief 3 | 029-034. After 027, test the harness and translators offline against synthetic expectations. 035, 063. After 028 and fresh admission, compare five pinned external processes on identical requests. Reject fixture evidence and explain every difference. |
-| Brief 4-5 | 017-024, 028. Every seeded asset, ten or more properties and two model paths in shadow. |
-| Brief 6-9 | 014-015, 021-022, 025-028. Chain verification including independent tail comparison, installation, isolation and role-bound MCP. |
+| Brief 4-5 | 017-024, 072-073, 028. Every seeded asset, ten or more properties and two real model paths in shadow. |
+| Brief 6-9 | 014-015, 021-022, 025-028, 072-073. Chain verification including independent tail comparison, installation, isolation, gateway evidence and role-bound MCP. |
 | Brief 10-11 | 038-042, 070, 043-047. Approved repair, lease, approval threshold, broker validity, eviction, recovery and replay. |
 | Brief 12 | 050-063. Item-specific and combined tests against the same core reference. |
 
