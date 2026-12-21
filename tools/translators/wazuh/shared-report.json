@@ -4,7 +4,7 @@
   "project_revision": "07da85f90cf7696f0e4783d5302980e12b268e59",
   "corpus_digest": "sha256:b5a3321e694005d513030dc824ebb55fef6cf2381c9b2498aeaedaf6b6e94ace",
   "original_policy_digest": "sha256:9b18b8c01149728ef86f85f9bc6b9daa808d9f8adca7c5a50d745597ca4c377b",
-  "translated_policy_digest": "sha256:2901ae7c3fc9d0469211e7d6b41eff5e8b215aa107eac24246ca483db569ec2d",
+  "translated_policy_digest": "sha256:c929d0a974ee980c35636ab201655c9ccd63a4d74bde8247716ce411d0ea38f0",
   "original_source": {
     "kind": "fixture"
   },

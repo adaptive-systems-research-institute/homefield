@@ -58,7 +58,7 @@ pub struct Rule {
     pub enabled: bool,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Policy {
     pub mode: Mode,
@@ -145,16 +145,11 @@ pub fn source_action(action: &str) -> &str {
 pub fn mapped_action(action: &str) -> bool {
     matches!(
         action,
-        "block_address"
-            | "block_ip"
-            | "firewall_drop"
-            | "host_deny"
-            | "isolate_host"
-            | "active_response"
+        "block_address" | "firewall_drop" | "host_deny" | "isolate_host" | "active_response"
     )
 }
 
-pub fn action_document(action: &str, rule: &Rule) -> Value {
+fn action_document(action: &str, rule: &Rule) -> Value {
     let mut value: Value = serde_json::from_str(include_str!("../kodeblue/action.json")).unwrap();
     value["id"] = json!(action);
     value["rate_limit"] = json!(rule.limit);
@@ -190,11 +185,11 @@ pub fn action_document(action: &str, rule: &Rule) -> Value {
     value
 }
 
-pub fn lock(action: &str, highest: &str, id: &str) -> Value {
+fn lock(action: &str, highest: &str, id: &str) -> Value {
     json!({"id":id, "action_types":[action], "highest":highest})
 }
 
-pub fn locks(action: &str, rule: &Rule, mode: Mode) -> Vec<Value> {
+fn locks(action: &str, rule: &Rule, mode: Mode) -> Vec<Value> {
     let mut locks = Vec::new();
     if rule.risk == Risk::Critical {
         locks.push(lock(action, "A1", &format!("critical-{action}")));
@@ -227,80 +222,96 @@ pub struct Wazuh;
 impl Translator for Wazuh {
     fn translate(&self, input: &PolicyInput<'_>) -> Result<Translation, String> {
         let policy = Policy::parse(input)?;
-        let key = fixture_key(1);
-        let mut documents = Vec::new();
-        let mut gaps = BTreeMap::from([
-            (
-                format!("{MODE}:confidence"),
-                extension(
-                    "L5",
-                    "No standing grant is emitted without the source confidence floor.",
-                ),
+        translate_projection(&policy, "agent:fixture-reader", Mode::Autonomous, 1)
+    }
+}
+
+pub fn translate_projection(
+    policy: &Policy,
+    agent: &str,
+    case_ceiling: Mode,
+    approval_count: u32,
+) -> Result<Translation, String> {
+    let key = fixture_key(1);
+    let mut documents = Vec::new();
+    let mut gaps = BTreeMap::from([
+        (
+            format!("{MODE}:confidence"),
+            extension(
+                "L5",
+                "No standing grant is emitted without the source confidence floor.",
             ),
-            (
-                format!("{MODE}:hours"),
-                extension(
-                    "L3",
-                    "No standing grant is emitted without a schedule binding.",
-                ),
+        ),
+        (
+            format!("{MODE}:hours"),
+            extension(
+                "L3",
+                "No standing grant is emitted without a schedule binding.",
             ),
-            (
-                format!("{MODE}:count"),
-                gap(
-                    "Core counts all executions and pending allows. The upstream counter counts auto-approved records.",
-                ),
+        ),
+        (
+            format!("{MODE}:count"),
+            gap(
+                "Core counts all executions and pending allows. The upstream counter counts auto-approved records.",
             ),
-            (
-                format!("{PROTECTED}:operands"),
-                gap(
-                    "Native string matching includes command arguments. Only a synthetic fail-closed target observation is bound here.",
-                ),
+        ),
+        (
+            format!("{PROTECTED}:operands"),
+            gap(
+                "Native string matching includes command arguments. Only a synthetic fail-closed target observation is bound here.",
             ),
-            (
-                format!("{APPROVAL}:manual"),
-                gap(
-                    "Core advice leaves execution to people. Two-person manual separation is not two Core approvals.",
-                ),
+        ),
+        (
+            format!("{APPROVAL}:manual"),
+            gap(
+                "Core advice leaves execution to people. Two-person manual separation is not two Core approvals.",
             ),
-            (
-                format!("{PROPOSAL}:agent"),
-                gap(
-                    "Agent caps are projected for the fixture identity. Issuing live defaults requires a verified roster and scope.",
-                ),
+        ),
+        (
+            format!("{PROPOSAL}:agent"),
+            gap(
+                "Agent caps are projected for the fixture identity. Issuing live defaults requires a verified roster and scope.",
             ),
-        ]);
-        let mut default_locks = Vec::new();
-        for (action, rule) in &policy.actions {
-            if !mapped_action(action) {
-                gaps.insert(format!("{CATALOG}:{action}"), gap(
+        ),
+    ]);
+    let mut default_locks = Vec::new();
+    for (source, rule) in &policy.actions {
+        // Use one Core type for the source block rule and its shared-corpus
+        // name, so the alias cannot get a separate hourly counter.
+        let action = if source == "block_ip" {
+            "block_address"
+        } else {
+            source
+        };
+        if !mapped_action(action) {
+            gaps.insert(format!("{CATALOG}:{action}"), gap(
                     "Target, arguments, adapter effects and verification need qualification; action is omitted from the candidate catalog.",
                 ));
-                continue;
-            }
-            let candidate = sign(&key, action_document(action, rule));
-            documents.push(MappedDocument::parse(
-                &candidate.value().to_string(),
-                BTreeMap::from([(action.clone(), sources(&[CATALOG, MODE, PROTECTED]))]),
-            )?);
-            default_locks.extend(locks(
-                action,
-                rule,
-                policy.effective(rule, policy.mode, "agent:fixture-reader"),
-            ));
-            if !rule.enabled {
-                default_locks.push(lock(action, "A0", &format!("disabled-{action}")));
-            }
+            continue;
         }
-        let defaults = sign(&key, policy.defaults(default_locks, 1));
+        let candidate = sign(&key, action_document(action, rule));
         documents.push(MappedDocument::parse(
-            &defaults.value().to_string(),
-            BTreeMap::from([(
-                "defaults".into(),
-                sources(&[CATALOG, MODE, SETTINGS, APPROVAL, PROPOSAL]),
-            )]),
+            &candidate.value().to_string(),
+            BTreeMap::from([(action.to_owned(), sources(&[CATALOG, MODE, PROTECTED]))]),
         )?);
-        Ok(Translation { documents, gaps })
+        default_locks.extend(locks(
+            action,
+            rule,
+            policy.effective(rule, policy.mode, agent).min(case_ceiling),
+        ));
+        if !rule.enabled {
+            default_locks.push(lock(action, "A0", &format!("disabled-{action}")));
+        }
     }
+    let defaults = sign(&key, policy.defaults(default_locks, approval_count));
+    documents.push(MappedDocument::parse(
+        &defaults.value().to_string(),
+        BTreeMap::from([(
+            "defaults".into(),
+            sources(&[CATALOG, MODE, SETTINGS, APPROVAL, PROPOSAL]),
+        )]),
+    )?);
+    Ok(Translation { documents, gaps })
 }
 
 pub fn sources(paths: &[&str]) -> BTreeSet<String> {

@@ -57,7 +57,7 @@
       "document": {
         "kind": "action_type",
         "spec": "adf/0.1",
-        "id": "block_ip",
+        "id": "block_address",
         "verb": "deny",
         "target": "ip_address",
         "arguments": {},
@@ -94,12 +94,12 @@
         "signatures": [
           {
             "signer": "person:owner",
-            "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAADYWRmAAAAAAAAAAZzaGE1MTIAAABTAAAAC3NzaC1lZDI1NTE5\nAAAAQF4vaxcG6Dq/qN9qytiV9ZPef6FbUt9I4dr5mMChs3zjkBqbOX4CcSWVjYpFZcIY2L\nNGeuz7Q8rKCUKWYUlkkwI=\n-----END SSH SIGNATURE-----\n"
+            "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAADYWRmAAAAAAAAAAZzaGE1MTIAAABTAAAAC3NzaC1lZDI1NTE5\nAAAAQFtGn+bkMc8SwJ0N5mE/oJz8ks3f1SFnzXYvnP4502LpQlDTfyKDL2O/2/gOopYgxX\noDUPiTsriNRqyoOpeiXAA=\n-----END SSH SIGNATURE-----\n"
           }
         ]
       },
       "source_rules": {
-        "block_ip": [
+        "block_address": [
           "backend/app/catalog.py#L7-L61",
           "backend/app/policy.py#L47-L76",
           "backend/app/policy.py#L83-L128"
@@ -345,9 +345,9 @@
             "highest": "A0"
           },
           {
-            "id": "advice-block_ip",
+            "id": "advice-block_address",
             "action_types": [
-              "block_ip"
+              "block_address"
             ],
             "highest": "A0"
           },
@@ -378,7 +378,7 @@
         "signatures": [
           {
             "signer": "person:owner",
-            "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAADYWRmAAAAAAAAAAZzaGE1MTIAAABTAAAAC3NzaC1lZDI1NTE5\nAAAAQO2I5iCFYxmxnMozKT5Swp2qXN2Pk+vgJhYDwIFNnGnVA2oOr/YOKQXH+a8IDG3Cob\n/vXVivd5joqktZBl7mcwc=\n-----END SSH SIGNATURE-----\n"
+            "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAADYWRmAAAAAAAAAAZzaGE1MTIAAABTAAAAC3NzaC1lZDI1NTE5\nAAAAQFB51vHYOjxW4AgCyK9AtzXwGNwqRno2Ls4+OmVxbQ1bYVovgFQcI3+m1rE9O7LRBK\n/w4/+ifSG9hSLVSpaXjgQ=\n-----END SSH SIGNATURE-----\n"
           }
         ]
       },

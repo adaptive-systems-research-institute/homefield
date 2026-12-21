@@ -12,7 +12,7 @@ use crate::{
         Translator, compare,
     },
     vector_inputs::Inputs,
-    wazuh::{self, APPROVAL, CATALOG, INPUT, MODE, Mode, PROPOSAL, Policy, Rule, Wazuh},
+    wazuh::{self, APPROVAL, CATALOG, INPUT, MODE, Mode, PROPOSAL, Policy, Wazuh},
 };
 
 const REQUESTS: &str = include_str!("requests.json");
@@ -140,29 +140,43 @@ impl DecisionSource for Fixture {
     }
 }
 
-fn selected_rule(policy: &Policy, action: &str, scenario: &Scenario) -> Rule {
-    let mut rule = policy.actions[wazuh::source_action(action)].clone();
+fn vector(policy: &Policy, case: &Case, action: &str, scenario: &Scenario) -> Value {
+    let mut policy = policy.clone();
+    policy.mode = scenario.global.unwrap_or(policy.mode);
     if scenario.critical_rule_enabled {
         assert_eq!(action, "active_response");
+        let rule = policy.actions.get_mut(action).unwrap();
         rule.enabled = true;
         rule.mode = wazuh::Override::Autonomous;
     }
-    rule
-}
-
-fn vector(policy: &Policy, case: &Case, action: &str, scenario: &Scenario) -> Value {
     let now = case.request["requested"].as_str().unwrap();
     let target = case.request["target"].as_str().unwrap();
     let mut catalog = Vec::new();
-    let mut locks = Vec::new();
+    let mut defaults = Value::Null;
     let mut grants = Vec::new();
     let mut clear = false;
     let requester = case.request["requested_by"].as_str().unwrap();
+    let case_ceiling = scenario.mode.unwrap_or(Mode::Autonomous);
+    let translation = wazuh::translate_projection(
+        &policy,
+        requester,
+        case_ceiling,
+        scenario.needed.unwrap_or(1),
+    )
+    .unwrap();
+    for mapped in translation.documents {
+        let document = mapped.document().value();
+        match document["kind"].as_str().unwrap() {
+            "action_type" => catalog.push(document.clone()),
+            "defaults" => defaults = document.clone(),
+            kind => panic!("unexpected projected policy document {kind}"),
+        }
+    }
     if wazuh::mapped_action(action) {
-        let rule = selected_rule(policy, action, scenario);
-        let agent_mode = policy.effective(&rule, scenario.global.unwrap_or(policy.mode), requester);
-        let mode = agent_mode.min(scenario.mode.unwrap_or(Mode::Autonomous));
-        locks = wazuh::locks(action, &rule, mode);
+        let rule = &policy.actions[wazuh::source_action(action)];
+        let mode = policy
+            .effective(rule, policy.mode, requester)
+            .min(case_ceiling);
         let address_in_scope =
             !target.starts_with("ip_address:") || target.starts_with("ip_address:192.0.2.");
         clear = rule.enabled
@@ -184,7 +198,6 @@ fn vector(policy: &Policy, case: &Case, action: &str, scenario: &Scenario) -> Va
                 "highest_band":"high","minimum_strength":"single"
             }));
         }
-        catalog.push(wazuh::action_document(action, &rule));
     }
     let host_id = if target.starts_with("ip_address:") {
         "gateway:fixture-address"
@@ -206,13 +219,13 @@ fn vector(policy: &Policy, case: &Case, action: &str, scenario: &Scenario) -> Va
     if let Some(upstream) = scenario.upstream_auto_actions {
         assert!(upstream <= scenario.prior_actions);
     }
-    if catalog.is_empty() {
+    if !wazuh::mapped_action(action) {
         counts.clear();
     }
     json!({
-        "request":case.request,"catalog":catalog,"defaults":policy.defaults(locks, scenario.needed.unwrap_or(1)),
+        "request":case.request,"catalog":catalog,"defaults":defaults,
         "estate":[asset],"finding_classes":[],"findings":[],"grants":grants,
-        "state":{"now":now,"pause":scenario.global == Some(Mode::Observe),"rate_limit_counts":counts,"rechecks":{}}
+        "state":{"now":now,"pause":policy.mode == Mode::Observe,"rate_limit_counts":counts,"rechecks":{}}
     })
 }
 
@@ -441,5 +454,20 @@ fn wazuh_translation_is_deterministic() {
     };
     let output = translate();
     assert_eq!(output, translate());
+    let policy = Policy::parse(&INPUT).unwrap();
+    let cases: Vec<Case> = serde_json::from_str(REQUESTS).unwrap();
+    let recommend = cases.iter().find(|case| case.id == "recommend").unwrap();
+    let (inputs, decision) = replay(&policy, recommend, 0);
+    let mut replayed = inputs["catalog"].as_array().unwrap().clone();
+    replayed.push(inputs["defaults"].clone());
+    let emitted: Vec<_> = output["documents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["document"].clone())
+        .collect();
+    assert_eq!(replayed, emitted);
+    assert_eq!(decision["action_type"], "block_address");
+    assert_eq!(decision["outcome"], "advise");
     artifact("translation.json", &output);
 }

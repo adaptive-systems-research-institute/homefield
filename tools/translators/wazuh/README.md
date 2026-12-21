@@ -10,7 +10,7 @@ policy ships with both options off. [Source defaults][settings]
 
 | Shipped action | Risk | Mode | Hourly cap | Confidence | Candidate or limit |
 | --- | --- | --- | ---: | ---: | --- |
-| `block_ip` | Low | Inherit | 20 | 85% | Permanent block. The shared `block_address` case binds a single synthetic address, with fleet-wide scope withheld. |
+| `block_ip` | Low | Inherit | 20 | 85% | Emitted as `block_address`, the shared request's action type, with one hourly counter. The fixture binds a single synthetic address and withholds fleet-wide scope. |
 | `firewall_drop` | Low | Inherit | 20 | 85% | Permanent block on a synthetic address. Agent and firewall verification bindings require qualification. |
 | `host_deny` | Low | Inherit | 20 | 85% | Persistent address denial. Host and account bindings require qualification. |
 | `isolate_host` | High | Supervised | 3 | 90% | A1 lock, permanent isolation candidate. Bounded requests fail closed until automatic undo is qualified. |
@@ -61,7 +61,9 @@ stays in the report as a difference or mapping gap. [Protected targets][protecti
 cargo test --offline --locked --no-default-features --test translation
 ```
 
-The tests replay the Homefield gate against in-memory snapshots. They
+The tests replay the emitted policy through the Homefield gate against
+in-memory snapshots. Supplemental cases use the same emitter with explicit
+synthetic changes to the policy. The tests
 validate the Appendix A documents and decisions, verify deterministic
 translation, and reject fixture reports at the native evidence boundary.
 No execution or estate write path participates.
