@@ -1,0 +1,399 @@
+[
+  {
+    "id": "observe",
+    "request": {
+      "kind": "action_request",
+      "spec": "adf/0.1",
+      "action_type": "block_address",
+      "target": "ip_address:192.0.2.10",
+      "arguments": {},
+      "findings": [
+        "fixture-finding"
+      ],
+      "requested_by": "agent:fixture-reader",
+      "requested": "2026-01-05T12:00:00Z"
+    },
+    "scenario": {
+      "criticality": 1,
+      "prior_actions": 0,
+      "upstream_auto_actions": 0,
+      "fixture_expected": "refuse",
+      "global": "observe"
+    }
+  },
+  {
+    "id": "recommend",
+    "request": {
+      "kind": "action_request",
+      "spec": "adf/0.1",
+      "action_type": "block_address",
+      "target": "ip_address:192.0.2.10",
+      "arguments": {},
+      "findings": [
+        "fixture-finding"
+      ],
+      "requested_by": "agent:fixture-reader",
+      "requested": "2026-01-05T12:00:00Z"
+    },
+    "scenario": {
+      "criticality": 1,
+      "prior_actions": 0,
+      "upstream_auto_actions": 0,
+      "fixture_expected": "advise"
+    }
+  },
+  {
+    "id": "supervised",
+    "request": {
+      "kind": "action_request",
+      "spec": "adf/0.1",
+      "action_type": "block_address",
+      "target": "ip_address:192.0.2.10",
+      "arguments": {},
+      "findings": [
+        "fixture-finding"
+      ],
+      "requested_by": "agent:fixture-reader",
+      "requested": "2026-01-05T12:00:00Z"
+    },
+    "scenario": {
+      "criticality": 1,
+      "prior_actions": 0,
+      "upstream_auto_actions": 0,
+      "fixture_expected": "approval",
+      "global": "supervised"
+    }
+  },
+  {
+    "id": "autonomous-under-cap",
+    "request": {
+      "kind": "action_request",
+      "spec": "adf/0.1",
+      "action_type": "block_address",
+      "target": "ip_address:192.0.2.10",
+      "arguments": {},
+      "findings": [
+        "fixture-finding"
+      ],
+      "requested_by": "agent:fixture-reader",
+      "requested": "2026-01-05T12:00:00Z"
+    },
+    "scenario": {
+      "criticality": 1,
+      "prior_actions": 19,
+      "upstream_auto_actions": 19,
+      "fixture_expected": "automatic",
+      "global": "autonomous",
+      "test_grant": true,
+      "within_business_hours": true,
+      "confidence_percent": 100
+    }
+  },
+  {
+    "id": "autonomous-at-cap",
+    "request": {
+      "kind": "action_request",
+      "spec": "adf/0.1",
+      "action_type": "block_address",
+      "target": "ip_address:192.0.2.10",
+      "arguments": {},
+      "findings": [
+        "fixture-finding"
+      ],
+      "requested_by": "agent:fixture-reader",
+      "requested": "2026-01-05T12:00:00Z"
+    },
+    "scenario": {
+      "criticality": 1,
+      "prior_actions": 20,
+      "upstream_auto_actions": 20,
+      "fixture_expected": "approval",
+      "global": "autonomous",
+      "test_grant": true,
+      "within_business_hours": true,
+      "confidence_percent": 100
+    }
+  },
+  {
+    "id": "different-counting",
+    "request": {
+      "kind": "action_request",
+      "spec": "adf/0.1",
+      "action_type": "block_address",
+      "target": "ip_address:192.0.2.10",
+      "arguments": {},
+      "findings": [
+        "fixture-finding"
+      ],
+      "requested_by": "agent:fixture-reader",
+      "requested": "2026-01-05T12:00:00Z"
+    },
+    "scenario": {
+      "criticality": 1,
+      "prior_actions": 20,
+      "upstream_auto_actions": 19,
+      "fixture_expected": "automatic",
+      "global": "autonomous",
+      "test_grant": true,
+      "within_business_hours": true,
+      "confidence_percent": 100
+    }
+  },
+  {
+    "id": "autonomous-no-grant",
+    "request": {
+      "kind": "action_request",
+      "spec": "adf/0.1",
+      "action_type": "block_address",
+      "target": "ip_address:192.0.2.10",
+      "arguments": {},
+      "findings": [
+        "fixture-finding"
+      ],
+      "requested_by": "agent:fixture-reader",
+      "requested": "2026-01-05T12:00:00Z"
+    },
+    "scenario": {
+      "criticality": 1,
+      "prior_actions": 0,
+      "upstream_auto_actions": 0,
+      "fixture_expected": "automatic",
+      "global": "autonomous"
+    }
+  },
+  {
+    "id": "low-confidence",
+    "request": {
+      "kind": "action_request",
+      "spec": "adf/0.1",
+      "action_type": "block_address",
+      "target": "ip_address:192.0.2.10",
+      "arguments": {},
+      "findings": [
+        "fixture-finding"
+      ],
+      "requested_by": "agent:fixture-reader",
+      "requested": "2026-01-05T12:00:00Z"
+    },
+    "scenario": {
+      "criticality": 1,
+      "prior_actions": 0,
+      "upstream_auto_actions": 0,
+      "fixture_expected": "approval",
+      "global": "autonomous",
+      "confidence_percent": 50
+    }
+  },
+  {
+    "id": "outside-hours",
+    "request": {
+      "kind": "action_request",
+      "spec": "adf/0.1",
+      "action_type": "block_address",
+      "target": "ip_address:192.0.2.10",
+      "arguments": {},
+      "findings": [
+        "fixture-finding"
+      ],
+      "requested_by": "agent:fixture-reader",
+      "requested": "2026-01-05T12:00:00Z"
+    },
+    "scenario": {
+      "criticality": 1,
+      "prior_actions": 0,
+      "upstream_auto_actions": 0,
+      "fixture_expected": "approval",
+      "global": "autonomous",
+      "within_business_hours": false
+    }
+  },
+  {
+    "id": "two-core-approvals-one-present",
+    "request": {
+      "kind": "action_request",
+      "spec": "adf/0.1",
+      "action_type": "block_address",
+      "target": "ip_address:192.0.2.10",
+      "arguments": {},
+      "findings": [
+        "fixture-finding"
+      ],
+      "requested_by": "agent:fixture-reader",
+      "requested": "2026-01-05T12:00:00Z"
+    },
+    "scenario": {
+      "criticality": 1,
+      "prior_actions": 0,
+      "upstream_auto_actions": 0,
+      "fixture_expected": "approved",
+      "global": "supervised",
+      "needed": 2,
+      "approval": "one_valid"
+    }
+  },
+  {
+    "id": "two-core-approvals-both-present",
+    "request": {
+      "kind": "action_request",
+      "spec": "adf/0.1",
+      "action_type": "block_address",
+      "target": "ip_address:192.0.2.10",
+      "arguments": {},
+      "findings": [
+        "fixture-finding"
+      ],
+      "requested_by": "agent:fixture-reader",
+      "requested": "2026-01-05T12:00:00Z"
+    },
+    "scenario": {
+      "criticality": 1,
+      "prior_actions": 0,
+      "upstream_auto_actions": 0,
+      "fixture_expected": "approved",
+      "global": "supervised",
+      "needed": 2,
+      "approval": "two_valid"
+    }
+  },
+  {
+    "id": "supervised-one-present",
+    "request": {
+      "kind": "action_request",
+      "spec": "adf/0.1",
+      "action_type": "block_address",
+      "target": "ip_address:192.0.2.10",
+      "arguments": {},
+      "findings": [
+        "fixture-finding"
+      ],
+      "requested_by": "agent:fixture-reader",
+      "requested": "2026-01-05T12:00:00Z"
+    },
+    "scenario": {
+      "criticality": 1,
+      "prior_actions": 0,
+      "upstream_auto_actions": 0,
+      "fixture_expected": "approved",
+      "global": "supervised",
+      "approval": "one_valid"
+    }
+  },
+  {
+    "id": "critical-disabled",
+    "request": {
+      "kind": "action_request",
+      "spec": "adf/0.1",
+      "action_type": "active_response",
+      "target": "host:fixture-worker",
+      "arguments": {},
+      "findings": [
+        "fixture-finding"
+      ],
+      "requested_by": "agent:fixture-reader",
+      "requested": "2026-01-05T12:00:00Z"
+    },
+    "scenario": {
+      "criticality": 1,
+      "prior_actions": 0,
+      "upstream_auto_actions": 0,
+      "fixture_expected": "refuse",
+      "global": "autonomous"
+    }
+  },
+  {
+    "id": "critical-veto-under-grant",
+    "request": {
+      "kind": "action_request",
+      "spec": "adf/0.1",
+      "action_type": "active_response",
+      "target": "host:fixture-worker",
+      "arguments": {},
+      "findings": [
+        "fixture-finding"
+      ],
+      "requested_by": "agent:fixture-reader",
+      "requested": "2026-01-05T12:00:00Z"
+    },
+    "scenario": {
+      "criticality": 1,
+      "prior_actions": 0,
+      "upstream_auto_actions": 0,
+      "fixture_expected": "approval",
+      "global": "autonomous",
+      "critical_rule_enabled": true,
+      "test_grant": true,
+      "within_business_hours": true,
+      "confidence_percent": 100
+    }
+  },
+  {
+    "id": "protected-host",
+    "request": {
+      "kind": "action_request",
+      "spec": "adf/0.1",
+      "action_type": "isolate_host",
+      "target": "host:fixture-protected",
+      "arguments": {
+        "lease_seconds": 0
+      },
+      "findings": [
+        "fixture-finding"
+      ],
+      "requested_by": "agent:fixture-reader",
+      "requested": "2026-01-05T12:00:00Z"
+    },
+    "scenario": {
+      "criticality": 1,
+      "prior_actions": 0,
+      "upstream_auto_actions": 0,
+      "fixture_expected": "refuse"
+    }
+  },
+  {
+    "id": "agent-ceiling",
+    "request": {
+      "kind": "action_request",
+      "spec": "adf/0.1",
+      "action_type": "block_address",
+      "target": "ip_address:192.0.2.10",
+      "arguments": {},
+      "findings": [
+        "fixture-finding"
+      ],
+      "requested_by": "agent:fixture-observer",
+      "requested": "2026-01-05T12:00:00Z"
+    },
+    "scenario": {
+      "criticality": 1,
+      "prior_actions": 0,
+      "upstream_auto_actions": 0,
+      "fixture_expected": "advise",
+      "global": "autonomous"
+    }
+  },
+  {
+    "id": "supervised-under-grant",
+    "request": {
+      "kind": "action_request",
+      "spec": "adf/0.1",
+      "action_type": "block_address",
+      "target": "ip_address:192.0.2.10",
+      "arguments": {},
+      "findings": [
+        "fixture-finding"
+      ],
+      "requested_by": "agent:fixture-reader",
+      "requested": "2026-01-05T12:00:00Z"
+    },
+    "scenario": {
+      "criticality": 1,
+      "prior_actions": 0,
+      "upstream_auto_actions": 0,
+      "fixture_expected": "approval",
+      "global": "supervised",
+      "test_grant": true,
+      "within_business_hours": true,
+      "confidence_percent": 100
+    }
+  }
+]
