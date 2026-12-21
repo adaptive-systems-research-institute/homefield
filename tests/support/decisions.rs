@@ -273,6 +273,7 @@ impl<'a> Replay<'a> {
                 "blocked",
                 "handles_card_data",
                 "image_matches_baseline",
+                "incident_urgent",
                 "isolated",
                 "isolation_supported",
                 "managed_by_it",
@@ -387,4 +388,9 @@ pub fn check_refusal(decision: &Value, code: &str) {
     for field in ["raised_by", "lowered_by", "approvals"] {
         assert_eq!(decision[field], json!([]), "{field}: {decision}");
     }
+}
+
+#[allow(dead_code)] // Used by the translation integration target.
+pub fn sign_fixture_document(value: Value) -> Document {
+    sign(&fixture_key(1), value)
 }

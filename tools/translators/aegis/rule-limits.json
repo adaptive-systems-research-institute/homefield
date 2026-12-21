@@ -1,0 +1,14 @@
+{
+  "policies/default.rego#tier": {"kind":"unrepresentable","reason":"The shipped action overrides are empty. Resolve the native default tier explicitly for each mapped action."},
+  "policies/default.rego#auto": {"kind":"unrepresentable","reason":"A native auto tier alone supplies neither a core action profile nor scoped authority."},
+  "policies/examples/auto_contain_service_principals.rego#urgent_containment": {"kind":"unrepresentable","reason":"The corpus lacks a verified incident severity, service-principal target and connector action profiles. No unattended authority is emitted."},
+  "policies/examples/contain_first_with_timed_revert.rego#contain_first_other_actions": {"kind":"unrepresentable","reason":"Disable-user, disable-service-principal, address and custom friction actions require their own target, effect and undo profiles. Only synthetic host isolation is mapped."},
+  "policies/examples/contain_first_with_timed_revert.rego#has_short_revert_other_lengths": {"kind":"unrepresentable","reason":"The native numeric interval is not a request-time core lease. Each supported duration needs its own catalog entry. This fixture implements 600 seconds."},
+  "policies/examples/maintenance_window.rego#in_maintenance_window": {"kind":"unrepresentable","reason":"Core cannot compare the source request timestamp to a dynamic environment interval. An operator can apply a scoped restriction for a planned window."},
+  "policies/examples/protected_entities.rego#list_is_loaded": {"kind":"unrepresentable","reason":"Typed targets and verified inventory are needed to bind connector entity IDs. An unresolved list cannot authorize a change."},
+  "policies/examples/protected_entities.rego#target_is_protected": {"kind":"unrepresentable","reason":"A core protected predicate caps autonomy at A1. The source can deny protected writes outright and requires an exact entity mapping."},
+  "policies/examples/protected_entities.rego#requester_can_override": {"kind":"extension","item":"L4","reason":"The incident-commander exception needs trusted requester role and origin. Core emits no exception."},
+  "examples/offline-demo/policies/approval-rehearsal.rego#rehearsed": {"kind":"unrepresentable","reason":"A distinct non-mutating rehearsal action could be capped at A1. This corpus has no dry-run service-principal action."},
+  "deploy/compose/aegis.toml#approval.four_eyes": {"kind":"unrepresentable","reason":"The synthetic agent differs from the named approver. Core permits human self-approval, so the mapping cannot implement general four-eyes for human requesters."},
+  "origin": {"kind":"extension","item":"L4","reason":"A connector-origin or playbook/model distinction needs trusted origin metadata. No origin grants are emitted."}
+}
