@@ -1,0 +1,341 @@
+{
+  "documents": [
+    {
+      "document": {
+        "kind": "action_type",
+        "spec": "adf/0.1",
+        "id": "block_address",
+        "verb": "deny",
+        "target": "ip_address",
+        "arguments": {},
+        "function": "isolate",
+        "technique": "Inbound Traffic Filtering",
+        "preconditions": [
+          "resource.address.isInRange(ip(\"192.0.2.0/24\"))",
+          "resource.kodeblue_dependency_clear",
+          "resource.kodeblue_capacity"
+        ],
+        "effect": "The selected host refuses traffic from this address.",
+        "changes_state": true,
+        "reversibility": {
+          "restore": "partial",
+          "persistence": "until_undone",
+          "undo": "unblock_address",
+          "undo_effort": "procedure",
+          "undo_window": "none",
+          "tested_on": []
+        },
+        "preparation": [],
+        "disruption": "outside",
+        "destroys_value": false,
+        "no_value_for": [],
+        "loss_while_in_force": "Traffic from the address cannot reach the host.",
+        "residue": [],
+        "reach": "target",
+        "reach_count": null,
+        "verification": null,
+        "unverifiable": "The offline fixture has no firewall reader.",
+        "lease": "none",
+        "rate_limit": 4,
+        "fallback": null,
+        "on_adf_failure": "hold",
+        "replaces": null,
+        "signatures": [
+          {
+            "signer": "person:owner",
+            "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAADYWRmAAAAAAAAAAZzaGE1MTIAAABTAAAAC3NzaC1lZDI1NTE5\nAAAAQB20zDhZcApStvZjcE2lbf29LOd2IabNnjCgzTmJlfpSRTQv/H+K5x4USA1ze1fAJG\nLj1+LHutNeSDcKaMenHgk=\n-----END SSH SIGNATURE-----\n"
+          }
+        ]
+      },
+      "source_rules": {
+        "document": [
+          "internal/blue/respond/infra.go",
+          "internal/blue/respond/respond.go",
+          "internal/blue/respond/rules.go"
+        ]
+      }
+    },
+    {
+      "document": {
+        "kind": "defaults",
+        "spec": "adf/0.1",
+        "signatures_needed": 1,
+        "decision_valid_for": "5m",
+        "bands": {
+          "short_lease": "15m",
+          "small_reach": 1,
+          "wide_reach": 25
+        },
+        "matrix": {
+          "low": {
+            "mechanical": "A0",
+            "corroborated": "A0",
+            "single": "A0"
+          },
+          "moderate": {
+            "mechanical": "A0",
+            "corroborated": "A0",
+            "single": "A0"
+          },
+          "high": {
+            "mechanical": "A0",
+            "corroborated": "A0",
+            "single": "A0"
+          }
+        },
+        "approval": {
+          "low": {
+            "approvers": [
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline": "30m"
+          },
+          "moderate": {
+            "approvers": [
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline": "30m"
+          },
+          "high": {
+            "approvers": [
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline": "30m"
+          }
+        },
+        "record_copy": null,
+        "locks": [],
+        "protected": [],
+        "replaces": null,
+        "signatures": [
+          {
+            "signer": "person:owner",
+            "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAADYWRmAAAAAAAAAAZzaGE1MTIAAABTAAAAC3NzaC1lZDI1NTE5\nAAAAQMAW60ru6VMy4b+7TDKxjjIw/FTfnrBVa+SxxlhazlB1SRkd7/5u7Omz+x+HEeGoNM\nlNHqomMLVS4M+6PG8dbQE=\n-----END SSH SIGNATURE-----\n"
+          }
+        ]
+      },
+      "source_rules": {
+        "document": [
+          "docs/hub.md",
+          "internal/blue/respond/respond.go",
+          "internal/blue/respond/rules.go"
+        ]
+      }
+    },
+    {
+      "document": {
+        "kind": "defaults",
+        "spec": "adf/0.1",
+        "signatures_needed": 1,
+        "decision_valid_for": "5m",
+        "bands": {
+          "short_lease": "15m",
+          "small_reach": 1,
+          "wide_reach": 25
+        },
+        "matrix": {
+          "low": {
+            "mechanical": "A1",
+            "corroborated": "A1",
+            "single": "A1"
+          },
+          "moderate": {
+            "mechanical": "A1",
+            "corroborated": "A1",
+            "single": "A1"
+          },
+          "high": {
+            "mechanical": "A1",
+            "corroborated": "A1",
+            "single": "A1"
+          }
+        },
+        "approval": {
+          "low": {
+            "approvers": [
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline": "30m"
+          },
+          "moderate": {
+            "approvers": [
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline": "30m"
+          },
+          "high": {
+            "approvers": [
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline": "30m"
+          }
+        },
+        "record_copy": null,
+        "locks": [],
+        "protected": [],
+        "replaces": null,
+        "signatures": [
+          {
+            "signer": "person:owner",
+            "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAADYWRmAAAAAAAAAAZzaGE1MTIAAABTAAAAC3NzaC1lZDI1NTE5\nAAAAQHEFIYTtH4exocCEbBYs7WutXQHCxt24j/+DnMg4CFEP8H0TC9+XZL0USqGSH3C8tw\n1FP0GxNI68lRruNeTnPAA=\n-----END SSH SIGNATURE-----\n"
+          }
+        ]
+      },
+      "source_rules": {
+        "document": [
+          "docs/hub.md",
+          "internal/blue/respond/respond.go",
+          "internal/blue/respond/rules.go"
+        ]
+      }
+    },
+    {
+      "document": {
+        "kind": "defaults",
+        "spec": "adf/0.1",
+        "signatures_needed": 1,
+        "decision_valid_for": "5m",
+        "bands": {
+          "short_lease": "15m",
+          "small_reach": 1,
+          "wide_reach": 25
+        },
+        "matrix": {
+          "low": {
+            "mechanical": "A0",
+            "corroborated": "A0",
+            "single": "A0"
+          },
+          "moderate": {
+            "mechanical": "A0",
+            "corroborated": "A0",
+            "single": "A0"
+          },
+          "high": {
+            "mechanical": "A0",
+            "corroborated": "A0",
+            "single": "A0"
+          }
+        },
+        "approval": {
+          "low": {
+            "approvers": [
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline": "30m"
+          },
+          "moderate": {
+            "approvers": [
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline": "30m"
+          },
+          "high": {
+            "approvers": [
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline": "30m"
+          }
+        },
+        "record_copy": null,
+        "locks": [],
+        "protected": [],
+        "replaces": null,
+        "signatures": [
+          {
+            "signer": "person:owner",
+            "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgiojj3XQJ8ZX9UtstPLpdcspnCb\n8dlBIb83SIAbQPb1wAAAADYWRmAAAAAAAAAAZzaGE1MTIAAABTAAAAC3NzaC1lZDI1NTE5\nAAAAQMAW60ru6VMy4b+7TDKxjjIw/FTfnrBVa+SxxlhazlB1SRkd7/5u7Omz+x+HEeGoNM\nlNHqomMLVS4M+6PG8dbQE=\n-----END SSH SIGNATURE-----\n"
+          }
+        ]
+      },
+      "source_rules": {
+        "document": [
+          "docs/hub.md",
+          "internal/blue/respond/respond.go",
+          "internal/blue/respond/rules.go"
+        ]
+      }
+    }
+  ],
+  "gaps": {
+    "detection-filter": {
+      "kind": "extension",
+      "item": "L12",
+      "reason": "Keep the source detection and withhold the unattended grant until its detection and target binding can be verified."
+    },
+    "disable_ssh_key": {
+      "kind": "unrepresentable",
+      "reason": "Requires local account and protected-key checks. This mapping supplies no SSH key action."
+    },
+    "disposition": {
+      "kind": "extension",
+      "item": "L9",
+      "reason": "Closing contained findings or expiring benign allow rules requires disposition policy."
+    },
+    "fleet-layers": {
+      "kind": "extension",
+      "item": "L7",
+      "reason": "Flatten a reviewed host and fleet snapshot. Core has no source layering or hub delegation."
+    },
+    "host-and-rule-caps": {
+      "kind": "unrepresentable",
+      "reason": "Core counts each action type across the estate. The source counts all actions per host and counts each standing rule separately."
+    },
+    "kill_process": {
+      "kind": "unrepresentable",
+      "reason": "Requires live process identity and binary preservation. This mapping supplies no process action."
+    },
+    "lock_user": {
+      "kind": "unrepresentable",
+      "reason": "Requires guarded local account resolution. This mapping supplies no account action."
+    },
+    "origin": {
+      "kind": "extension",
+      "item": "L4",
+      "reason": "Core cannot use verified monitor, rule or agent dispatch origin as a condition."
+    },
+    "proposal": {
+      "kind": "extension",
+      "item": "L8",
+      "reason": "Incident citations and approval of a proposed rule need proposal state and provenance."
+    },
+    "quarantine_file": {
+      "kind": "unrepresentable",
+      "reason": "Requires path containment, safe path resolution and administrator-key protection. The Core fact model does not verify these filesystem checks."
+    },
+    "stop_unit": {
+      "kind": "unrepresentable",
+      "reason": "Requires normalized unit names and protected-unit matching. This mapping supplies no unit action."
+    }
+  },
+  "withheld_grant": {
+    "draft": {
+      "kind": "grant",
+      "spec": "adf/0.1",
+      "id": "fixture-address-rule",
+      "state": "proposed",
+      "signers": [
+        "person:owner"
+      ],
+      "signatures": [],
+      "expires": "2026-01-07T11:00:00Z",
+      "scope": "resource.address.isInRange(ip(\"192.0.2.0/24\"))",
+      "action_types": [
+        "block_address"
+      ],
+      "level": "A3",
+      "highest_band": "moderate"
+    },
+    "detection": "fixture.repeated-failed-login",
+    "source": "internal/blue/respond/rules.go"
+  }
+}
