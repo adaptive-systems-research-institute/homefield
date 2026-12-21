@@ -51,11 +51,11 @@ pub fn recheck_answers(state: &State) -> BTreeMap<String, SensingAnswer> {
         .collect()
 }
 
-fn fixture_key(seed: u8) -> PrivateKey {
+pub fn fixture_key(seed: u8) -> PrivateKey {
     PrivateKey::new(Ed25519Keypair::from_seed(&[seed; 32]).into(), "").unwrap()
 }
 
-fn sign(key: &PrivateKey, mut value: Value) -> Document {
+pub fn sign(key: &PrivateKey, mut value: Value) -> Document {
     let canonical = canonical_document(&value).unwrap();
     let signature = key
         .sign("adf", HashAlg::Sha512, canonical.as_bytes())
@@ -274,6 +274,8 @@ impl<'a> Replay<'a> {
                 "handles_card_data",
                 "image_matches_baseline",
                 "isolated",
+                "kodeblue_capacity",
+                "kodeblue_dependency_clear",
                 "isolation_supported",
                 "managed_by_it",
                 "message_absent",

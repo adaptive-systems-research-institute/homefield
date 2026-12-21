@@ -1,0 +1,332 @@
+[
+  {
+    "id": "host-at-cap",
+    "request": {
+      "kind": "action_request",
+      "spec": "adf/0.1",
+      "action_type": "block_address",
+      "target": "ip_address:192.0.2.10",
+      "arguments": {},
+      "findings": [
+        "fixture-finding"
+      ],
+      "requested_by": "agent:fixture-reader",
+      "requested": "2026-01-05T12:00:00Z"
+    },
+    "scenario": {
+      "criticality": 1,
+      "evidence_strength": "corroborated",
+      "dependency_read": "healthy",
+      "prior_actions": 4,
+      "approval": "none",
+      "policy_changed_at_dispatch": false,
+      "target_changed_before_expiry": false,
+      "host": "one",
+      "origin": "rule",
+      "host_actions": 5,
+      "rule_actions": 1,
+      "detection": "fixture.repeated-failed-login",
+      "decision_time": "2026-01-05T12:00:00Z"
+    }
+  },
+  {
+    "id": "host-under-cap",
+    "request": {
+      "kind": "action_request",
+      "spec": "adf/0.1",
+      "action_type": "block_address",
+      "target": "ip_address:192.0.2.10",
+      "arguments": {},
+      "findings": [
+        "fixture-finding"
+      ],
+      "requested_by": "agent:fixture-reader",
+      "requested": "2026-01-05T12:00:00Z"
+    },
+    "scenario": {
+      "criticality": 1,
+      "evidence_strength": "corroborated",
+      "dependency_read": "healthy",
+      "prior_actions": 4,
+      "approval": "none",
+      "policy_changed_at_dispatch": false,
+      "target_changed_before_expiry": false,
+      "host": "two",
+      "origin": "rule",
+      "host_actions": 1,
+      "rule_actions": 1,
+      "detection": "fixture.repeated-failed-login",
+      "decision_time": "2026-01-05T12:00:00Z"
+    }
+  },
+  {
+    "id": "rule-at-cap",
+    "request": {
+      "kind": "action_request",
+      "spec": "adf/0.1",
+      "action_type": "block_address",
+      "target": "ip_address:192.0.2.10",
+      "arguments": {},
+      "findings": [
+        "fixture-finding"
+      ],
+      "requested_by": "agent:fixture-reader",
+      "requested": "2026-01-05T12:00:00Z"
+    },
+    "scenario": {
+      "criticality": 1,
+      "evidence_strength": "corroborated",
+      "dependency_read": "healthy",
+      "prior_actions": 2,
+      "approval": "none",
+      "policy_changed_at_dispatch": false,
+      "target_changed_before_expiry": false,
+      "host": "two",
+      "origin": "rule",
+      "host_actions": 2,
+      "rule_actions": 2,
+      "detection": "fixture.repeated-failed-login",
+      "decision_time": "2026-01-05T12:00:00Z"
+    }
+  },
+  {
+    "id": "live-gateway",
+    "request": {
+      "kind": "action_request",
+      "spec": "adf/0.1",
+      "action_type": "block_address",
+      "target": "ip_address:192.0.2.10",
+      "arguments": {},
+      "findings": [
+        "fixture-finding"
+      ],
+      "requested_by": "agent:fixture-reader",
+      "requested": "2026-01-05T12:00:00Z"
+    },
+    "scenario": {
+      "criticality": 1,
+      "evidence_strength": "corroborated",
+      "dependency_read": "protected",
+      "prior_actions": 1,
+      "approval": "none",
+      "policy_changed_at_dispatch": false,
+      "target_changed_before_expiry": false,
+      "host": "two",
+      "origin": "rule",
+      "host_actions": 1,
+      "rule_actions": 1,
+      "detection": "fixture.repeated-failed-login",
+      "decision_time": "2026-01-05T12:00:00Z"
+    }
+  },
+  {
+    "id": "dependency-unreadable",
+    "request": {
+      "kind": "action_request",
+      "spec": "adf/0.1",
+      "action_type": "block_address",
+      "target": "ip_address:192.0.2.10",
+      "arguments": {},
+      "findings": [
+        "fixture-finding"
+      ],
+      "requested_by": "agent:fixture-reader",
+      "requested": "2026-01-05T12:00:00Z"
+    },
+    "scenario": {
+      "criticality": 1,
+      "evidence_strength": "corroborated",
+      "dependency_read": "unreadable",
+      "prior_actions": 1,
+      "approval": "none",
+      "policy_changed_at_dispatch": false,
+      "target_changed_before_expiry": false,
+      "host": "two",
+      "origin": "rule",
+      "host_actions": 1,
+      "rule_actions": 1,
+      "detection": "fixture.repeated-failed-login",
+      "decision_time": "2026-01-05T12:00:00Z"
+    }
+  },
+  {
+    "id": "mode-off",
+    "request": {
+      "kind": "action_request",
+      "spec": "adf/0.1",
+      "action_type": "block_address",
+      "target": "ip_address:192.0.2.10",
+      "arguments": {},
+      "findings": [
+        "fixture-finding"
+      ],
+      "requested_by": "agent:fixture-reader",
+      "requested": "2026-01-05T12:00:00Z"
+    },
+    "scenario": {
+      "criticality": 1,
+      "evidence_strength": "corroborated",
+      "dependency_read": "healthy",
+      "prior_actions": 0,
+      "approval": "none",
+      "policy_changed_at_dispatch": false,
+      "target_changed_before_expiry": false,
+      "host": "disabled",
+      "origin": "agent",
+      "host_actions": 0,
+      "rule_actions": 0,
+      "detection": "fixture.repeated-failed-login",
+      "decision_time": "2026-01-05T12:00:00Z"
+    }
+  },
+  {
+    "id": "mode-recommend",
+    "request": {
+      "kind": "action_request",
+      "spec": "adf/0.1",
+      "action_type": "block_address",
+      "target": "ip_address:192.0.2.10",
+      "arguments": {},
+      "findings": [
+        "fixture-finding"
+      ],
+      "requested_by": "agent:fixture-reader",
+      "requested": "2026-01-05T12:00:00Z"
+    },
+    "scenario": {
+      "criticality": 1,
+      "evidence_strength": "corroborated",
+      "dependency_read": "healthy",
+      "prior_actions": 0,
+      "approval": "none",
+      "policy_changed_at_dispatch": false,
+      "target_changed_before_expiry": false,
+      "host": "review",
+      "origin": "agent",
+      "host_actions": 0,
+      "rule_actions": 0,
+      "detection": "fixture.repeated-failed-login",
+      "decision_time": "2026-01-05T12:00:00Z"
+    }
+  },
+  {
+    "id": "mode-contain",
+    "request": {
+      "kind": "action_request",
+      "spec": "adf/0.1",
+      "action_type": "block_address",
+      "target": "ip_address:192.0.2.10",
+      "arguments": {},
+      "findings": [
+        "fixture-finding"
+      ],
+      "requested_by": "agent:fixture-reader",
+      "requested": "2026-01-05T12:00:00Z"
+    },
+    "scenario": {
+      "criticality": 1,
+      "evidence_strength": "corroborated",
+      "dependency_read": "healthy",
+      "prior_actions": 0,
+      "approval": "none",
+      "policy_changed_at_dispatch": false,
+      "target_changed_before_expiry": false,
+      "host": "two",
+      "origin": "agent",
+      "host_actions": 0,
+      "rule_actions": 0,
+      "detection": "fixture.repeated-failed-login",
+      "decision_time": "2026-01-05T12:00:00Z"
+    }
+  },
+  {
+    "id": "rule-in-recommend",
+    "request": {
+      "kind": "action_request",
+      "spec": "adf/0.1",
+      "action_type": "block_address",
+      "target": "ip_address:192.0.2.10",
+      "arguments": {},
+      "findings": [
+        "fixture-finding"
+      ],
+      "requested_by": "agent:fixture-reader",
+      "requested": "2026-01-05T12:00:00Z"
+    },
+    "scenario": {
+      "criticality": 1,
+      "evidence_strength": "corroborated",
+      "dependency_read": "healthy",
+      "prior_actions": 0,
+      "approval": "none",
+      "policy_changed_at_dispatch": false,
+      "target_changed_before_expiry": false,
+      "host": "review",
+      "origin": "rule",
+      "host_actions": 0,
+      "rule_actions": 0,
+      "detection": "fixture.repeated-failed-login",
+      "decision_time": "2026-01-05T12:00:00Z"
+    }
+  },
+  {
+    "id": "nonmatching-detection",
+    "request": {
+      "kind": "action_request",
+      "spec": "adf/0.1",
+      "action_type": "block_address",
+      "target": "ip_address:192.0.2.10",
+      "arguments": {},
+      "findings": [
+        "fixture-finding"
+      ],
+      "requested_by": "agent:fixture-reader",
+      "requested": "2026-01-05T12:00:00Z"
+    },
+    "scenario": {
+      "criticality": 1,
+      "evidence_strength": "corroborated",
+      "dependency_read": "healthy",
+      "prior_actions": 0,
+      "approval": "none",
+      "policy_changed_at_dispatch": false,
+      "target_changed_before_expiry": false,
+      "host": "two",
+      "origin": "rule",
+      "host_actions": 0,
+      "rule_actions": 0,
+      "detection": "fixture.other",
+      "decision_time": "2026-01-05T12:00:00Z"
+    }
+  },
+  {
+    "id": "rule-expired",
+    "request": {
+      "kind": "action_request",
+      "spec": "adf/0.1",
+      "action_type": "block_address",
+      "target": "ip_address:192.0.2.10",
+      "arguments": {},
+      "findings": [
+        "fixture-finding"
+      ],
+      "requested_by": "agent:fixture-reader",
+      "requested": "2026-01-05T12:00:00Z"
+    },
+    "scenario": {
+      "criticality": 1,
+      "evidence_strength": "corroborated",
+      "dependency_read": "healthy",
+      "prior_actions": 0,
+      "approval": "none",
+      "policy_changed_at_dispatch": false,
+      "target_changed_before_expiry": false,
+      "host": "two",
+      "origin": "rule",
+      "host_actions": 0,
+      "rule_actions": 0,
+      "detection": "fixture.repeated-failed-login",
+      "decision_time": "2026-01-07T11:00:00Z"
+    }
+  }
+]
