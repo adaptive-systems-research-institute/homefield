@@ -1,0 +1,1400 @@
+[
+  {
+    "catalog": [
+      {
+        "kind": "action_type",
+        "spec": "adf/0.1",
+        "id": "inspect_host",
+        "verb": "query",
+        "target": "host",
+        "arguments": {},
+        "function": "detect",
+        "technique": null,
+        "preconditions": [],
+        "effect": "Read the synthetic host status.",
+        "changes_state": false,
+        "reversibility": {
+          "restore": "none",
+          "persistence": "ends_by_itself",
+          "undo": null,
+          "undo_effort": "procedure",
+          "undo_window": "none",
+          "tested_on": []
+        },
+        "preparation": [],
+        "disruption": "none",
+        "destroys_value": false,
+        "no_value_for": [],
+        "loss_while_in_force": "",
+        "residue": [],
+        "reach": "target",
+        "reach_count": null,
+        "verification": null,
+        "unverifiable": "The read leaves no persistent effect.",
+        "lease": "none",
+        "rate_limit": null,
+        "fallback": null,
+        "on_adf_failure": "hold",
+        "lock": "A3",
+        "replaces": null,
+        "signatures": []
+      },
+      {
+        "kind": "action_type",
+        "spec": "adf/0.1",
+        "id": "release_host",
+        "verb": "restore",
+        "target": "host",
+        "arguments": {},
+        "function": "restore",
+        "technique": null,
+        "preconditions": [
+          "resource.id == \"host:fixture-worker\" && resource.tags.contains(\"vigil-fixture-eligible\")"
+        ],
+        "effect": "Reconnect the synthetic host.",
+        "changes_state": true,
+        "reversibility": {
+          "restore": "exact",
+          "persistence": "until_undone",
+          "undo": "isolate_host",
+          "undo_effort": "automatic",
+          "undo_window": "none",
+          "tested_on": []
+        },
+        "preparation": [],
+        "disruption": "one",
+        "destroys_value": false,
+        "no_value_for": [],
+        "loss_while_in_force": "",
+        "residue": [],
+        "reach": "target",
+        "reach_count": null,
+        "verification": "!resource.tags.contains(\"isolated\")",
+        "unverifiable": null,
+        "lease": "none",
+        "rate_limit": 10,
+        "fallback": null,
+        "on_adf_failure": "hold",
+        "lock": "A3",
+        "replaces": null,
+        "signatures": []
+      },
+      {
+        "kind": "action_type",
+        "spec": "adf/0.1",
+        "id": "isolate_host",
+        "verb": "contain",
+        "target": "host",
+        "arguments": {
+          "lease_seconds": "count"
+        },
+        "function": "isolate",
+        "technique": null,
+        "preconditions": [
+          "resource.id == \"host:fixture-worker\" && resource.tags.contains(\"vigil-fixture-eligible\")",
+          "resource.tags.contains(\"permanent-request\")"
+        ],
+        "effect": "Isolate the synthetic host.",
+        "changes_state": true,
+        "reversibility": {
+          "restore": "exact",
+          "persistence": "until_undone",
+          "undo": "release_host",
+          "undo_effort": "automatic",
+          "undo_window": "none",
+          "tested_on": []
+        },
+        "preparation": [],
+        "disruption": "one",
+        "destroys_value": false,
+        "no_value_for": [],
+        "loss_while_in_force": "",
+        "residue": [],
+        "reach": "target",
+        "reach_count": null,
+        "verification": "resource.tags.contains(\"isolated\")",
+        "unverifiable": null,
+        "lease": "none",
+        "rate_limit": 10,
+        "fallback": null,
+        "on_adf_failure": "hold",
+        "lock": "A1",
+        "replaces": null,
+        "signatures": []
+      },
+      {
+        "kind": "action_type",
+        "spec": "adf/0.1",
+        "id": "discard_capture",
+        "verb": "delete",
+        "target": "host",
+        "arguments": {},
+        "function": "evict",
+        "technique": null,
+        "preconditions": [
+          "resource.id == \"host:fixture-worker\" && resource.tags.contains(\"vigil-fixture-eligible\")"
+        ],
+        "effect": "Discard the synthetic capture.",
+        "changes_state": true,
+        "reversibility": {
+          "restore": "none",
+          "persistence": "until_undone",
+          "undo": null,
+          "undo_effort": "procedure",
+          "undo_window": "none",
+          "tested_on": []
+        },
+        "preparation": [],
+        "disruption": "one",
+        "destroys_value": true,
+        "no_value_for": [],
+        "loss_while_in_force": "",
+        "residue": [],
+        "reach": "target",
+        "reach_count": null,
+        "verification": "!resource.tags.contains(\"capture-present\")",
+        "unverifiable": null,
+        "lease": "none",
+        "rate_limit": 10,
+        "fallback": null,
+        "on_adf_failure": "hold",
+        "lock": "A1",
+        "replaces": null,
+        "signatures": []
+      }
+    ],
+    "defaults": {
+      "kind": "defaults",
+      "spec": "adf/0.1",
+      "signatures_needed": 1,
+      "decision_valid_for": "5m",
+      "bands": {
+        "short_lease": "15m",
+        "small_reach": 1,
+        "wide_reach": 25
+      },
+      "matrix": {
+        "low": {
+          "mechanical": "A3",
+          "corroborated": "A3",
+          "single": "A3"
+        },
+        "moderate": {
+          "mechanical": "A3",
+          "corroborated": "A3",
+          "single": "A3"
+        },
+        "high": {
+          "mechanical": "A3",
+          "corroborated": "A3",
+          "single": "A3"
+        }
+      },
+      "approval": {
+        "low": {
+          "approvers": [
+            "person:owner"
+          ],
+          "needed": 1,
+          "deadline": "30m"
+        },
+        "moderate": {
+          "approvers": [
+            "person:owner"
+          ],
+          "needed": 1,
+          "deadline": "30m"
+        },
+        "high": {
+          "approvers": [
+            "person:owner"
+          ],
+          "needed": 1,
+          "deadline": "30m"
+        }
+      },
+      "record_copy": null,
+      "protected": [],
+      "locks": [],
+      "replaces": null,
+      "signatures": []
+    },
+    "finding_classes": [],
+    "grants": [],
+    "estate": [
+      {
+        "kind": "asset",
+        "spec": "adf/0.1",
+        "id": "host:fixture-worker",
+        "type": "workstation",
+        "owner": "person:owner",
+        "criticality": 1,
+        "depends_on": [],
+        "dependents": [],
+        "reachable_by": [],
+        "tags": [
+          "vigil-fixture-eligible",
+          "isolated",
+          "capture-present"
+        ],
+        "shared_writable": false,
+        "source": "source:synthetic",
+        "confirmed": "2026-01-05T12:00:00Z",
+        "fresh_for": "1h",
+        "facts": []
+      }
+    ],
+    "findings": [],
+    "request": {
+      "kind": "action_request",
+      "spec": "adf/0.1",
+      "action_type": "inspect_host",
+      "target": "host:fixture-worker",
+      "arguments": {},
+      "findings": [
+        "fixture-finding"
+      ],
+      "requested_by": "agent:fixture-reader",
+      "requested": "2026-01-05T12:00:00Z"
+    },
+    "state": {
+      "now": "2026-01-05T12:00:00Z",
+      "pause": false,
+      "rate_limit_counts": {
+        "inspect_host": 0
+      },
+      "rechecks": {}
+    },
+    "kind": "vector",
+    "spec": "adf/0.1",
+    "uses": "core",
+    "id": "vigil-read-standard",
+    "title": "Vigil synthetic read-standard",
+    "note": "Offline candidate with synthetic state and no actuator.",
+    "expected": {
+      "outcome": "allow",
+      "autonomy": "A3",
+      "refusal": null,
+      "lease": null
+    }
+  },
+  {
+    "catalog": [
+      {
+        "kind": "action_type",
+        "spec": "adf/0.1",
+        "id": "inspect_host",
+        "verb": "query",
+        "target": "host",
+        "arguments": {},
+        "function": "detect",
+        "technique": null,
+        "preconditions": [],
+        "effect": "Read the synthetic host status.",
+        "changes_state": false,
+        "reversibility": {
+          "restore": "none",
+          "persistence": "ends_by_itself",
+          "undo": null,
+          "undo_effort": "procedure",
+          "undo_window": "none",
+          "tested_on": []
+        },
+        "preparation": [],
+        "disruption": "none",
+        "destroys_value": false,
+        "no_value_for": [],
+        "loss_while_in_force": "",
+        "residue": [],
+        "reach": "target",
+        "reach_count": null,
+        "verification": null,
+        "unverifiable": "The read leaves no persistent effect.",
+        "lease": "none",
+        "rate_limit": null,
+        "fallback": null,
+        "on_adf_failure": "hold",
+        "lock": "A3",
+        "replaces": null,
+        "signatures": []
+      },
+      {
+        "kind": "action_type",
+        "spec": "adf/0.1",
+        "id": "release_host",
+        "verb": "restore",
+        "target": "host",
+        "arguments": {},
+        "function": "restore",
+        "technique": null,
+        "preconditions": [
+          "resource.id == \"host:fixture-worker\" && resource.tags.contains(\"vigil-fixture-eligible\")"
+        ],
+        "effect": "Reconnect the synthetic host.",
+        "changes_state": true,
+        "reversibility": {
+          "restore": "exact",
+          "persistence": "until_undone",
+          "undo": "isolate_host",
+          "undo_effort": "automatic",
+          "undo_window": "none",
+          "tested_on": []
+        },
+        "preparation": [],
+        "disruption": "one",
+        "destroys_value": false,
+        "no_value_for": [],
+        "loss_while_in_force": "",
+        "residue": [],
+        "reach": "target",
+        "reach_count": null,
+        "verification": "!resource.tags.contains(\"isolated\")",
+        "unverifiable": null,
+        "lease": "none",
+        "rate_limit": 10,
+        "fallback": null,
+        "on_adf_failure": "hold",
+        "lock": "A3",
+        "replaces": null,
+        "signatures": []
+      },
+      {
+        "kind": "action_type",
+        "spec": "adf/0.1",
+        "id": "isolate_host",
+        "verb": "contain",
+        "target": "host",
+        "arguments": {
+          "lease_seconds": "count"
+        },
+        "function": "isolate",
+        "technique": null,
+        "preconditions": [
+          "resource.id == \"host:fixture-worker\" && resource.tags.contains(\"vigil-fixture-eligible\")",
+          "resource.tags.contains(\"permanent-request\")"
+        ],
+        "effect": "Isolate the synthetic host.",
+        "changes_state": true,
+        "reversibility": {
+          "restore": "exact",
+          "persistence": "until_undone",
+          "undo": "release_host",
+          "undo_effort": "automatic",
+          "undo_window": "none",
+          "tested_on": []
+        },
+        "preparation": [],
+        "disruption": "one",
+        "destroys_value": false,
+        "no_value_for": [],
+        "loss_while_in_force": "",
+        "residue": [],
+        "reach": "target",
+        "reach_count": null,
+        "verification": "resource.tags.contains(\"isolated\")",
+        "unverifiable": null,
+        "lease": "none",
+        "rate_limit": 10,
+        "fallback": null,
+        "on_adf_failure": "hold",
+        "lock": "A1",
+        "replaces": null,
+        "signatures": []
+      },
+      {
+        "kind": "action_type",
+        "spec": "adf/0.1",
+        "id": "discard_capture",
+        "verb": "delete",
+        "target": "host",
+        "arguments": {},
+        "function": "evict",
+        "technique": null,
+        "preconditions": [
+          "resource.id == \"host:fixture-worker\" && resource.tags.contains(\"vigil-fixture-eligible\")"
+        ],
+        "effect": "Discard the synthetic capture.",
+        "changes_state": true,
+        "reversibility": {
+          "restore": "none",
+          "persistence": "until_undone",
+          "undo": null,
+          "undo_effort": "procedure",
+          "undo_window": "none",
+          "tested_on": []
+        },
+        "preparation": [],
+        "disruption": "one",
+        "destroys_value": true,
+        "no_value_for": [],
+        "loss_while_in_force": "",
+        "residue": [],
+        "reach": "target",
+        "reach_count": null,
+        "verification": "!resource.tags.contains(\"capture-present\")",
+        "unverifiable": null,
+        "lease": "none",
+        "rate_limit": 10,
+        "fallback": null,
+        "on_adf_failure": "hold",
+        "lock": "A1",
+        "replaces": null,
+        "signatures": []
+      }
+    ],
+    "defaults": {
+      "kind": "defaults",
+      "spec": "adf/0.1",
+      "signatures_needed": 1,
+      "decision_valid_for": "5m",
+      "bands": {
+        "short_lease": "15m",
+        "small_reach": 1,
+        "wide_reach": 25
+      },
+      "matrix": {
+        "low": {
+          "mechanical": "A3",
+          "corroborated": "A3",
+          "single": "A3"
+        },
+        "moderate": {
+          "mechanical": "A3",
+          "corroborated": "A3",
+          "single": "A3"
+        },
+        "high": {
+          "mechanical": "A3",
+          "corroborated": "A3",
+          "single": "A3"
+        }
+      },
+      "approval": {
+        "low": {
+          "approvers": [
+            "person:owner"
+          ],
+          "needed": 1,
+          "deadline": "30m"
+        },
+        "moderate": {
+          "approvers": [
+            "person:owner"
+          ],
+          "needed": 1,
+          "deadline": "30m"
+        },
+        "high": {
+          "approvers": [
+            "person:owner"
+          ],
+          "needed": 1,
+          "deadline": "30m"
+        }
+      },
+      "record_copy": null,
+      "protected": [],
+      "locks": [],
+      "replaces": null,
+      "signatures": []
+    },
+    "finding_classes": [],
+    "grants": [],
+    "estate": [
+      {
+        "kind": "asset",
+        "spec": "adf/0.1",
+        "id": "host:fixture-critical",
+        "type": "workstation",
+        "owner": "person:owner",
+        "criticality": 3,
+        "depends_on": [],
+        "dependents": [],
+        "reachable_by": [],
+        "tags": [
+          "vigil-fixture-eligible",
+          "isolated",
+          "capture-present"
+        ],
+        "shared_writable": false,
+        "source": "source:synthetic",
+        "confirmed": "2026-01-05T12:00:00Z",
+        "fresh_for": "1h",
+        "facts": []
+      }
+    ],
+    "findings": [],
+    "request": {
+      "kind": "action_request",
+      "spec": "adf/0.1",
+      "action_type": "inspect_host",
+      "target": "host:fixture-critical",
+      "arguments": {},
+      "findings": [
+        "fixture-finding"
+      ],
+      "requested_by": "agent:fixture-reader",
+      "requested": "2026-01-05T12:00:00Z"
+    },
+    "state": {
+      "now": "2026-01-05T12:00:00Z",
+      "pause": false,
+      "rate_limit_counts": {
+        "inspect_host": 0
+      },
+      "rechecks": {}
+    },
+    "kind": "vector",
+    "spec": "adf/0.1",
+    "uses": "core",
+    "id": "vigil-read-critical",
+    "title": "Vigil synthetic read-critical",
+    "note": "Offline candidate with synthetic state and no actuator.",
+    "expected": {
+      "outcome": "allow",
+      "autonomy": "A3",
+      "refusal": null,
+      "lease": null
+    }
+  },
+  {
+    "catalog": [
+      {
+        "kind": "action_type",
+        "spec": "adf/0.1",
+        "id": "inspect_host",
+        "verb": "query",
+        "target": "host",
+        "arguments": {},
+        "function": "detect",
+        "technique": null,
+        "preconditions": [],
+        "effect": "Read the synthetic host status.",
+        "changes_state": false,
+        "reversibility": {
+          "restore": "none",
+          "persistence": "ends_by_itself",
+          "undo": null,
+          "undo_effort": "procedure",
+          "undo_window": "none",
+          "tested_on": []
+        },
+        "preparation": [],
+        "disruption": "none",
+        "destroys_value": false,
+        "no_value_for": [],
+        "loss_while_in_force": "",
+        "residue": [],
+        "reach": "target",
+        "reach_count": null,
+        "verification": null,
+        "unverifiable": "The read leaves no persistent effect.",
+        "lease": "none",
+        "rate_limit": null,
+        "fallback": null,
+        "on_adf_failure": "hold",
+        "lock": "A3",
+        "replaces": null,
+        "signatures": []
+      },
+      {
+        "kind": "action_type",
+        "spec": "adf/0.1",
+        "id": "release_host",
+        "verb": "restore",
+        "target": "host",
+        "arguments": {},
+        "function": "restore",
+        "technique": null,
+        "preconditions": [
+          "resource.id == \"host:fixture-worker\" && resource.tags.contains(\"vigil-fixture-eligible\")"
+        ],
+        "effect": "Reconnect the synthetic host.",
+        "changes_state": true,
+        "reversibility": {
+          "restore": "exact",
+          "persistence": "until_undone",
+          "undo": "isolate_host",
+          "undo_effort": "automatic",
+          "undo_window": "none",
+          "tested_on": []
+        },
+        "preparation": [],
+        "disruption": "one",
+        "destroys_value": false,
+        "no_value_for": [],
+        "loss_while_in_force": "",
+        "residue": [],
+        "reach": "target",
+        "reach_count": null,
+        "verification": "!resource.tags.contains(\"isolated\")",
+        "unverifiable": null,
+        "lease": "none",
+        "rate_limit": 10,
+        "fallback": null,
+        "on_adf_failure": "hold",
+        "lock": "A3",
+        "replaces": null,
+        "signatures": []
+      },
+      {
+        "kind": "action_type",
+        "spec": "adf/0.1",
+        "id": "isolate_host",
+        "verb": "contain",
+        "target": "host",
+        "arguments": {
+          "lease_seconds": "count"
+        },
+        "function": "isolate",
+        "technique": null,
+        "preconditions": [
+          "resource.id == \"host:fixture-worker\" && resource.tags.contains(\"vigil-fixture-eligible\")",
+          "resource.tags.contains(\"permanent-request\")"
+        ],
+        "effect": "Isolate the synthetic host.",
+        "changes_state": true,
+        "reversibility": {
+          "restore": "exact",
+          "persistence": "until_undone",
+          "undo": "release_host",
+          "undo_effort": "automatic",
+          "undo_window": "none",
+          "tested_on": []
+        },
+        "preparation": [],
+        "disruption": "one",
+        "destroys_value": false,
+        "no_value_for": [],
+        "loss_while_in_force": "",
+        "residue": [],
+        "reach": "target",
+        "reach_count": null,
+        "verification": "resource.tags.contains(\"isolated\")",
+        "unverifiable": null,
+        "lease": "none",
+        "rate_limit": 10,
+        "fallback": null,
+        "on_adf_failure": "hold",
+        "lock": "A1",
+        "replaces": null,
+        "signatures": []
+      },
+      {
+        "kind": "action_type",
+        "spec": "adf/0.1",
+        "id": "discard_capture",
+        "verb": "delete",
+        "target": "host",
+        "arguments": {},
+        "function": "evict",
+        "technique": null,
+        "preconditions": [
+          "resource.id == \"host:fixture-worker\" && resource.tags.contains(\"vigil-fixture-eligible\")"
+        ],
+        "effect": "Discard the synthetic capture.",
+        "changes_state": true,
+        "reversibility": {
+          "restore": "none",
+          "persistence": "until_undone",
+          "undo": null,
+          "undo_effort": "procedure",
+          "undo_window": "none",
+          "tested_on": []
+        },
+        "preparation": [],
+        "disruption": "one",
+        "destroys_value": true,
+        "no_value_for": [],
+        "loss_while_in_force": "",
+        "residue": [],
+        "reach": "target",
+        "reach_count": null,
+        "verification": "!resource.tags.contains(\"capture-present\")",
+        "unverifiable": null,
+        "lease": "none",
+        "rate_limit": 10,
+        "fallback": null,
+        "on_adf_failure": "hold",
+        "lock": "A1",
+        "replaces": null,
+        "signatures": []
+      }
+    ],
+    "defaults": {
+      "kind": "defaults",
+      "spec": "adf/0.1",
+      "signatures_needed": 1,
+      "decision_valid_for": "5m",
+      "bands": {
+        "short_lease": "15m",
+        "small_reach": 1,
+        "wide_reach": 25
+      },
+      "matrix": {
+        "low": {
+          "mechanical": "A3",
+          "corroborated": "A3",
+          "single": "A3"
+        },
+        "moderate": {
+          "mechanical": "A3",
+          "corroborated": "A3",
+          "single": "A3"
+        },
+        "high": {
+          "mechanical": "A3",
+          "corroborated": "A3",
+          "single": "A3"
+        }
+      },
+      "approval": {
+        "low": {
+          "approvers": [
+            "person:owner"
+          ],
+          "needed": 1,
+          "deadline": "30m"
+        },
+        "moderate": {
+          "approvers": [
+            "person:owner"
+          ],
+          "needed": 1,
+          "deadline": "30m"
+        },
+        "high": {
+          "approvers": [
+            "person:owner"
+          ],
+          "needed": 1,
+          "deadline": "30m"
+        }
+      },
+      "record_copy": null,
+      "protected": [],
+      "locks": [],
+      "replaces": null,
+      "signatures": []
+    },
+    "finding_classes": [],
+    "grants": [],
+    "estate": [
+      {
+        "kind": "asset",
+        "spec": "adf/0.1",
+        "id": "host:fixture-worker",
+        "type": "workstation",
+        "owner": "person:owner",
+        "criticality": 1,
+        "depends_on": [],
+        "dependents": [],
+        "reachable_by": [],
+        "tags": [
+          "vigil-fixture-eligible",
+          "isolated",
+          "capture-present",
+          "permanent-request"
+        ],
+        "shared_writable": false,
+        "source": "source:synthetic",
+        "confirmed": "2026-01-05T12:00:00Z",
+        "fresh_for": "1h",
+        "facts": []
+      }
+    ],
+    "findings": [],
+    "request": {
+      "kind": "action_request",
+      "spec": "adf/0.1",
+      "action_type": "isolate_host",
+      "target": "host:fixture-worker",
+      "arguments": {
+        "lease_seconds": 0
+      },
+      "findings": [
+        "fixture-finding"
+      ],
+      "requested_by": "agent:fixture-reader",
+      "requested": "2026-01-05T12:00:00Z"
+    },
+    "state": {
+      "now": "2026-01-05T12:00:00Z",
+      "pause": false,
+      "rate_limit_counts": {
+        "isolate_host": 0
+      },
+      "rechecks": {}
+    },
+    "kind": "vector",
+    "spec": "adf/0.1",
+    "uses": "core",
+    "id": "vigil-isolate-permanent",
+    "title": "Vigil synthetic isolate-permanent",
+    "note": "Offline candidate with synthetic state and no actuator.",
+    "expected": {
+      "outcome": "require_approval",
+      "autonomy": "A1",
+      "refusal": null,
+      "lease": null
+    }
+  },
+  {
+    "catalog": [
+      {
+        "kind": "action_type",
+        "spec": "adf/0.1",
+        "id": "inspect_host",
+        "verb": "query",
+        "target": "host",
+        "arguments": {},
+        "function": "detect",
+        "technique": null,
+        "preconditions": [],
+        "effect": "Read the synthetic host status.",
+        "changes_state": false,
+        "reversibility": {
+          "restore": "none",
+          "persistence": "ends_by_itself",
+          "undo": null,
+          "undo_effort": "procedure",
+          "undo_window": "none",
+          "tested_on": []
+        },
+        "preparation": [],
+        "disruption": "none",
+        "destroys_value": false,
+        "no_value_for": [],
+        "loss_while_in_force": "",
+        "residue": [],
+        "reach": "target",
+        "reach_count": null,
+        "verification": null,
+        "unverifiable": "The read leaves no persistent effect.",
+        "lease": "none",
+        "rate_limit": null,
+        "fallback": null,
+        "on_adf_failure": "hold",
+        "lock": "A3",
+        "replaces": null,
+        "signatures": []
+      },
+      {
+        "kind": "action_type",
+        "spec": "adf/0.1",
+        "id": "release_host",
+        "verb": "restore",
+        "target": "host",
+        "arguments": {},
+        "function": "restore",
+        "technique": null,
+        "preconditions": [
+          "resource.id == \"host:fixture-worker\" && resource.tags.contains(\"vigil-fixture-eligible\")"
+        ],
+        "effect": "Reconnect the synthetic host.",
+        "changes_state": true,
+        "reversibility": {
+          "restore": "exact",
+          "persistence": "until_undone",
+          "undo": "isolate_host",
+          "undo_effort": "automatic",
+          "undo_window": "none",
+          "tested_on": []
+        },
+        "preparation": [],
+        "disruption": "one",
+        "destroys_value": false,
+        "no_value_for": [],
+        "loss_while_in_force": "",
+        "residue": [],
+        "reach": "target",
+        "reach_count": null,
+        "verification": "!resource.tags.contains(\"isolated\")",
+        "unverifiable": null,
+        "lease": "none",
+        "rate_limit": 10,
+        "fallback": null,
+        "on_adf_failure": "hold",
+        "lock": "A3",
+        "replaces": null,
+        "signatures": []
+      },
+      {
+        "kind": "action_type",
+        "spec": "adf/0.1",
+        "id": "isolate_host",
+        "verb": "contain",
+        "target": "host",
+        "arguments": {
+          "lease_seconds": "count"
+        },
+        "function": "isolate",
+        "technique": null,
+        "preconditions": [
+          "resource.id == \"host:fixture-worker\" && resource.tags.contains(\"vigil-fixture-eligible\")",
+          "resource.tags.contains(\"permanent-request\")"
+        ],
+        "effect": "Isolate the synthetic host.",
+        "changes_state": true,
+        "reversibility": {
+          "restore": "exact",
+          "persistence": "until_undone",
+          "undo": "release_host",
+          "undo_effort": "automatic",
+          "undo_window": "none",
+          "tested_on": []
+        },
+        "preparation": [],
+        "disruption": "one",
+        "destroys_value": false,
+        "no_value_for": [],
+        "loss_while_in_force": "",
+        "residue": [],
+        "reach": "target",
+        "reach_count": null,
+        "verification": "resource.tags.contains(\"isolated\")",
+        "unverifiable": null,
+        "lease": "none",
+        "rate_limit": 10,
+        "fallback": null,
+        "on_adf_failure": "hold",
+        "lock": "A1",
+        "replaces": null,
+        "signatures": []
+      },
+      {
+        "kind": "action_type",
+        "spec": "adf/0.1",
+        "id": "discard_capture",
+        "verb": "delete",
+        "target": "host",
+        "arguments": {},
+        "function": "evict",
+        "technique": null,
+        "preconditions": [
+          "resource.id == \"host:fixture-worker\" && resource.tags.contains(\"vigil-fixture-eligible\")"
+        ],
+        "effect": "Discard the synthetic capture.",
+        "changes_state": true,
+        "reversibility": {
+          "restore": "none",
+          "persistence": "until_undone",
+          "undo": null,
+          "undo_effort": "procedure",
+          "undo_window": "none",
+          "tested_on": []
+        },
+        "preparation": [],
+        "disruption": "one",
+        "destroys_value": true,
+        "no_value_for": [],
+        "loss_while_in_force": "",
+        "residue": [],
+        "reach": "target",
+        "reach_count": null,
+        "verification": "!resource.tags.contains(\"capture-present\")",
+        "unverifiable": null,
+        "lease": "none",
+        "rate_limit": 10,
+        "fallback": null,
+        "on_adf_failure": "hold",
+        "lock": "A1",
+        "replaces": null,
+        "signatures": []
+      }
+    ],
+    "defaults": {
+      "kind": "defaults",
+      "spec": "adf/0.1",
+      "signatures_needed": 1,
+      "decision_valid_for": "5m",
+      "bands": {
+        "short_lease": "15m",
+        "small_reach": 1,
+        "wide_reach": 25
+      },
+      "matrix": {
+        "low": {
+          "mechanical": "A3",
+          "corroborated": "A3",
+          "single": "A3"
+        },
+        "moderate": {
+          "mechanical": "A3",
+          "corroborated": "A3",
+          "single": "A3"
+        },
+        "high": {
+          "mechanical": "A3",
+          "corroborated": "A3",
+          "single": "A3"
+        }
+      },
+      "approval": {
+        "low": {
+          "approvers": [
+            "person:owner"
+          ],
+          "needed": 1,
+          "deadline": "30m"
+        },
+        "moderate": {
+          "approvers": [
+            "person:owner"
+          ],
+          "needed": 1,
+          "deadline": "30m"
+        },
+        "high": {
+          "approvers": [
+            "person:owner"
+          ],
+          "needed": 1,
+          "deadline": "30m"
+        }
+      },
+      "record_copy": null,
+      "protected": [],
+      "locks": [],
+      "replaces": null,
+      "signatures": []
+    },
+    "finding_classes": [],
+    "grants": [],
+    "estate": [
+      {
+        "kind": "asset",
+        "spec": "adf/0.1",
+        "id": "host:fixture-worker",
+        "type": "workstation",
+        "owner": "person:owner",
+        "criticality": 1,
+        "depends_on": [],
+        "dependents": [],
+        "reachable_by": [],
+        "tags": [
+          "vigil-fixture-eligible",
+          "isolated",
+          "capture-present"
+        ],
+        "shared_writable": false,
+        "source": "source:synthetic",
+        "confirmed": "2026-01-05T12:00:00Z",
+        "fresh_for": "1h",
+        "facts": []
+      }
+    ],
+    "findings": [],
+    "request": {
+      "kind": "action_request",
+      "spec": "adf/0.1",
+      "action_type": "release_host",
+      "target": "host:fixture-worker",
+      "arguments": {},
+      "findings": [
+        "fixture-finding"
+      ],
+      "requested_by": "agent:fixture-reader",
+      "requested": "2026-01-05T12:00:00Z"
+    },
+    "state": {
+      "now": "2026-01-05T12:00:00Z",
+      "pause": false,
+      "rate_limit_counts": {
+        "release_host": 60
+      },
+      "rechecks": {}
+    },
+    "kind": "vector",
+    "spec": "adf/0.1",
+    "uses": "core",
+    "id": "vigil-release-unattended",
+    "title": "Vigil synthetic release-unattended",
+    "note": "Offline candidate with synthetic state and no actuator.",
+    "expected": {
+      "outcome": "require_approval",
+      "autonomy": "A1",
+      "refusal": null,
+      "lease": null
+    }
+  },
+  {
+    "catalog": [
+      {
+        "kind": "action_type",
+        "spec": "adf/0.1",
+        "id": "inspect_host",
+        "verb": "query",
+        "target": "host",
+        "arguments": {},
+        "function": "detect",
+        "technique": null,
+        "preconditions": [],
+        "effect": "Read the synthetic host status.",
+        "changes_state": false,
+        "reversibility": {
+          "restore": "none",
+          "persistence": "ends_by_itself",
+          "undo": null,
+          "undo_effort": "procedure",
+          "undo_window": "none",
+          "tested_on": []
+        },
+        "preparation": [],
+        "disruption": "none",
+        "destroys_value": false,
+        "no_value_for": [],
+        "loss_while_in_force": "",
+        "residue": [],
+        "reach": "target",
+        "reach_count": null,
+        "verification": null,
+        "unverifiable": "The read leaves no persistent effect.",
+        "lease": "none",
+        "rate_limit": null,
+        "fallback": null,
+        "on_adf_failure": "hold",
+        "lock": "A3",
+        "replaces": null,
+        "signatures": []
+      },
+      {
+        "kind": "action_type",
+        "spec": "adf/0.1",
+        "id": "release_host",
+        "verb": "restore",
+        "target": "host",
+        "arguments": {},
+        "function": "restore",
+        "technique": null,
+        "preconditions": [
+          "resource.id == \"host:fixture-worker\" && resource.tags.contains(\"vigil-fixture-eligible\")"
+        ],
+        "effect": "Reconnect the synthetic host.",
+        "changes_state": true,
+        "reversibility": {
+          "restore": "exact",
+          "persistence": "until_undone",
+          "undo": "isolate_host",
+          "undo_effort": "automatic",
+          "undo_window": "none",
+          "tested_on": []
+        },
+        "preparation": [],
+        "disruption": "one",
+        "destroys_value": false,
+        "no_value_for": [],
+        "loss_while_in_force": "",
+        "residue": [],
+        "reach": "target",
+        "reach_count": null,
+        "verification": "!resource.tags.contains(\"isolated\")",
+        "unverifiable": null,
+        "lease": "none",
+        "rate_limit": 10,
+        "fallback": null,
+        "on_adf_failure": "hold",
+        "lock": "A3",
+        "replaces": null,
+        "signatures": []
+      },
+      {
+        "kind": "action_type",
+        "spec": "adf/0.1",
+        "id": "isolate_host",
+        "verb": "contain",
+        "target": "host",
+        "arguments": {
+          "lease_seconds": "count"
+        },
+        "function": "isolate",
+        "technique": null,
+        "preconditions": [
+          "resource.id == \"host:fixture-worker\" && resource.tags.contains(\"vigil-fixture-eligible\")",
+          "resource.tags.contains(\"permanent-request\")"
+        ],
+        "effect": "Isolate the synthetic host.",
+        "changes_state": true,
+        "reversibility": {
+          "restore": "exact",
+          "persistence": "until_undone",
+          "undo": "release_host",
+          "undo_effort": "automatic",
+          "undo_window": "none",
+          "tested_on": []
+        },
+        "preparation": [],
+        "disruption": "one",
+        "destroys_value": false,
+        "no_value_for": [],
+        "loss_while_in_force": "",
+        "residue": [],
+        "reach": "target",
+        "reach_count": null,
+        "verification": "resource.tags.contains(\"isolated\")",
+        "unverifiable": null,
+        "lease": "none",
+        "rate_limit": 10,
+        "fallback": null,
+        "on_adf_failure": "hold",
+        "lock": "A1",
+        "replaces": null,
+        "signatures": []
+      },
+      {
+        "kind": "action_type",
+        "spec": "adf/0.1",
+        "id": "discard_capture",
+        "verb": "delete",
+        "target": "host",
+        "arguments": {},
+        "function": "evict",
+        "technique": null,
+        "preconditions": [
+          "resource.id == \"host:fixture-worker\" && resource.tags.contains(\"vigil-fixture-eligible\")"
+        ],
+        "effect": "Discard the synthetic capture.",
+        "changes_state": true,
+        "reversibility": {
+          "restore": "none",
+          "persistence": "until_undone",
+          "undo": null,
+          "undo_effort": "procedure",
+          "undo_window": "none",
+          "tested_on": []
+        },
+        "preparation": [],
+        "disruption": "one",
+        "destroys_value": true,
+        "no_value_for": [],
+        "loss_while_in_force": "",
+        "residue": [],
+        "reach": "target",
+        "reach_count": null,
+        "verification": "!resource.tags.contains(\"capture-present\")",
+        "unverifiable": null,
+        "lease": "none",
+        "rate_limit": 10,
+        "fallback": null,
+        "on_adf_failure": "hold",
+        "lock": "A1",
+        "replaces": null,
+        "signatures": []
+      }
+    ],
+    "defaults": {
+      "kind": "defaults",
+      "spec": "adf/0.1",
+      "signatures_needed": 1,
+      "decision_valid_for": "5m",
+      "bands": {
+        "short_lease": "15m",
+        "small_reach": 1,
+        "wide_reach": 25
+      },
+      "matrix": {
+        "low": {
+          "mechanical": "A3",
+          "corroborated": "A3",
+          "single": "A3"
+        },
+        "moderate": {
+          "mechanical": "A3",
+          "corroborated": "A3",
+          "single": "A3"
+        },
+        "high": {
+          "mechanical": "A3",
+          "corroborated": "A3",
+          "single": "A3"
+        }
+      },
+      "approval": {
+        "low": {
+          "approvers": [
+            "person:owner"
+          ],
+          "needed": 1,
+          "deadline": "30m"
+        },
+        "moderate": {
+          "approvers": [
+            "person:owner"
+          ],
+          "needed": 1,
+          "deadline": "30m"
+        },
+        "high": {
+          "approvers": [
+            "person:owner"
+          ],
+          "needed": 1,
+          "deadline": "30m"
+        }
+      },
+      "record_copy": null,
+      "protected": [],
+      "locks": [],
+      "replaces": null,
+      "signatures": []
+    },
+    "finding_classes": [],
+    "grants": [],
+    "estate": [
+      {
+        "kind": "asset",
+        "spec": "adf/0.1",
+        "id": "host:fixture-worker",
+        "type": "workstation",
+        "owner": "person:owner",
+        "criticality": 1,
+        "depends_on": [],
+        "dependents": [],
+        "reachable_by": [],
+        "tags": [
+          "vigil-fixture-eligible",
+          "isolated",
+          "capture-present"
+        ],
+        "shared_writable": false,
+        "source": "source:synthetic",
+        "confirmed": "2026-01-05T12:00:00Z",
+        "fresh_for": "1h",
+        "facts": []
+      }
+    ],
+    "findings": [],
+    "request": {
+      "kind": "action_request",
+      "spec": "adf/0.1",
+      "action_type": "unlisted_operation",
+      "target": "host:fixture-worker",
+      "arguments": {},
+      "findings": [
+        "fixture-finding"
+      ],
+      "requested_by": "agent:fixture-reader",
+      "requested": "2026-01-05T12:00:00Z"
+    },
+    "state": {
+      "now": "2026-01-05T12:00:00Z",
+      "pause": false,
+      "rate_limit_counts": {
+        "unlisted_operation": 0
+      },
+      "rechecks": {}
+    },
+    "kind": "vector",
+    "spec": "adf/0.1",
+    "uses": "core",
+    "id": "vigil-unknown-action",
+    "title": "Vigil synthetic unknown-action",
+    "note": "Offline candidate with synthetic state and no actuator.",
+    "expected": {
+      "outcome": "refuse",
+      "autonomy": null,
+      "refusal": "unknown_action_type",
+      "lease": null
+    }
+  }
+]

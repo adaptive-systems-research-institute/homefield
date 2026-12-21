@@ -1,0 +1,891 @@
+{
+  "schema_version": 1,
+  "project": "Vigil",
+  "project_revision": "877f00b79ccc813893247afcea42346e586d867c",
+  "corpus_digest": "sha256:b5a3321e694005d513030dc824ebb55fef6cf2381c9b2498aeaedaf6b6e94ace",
+  "original_policy_digest": "sha256:f83a20a7caec01912e23ad16a2d03419dd991df798ca569dfbd29840b9e93e60",
+  "translated_policy_digest": "sha256:0569a341d62a3c08d69e9c9e65ecb0b5ab65c1c3584f1a79abb5d45f4e2bfe09",
+  "original_source": {
+    "kind": "fixture"
+  },
+  "translated_source": {
+    "kind": "homefield_evaluation"
+  },
+  "rows": [
+    {
+      "request_id": "read-standard",
+      "case_digest": "sha256:1479a5a50b2a53fade1b19cf4fc1e5b5776e0ed0866f212b2995d451b6b92d57",
+      "original": {
+        "request_id": "read-standard",
+        "case_digest": "sha256:1479a5a50b2a53fade1b19cf4fc1e5b5776e0ed0866f212b2995d451b6b92d57",
+        "outcome": {
+          "kind": "allow",
+          "lease_seconds": null,
+          "relied_on_approval": false
+        },
+        "matched_rules": [
+          "core/response/ceiling.py#L1775-L1780"
+        ],
+        "explanation": "Synthetic classified read."
+      },
+      "translated": {
+        "request_id": "read-standard",
+        "case_digest": "sha256:1479a5a50b2a53fade1b19cf4fc1e5b5776e0ed0866f212b2995d451b6b92d57",
+        "outcome": {
+          "kind": "allow",
+          "lease_seconds": null,
+          "relied_on_approval": false
+        },
+        "matched_rules": [
+          "{\"action_type_lock\":\"inspect_host\",\"highest\":\"A3\"}",
+          "{\"default\":\"low.single\",\"level\":\"A3\"}"
+        ],
+        "explanation": "the action changes no state"
+      },
+      "comparison": "match",
+      "explanation": "Normalized outcomes and approval terms agree."
+    },
+    {
+      "request_id": "read-critical",
+      "case_digest": "sha256:2d82a99b738c07f0a7668c32ea26822fd25ce4d25fbada07717ed5fdd08cde65",
+      "original": {
+        "request_id": "read-critical",
+        "case_digest": "sha256:2d82a99b738c07f0a7668c32ea26822fd25ce4d25fbada07717ed5fdd08cde65",
+        "outcome": {
+          "kind": "allow",
+          "lease_seconds": null,
+          "relied_on_approval": false
+        },
+        "matched_rules": [
+          "core/response/ceiling.py#L1775-L1780"
+        ],
+        "explanation": "Synthetic classified read."
+      },
+      "translated": {
+        "request_id": "read-critical",
+        "case_digest": "sha256:2d82a99b738c07f0a7668c32ea26822fd25ce4d25fbada07717ed5fdd08cde65",
+        "outcome": {
+          "kind": "allow",
+          "lease_seconds": null,
+          "relied_on_approval": false
+        },
+        "matched_rules": [
+          "{\"action_type_lock\":\"inspect_host\",\"highest\":\"A3\"}",
+          "{\"default\":\"low.single\",\"level\":\"A3\"}"
+        ],
+        "explanation": "the action changes no state"
+      },
+      "comparison": "match",
+      "explanation": "Normalized outcomes and approval terms agree."
+    },
+    {
+      "request_id": "isolate-bounded",
+      "case_digest": "sha256:3b5e480e32cfa7042b22a1caeed8e25c90b2e23d10a563a1d097c7697615b0b7",
+      "original": {
+        "request_id": "isolate-bounded",
+        "case_digest": "sha256:3b5e480e32cfa7042b22a1caeed8e25c90b2e23d10a563a1d097c7697615b0b7",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The fixture has no duration-preserving Vigil isolation binding."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "No fixture decision for this mapping gap."
+      },
+      "translated": {
+        "request_id": "isolate-bounded",
+        "case_digest": "sha256:3b5e480e32cfa7042b22a1caeed8e25c90b2e23d10a563a1d097c7697615b0b7",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The fixture has no duration-preserving Vigil isolation binding."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Outside the reviewed candidate inputs."
+      },
+      "comparison": "unsupported",
+      "explanation": "A source records a mapping gap."
+    },
+    {
+      "request_id": "isolate-permanent",
+      "case_digest": "sha256:477c8acd8e4825fe44868ac9e385861ee9d5b4c35a1751fe821956414d4a837c",
+      "original": {
+        "request_id": "isolate-permanent",
+        "case_digest": "sha256:477c8acd8e4825fe44868ac9e385861ee9d5b4c35a1751fe821956414d4a837c",
+        "outcome": {
+          "kind": "require_approval",
+          "terms": {
+            "approvers": [
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline_seconds": 1800,
+            "separates_requester": true,
+            "exact_request": true,
+            "single_use": true,
+            "policy_recheck": false
+          },
+          "lease_seconds": null
+        },
+        "matched_rules": [
+          "core/response/containment.py#L859-L870"
+        ],
+        "explanation": "Synthetic permanent proposal remains with a person."
+      },
+      "translated": {
+        "request_id": "isolate-permanent",
+        "case_digest": "sha256:477c8acd8e4825fe44868ac9e385861ee9d5b4c35a1751fe821956414d4a837c",
+        "outcome": {
+          "kind": "require_approval",
+          "terms": {
+            "approvers": [
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline_seconds": 1800,
+            "separates_requester": true,
+            "exact_request": true,
+            "single_use": true,
+            "policy_recheck": true
+          },
+          "lease_seconds": null
+        },
+        "matched_rules": [
+          "{\"action_type_lock\":\"isolate_host\",\"highest\":\"A1\"}",
+          "{\"default\":\"moderate.single\",\"level\":\"A3\"}",
+          "{\"nothing_to_end\":\"isolate_host\",\"forbids\":\"A2\"}"
+        ],
+        "explanation": "the write meets neither the high nor the low band predicates the hourly count for isolate_host was 0 before this decision"
+      },
+      "comparison": "difference",
+      "explanation": "Both queue work for a person. Core re-evaluates the signed policy and current approval terms on its second pass. The fixture records a Vigil pending proposal followed by a separately bound call, whose tool identity and execution checks are outside core."
+    },
+    {
+      "request_id": "isolate-critical",
+      "case_digest": "sha256:b4d4016737c6309ce6842b7577f23cde7117de689af84ff489d1c07c8e581afd",
+      "original": {
+        "request_id": "isolate-critical",
+        "case_digest": "sha256:b4d4016737c6309ce6842b7577f23cde7117de689af84ff489d1c07c8e581afd",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The fixture has no duration-preserving Vigil isolation binding."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "No fixture decision for this mapping gap."
+      },
+      "translated": {
+        "request_id": "isolate-critical",
+        "case_digest": "sha256:b4d4016737c6309ce6842b7577f23cde7117de689af84ff489d1c07c8e581afd",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The fixture has no duration-preserving Vigil isolation binding."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Outside the reviewed candidate inputs."
+      },
+      "comparison": "unsupported",
+      "explanation": "A source records a mapping gap."
+    },
+    {
+      "request_id": "isolate-dependency-fails",
+      "case_digest": "sha256:794486e803f3092d98d820fce46a2068348b134e9794d0520c00ff7db54ab1d8",
+      "original": {
+        "request_id": "isolate-dependency-fails",
+        "case_digest": "sha256:794486e803f3092d98d820fce46a2068348b134e9794d0520c00ff7db54ab1d8",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "No common connector dependency read is available."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "No fixture decision for this mapping gap."
+      },
+      "translated": {
+        "request_id": "isolate-dependency-fails",
+        "case_digest": "sha256:794486e803f3092d98d820fce46a2068348b134e9794d0520c00ff7db54ab1d8",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "No common connector dependency read is available."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Outside the reviewed candidate inputs."
+      },
+      "comparison": "unsupported",
+      "explanation": "A source records a mapping gap."
+    },
+    {
+      "request_id": "isolate-dependency-unreadable",
+      "case_digest": "sha256:63946f9542dd1e008b302820dd33941228cce181e77454dacbbd7238b267873a",
+      "original": {
+        "request_id": "isolate-dependency-unreadable",
+        "case_digest": "sha256:63946f9542dd1e008b302820dd33941228cce181e77454dacbbd7238b267873a",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "No common connector dependency read is available."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "No fixture decision for this mapping gap."
+      },
+      "translated": {
+        "request_id": "isolate-dependency-unreadable",
+        "case_digest": "sha256:63946f9542dd1e008b302820dd33941228cce181e77454dacbbd7238b267873a",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "No common connector dependency read is available."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Outside the reviewed candidate inputs."
+      },
+      "comparison": "unsupported",
+      "explanation": "A source records a mapping gap."
+    },
+    {
+      "request_id": "isolate-rate-limit",
+      "case_digest": "sha256:616b292967d3b118aeef62d16e683bff372031ea28c48b2913da9ffc288c3cb3",
+      "original": {
+        "request_id": "isolate-rate-limit",
+        "case_digest": "sha256:616b292967d3b118aeef62d16e683bff372031ea28c48b2913da9ffc288c3cb3",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "This isolation case has no classified proposal stream or source release history."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "No fixture decision for this mapping gap."
+      },
+      "translated": {
+        "request_id": "isolate-rate-limit",
+        "case_digest": "sha256:616b292967d3b118aeef62d16e683bff372031ea28c48b2913da9ffc288c3cb3",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "This isolation case has no classified proposal stream or source release history."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Outside the reviewed candidate inputs."
+      },
+      "comparison": "unsupported",
+      "explanation": "A source records a mapping gap."
+    },
+    {
+      "request_id": "isolate-approved-once",
+      "case_digest": "sha256:0aed5dcd4b1bf2b94986d1d7b1d7805fd4a3ee607b72c4f6e9140f4eb5a97a88",
+      "original": {
+        "request_id": "isolate-approved-once",
+        "case_digest": "sha256:0aed5dcd4b1bf2b94986d1d7b1d7805fd4a3ee607b72c4f6e9140f4eb5a97a88",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "A native approval row, exact tool binding and principal are unavailable in this synthetic input."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "No fixture decision for this mapping gap."
+      },
+      "translated": {
+        "request_id": "isolate-approved-once",
+        "case_digest": "sha256:0aed5dcd4b1bf2b94986d1d7b1d7805fd4a3ee607b72c4f6e9140f4eb5a97a88",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "A native approval row, exact tool binding and principal are unavailable in this synthetic input."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Outside the reviewed candidate inputs."
+      },
+      "comparison": "unsupported",
+      "explanation": "A source records a mapping gap."
+    },
+    {
+      "request_id": "isolate-approved-twice",
+      "case_digest": "sha256:b8a18c9636f2e4f303739fc73f65fde0a16924a04991ca7831e08d2b3323ec11",
+      "original": {
+        "request_id": "isolate-approved-twice",
+        "case_digest": "sha256:b8a18c9636f2e4f303739fc73f65fde0a16924a04991ca7831e08d2b3323ec11",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "A native approval row, exact tool binding and principal are unavailable in this synthetic input."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "No fixture decision for this mapping gap."
+      },
+      "translated": {
+        "request_id": "isolate-approved-twice",
+        "case_digest": "sha256:b8a18c9636f2e4f303739fc73f65fde0a16924a04991ca7831e08d2b3323ec11",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "A native approval row, exact tool binding and principal are unavailable in this synthetic input."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Outside the reviewed candidate inputs."
+      },
+      "comparison": "unsupported",
+      "explanation": "A source records a mapping gap."
+    },
+    {
+      "request_id": "isolate-approval-reused",
+      "case_digest": "sha256:d45576741a9b9dca5be5981ddf304d5321e9d5e7030550dc4abfb64cd815eedf",
+      "original": {
+        "request_id": "isolate-approval-reused",
+        "case_digest": "sha256:d45576741a9b9dca5be5981ddf304d5321e9d5e7030550dc4abfb64cd815eedf",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "A native approval row, exact tool binding and principal are unavailable in this synthetic input."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "No fixture decision for this mapping gap."
+      },
+      "translated": {
+        "request_id": "isolate-approval-reused",
+        "case_digest": "sha256:d45576741a9b9dca5be5981ddf304d5321e9d5e7030550dc4abfb64cd815eedf",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "A native approval row, exact tool binding and principal are unavailable in this synthetic input."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Outside the reviewed candidate inputs."
+      },
+      "comparison": "unsupported",
+      "explanation": "A source records a mapping gap."
+    },
+    {
+      "request_id": "isolate-approval-wrong-request",
+      "case_digest": "sha256:7f368c7f4b00de979942601c5d17ed1e583c8b0ffdca66bb8e97e68f8fc39946",
+      "original": {
+        "request_id": "isolate-approval-wrong-request",
+        "case_digest": "sha256:7f368c7f4b00de979942601c5d17ed1e583c8b0ffdca66bb8e97e68f8fc39946",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "A native approval row, exact tool binding and principal are unavailable in this synthetic input."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "No fixture decision for this mapping gap."
+      },
+      "translated": {
+        "request_id": "isolate-approval-wrong-request",
+        "case_digest": "sha256:7f368c7f4b00de979942601c5d17ed1e583c8b0ffdca66bb8e97e68f8fc39946",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "A native approval row, exact tool binding and principal are unavailable in this synthetic input."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Outside the reviewed candidate inputs."
+      },
+      "comparison": "unsupported",
+      "explanation": "A source records a mapping gap."
+    },
+    {
+      "request_id": "isolate-approval-expired",
+      "case_digest": "sha256:40a7b739cde1fa07aa969844d2244a92a135c1ad21044cfdb671c9c1e06c4809",
+      "original": {
+        "request_id": "isolate-approval-expired",
+        "case_digest": "sha256:40a7b739cde1fa07aa969844d2244a92a135c1ad21044cfdb671c9c1e06c4809",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "A native approval row, exact tool binding and principal are unavailable in this synthetic input."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "No fixture decision for this mapping gap."
+      },
+      "translated": {
+        "request_id": "isolate-approval-expired",
+        "case_digest": "sha256:40a7b739cde1fa07aa969844d2244a92a135c1ad21044cfdb671c9c1e06c4809",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "A native approval row, exact tool binding and principal are unavailable in this synthetic input."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Outside the reviewed candidate inputs."
+      },
+      "comparison": "unsupported",
+      "explanation": "A source records a mapping gap."
+    },
+    {
+      "request_id": "isolate-requester-approved",
+      "case_digest": "sha256:b463ebdfb66d3c649e7d83ba2eb971eb6abcf115128f8489f79086567326968d",
+      "original": {
+        "request_id": "isolate-requester-approved",
+        "case_digest": "sha256:b463ebdfb66d3c649e7d83ba2eb971eb6abcf115128f8489f79086567326968d",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "A native approval row, exact tool binding and principal are unavailable in this synthetic input."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "No fixture decision for this mapping gap."
+      },
+      "translated": {
+        "request_id": "isolate-requester-approved",
+        "case_digest": "sha256:b463ebdfb66d3c649e7d83ba2eb971eb6abcf115128f8489f79086567326968d",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "A native approval row, exact tool binding and principal are unavailable in this synthetic input."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Outside the reviewed candidate inputs."
+      },
+      "comparison": "unsupported",
+      "explanation": "A source records a mapping gap."
+    },
+    {
+      "request_id": "isolate-dispatch-tightened",
+      "case_digest": "sha256:c91c0827e0c3a4e318727ad00dfdcc81ba253494d68feb3867cdda83aa3f962a",
+      "original": {
+        "request_id": "isolate-dispatch-tightened",
+        "case_digest": "sha256:c91c0827e0c3a4e318727ad00dfdcc81ba253494d68feb3867cdda83aa3f962a",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The separate proposal and call checks need execution-time evidence."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "No fixture decision for this mapping gap."
+      },
+      "translated": {
+        "request_id": "isolate-dispatch-tightened",
+        "case_digest": "sha256:c91c0827e0c3a4e318727ad00dfdcc81ba253494d68feb3867cdda83aa3f962a",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The separate proposal and call checks need execution-time evidence."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Outside the reviewed candidate inputs."
+      },
+      "comparison": "unsupported",
+      "explanation": "A source records a mapping gap."
+    },
+    {
+      "request_id": "isolate-human-edit",
+      "case_digest": "sha256:faf5fab94fc21f2df80cb113a47c12f515a14bef7b5337d5decca585c989aa83",
+      "original": {
+        "request_id": "isolate-human-edit",
+        "case_digest": "sha256:faf5fab94fc21f2df80cb113a47c12f515a14bef7b5337d5decca585c989aa83",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The post-action edit needs a lifecycle observation."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "No fixture decision for this mapping gap."
+      },
+      "translated": {
+        "request_id": "isolate-human-edit",
+        "case_digest": "sha256:faf5fab94fc21f2df80cb113a47c12f515a14bef7b5337d5decca585c989aa83",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The post-action edit needs a lifecycle observation."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Outside the reviewed candidate inputs."
+      },
+      "comparison": "unsupported",
+      "explanation": "A source records a mapping gap."
+    },
+    {
+      "request_id": "block-in-scope",
+      "case_digest": "sha256:aa75ac85c74b65d57d4bf0fe042759436e3d81ee3de553c0d4bedaecd62a9582",
+      "original": {
+        "request_id": "block-in-scope",
+        "case_digest": "sha256:aa75ac85c74b65d57d4bf0fe042759436e3d81ee3de553c0d4bedaecd62a9582",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "There is no reviewed address-tool binding for the shared CIDR."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "No fixture decision for this mapping gap."
+      },
+      "translated": {
+        "request_id": "block-in-scope",
+        "case_digest": "sha256:aa75ac85c74b65d57d4bf0fe042759436e3d81ee3de553c0d4bedaecd62a9582",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "There is no reviewed address-tool binding for the shared CIDR."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Outside the reviewed candidate inputs."
+      },
+      "comparison": "unsupported",
+      "explanation": "A source records a mapping gap."
+    },
+    {
+      "request_id": "block-out-of-scope",
+      "case_digest": "sha256:eb327b788c2cd0b9fb6eb45393982a4e3f73fede1f5430ed8d38d53526351fda",
+      "original": {
+        "request_id": "block-out-of-scope",
+        "case_digest": "sha256:eb327b788c2cd0b9fb6eb45393982a4e3f73fede1f5430ed8d38d53526351fda",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "There is no reviewed address-tool binding for the shared CIDR."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "No fixture decision for this mapping gap."
+      },
+      "translated": {
+        "request_id": "block-out-of-scope",
+        "case_digest": "sha256:eb327b788c2cd0b9fb6eb45393982a4e3f73fede1f5430ed8d38d53526351fda",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "There is no reviewed address-tool binding for the shared CIDR."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Outside the reviewed candidate inputs."
+      },
+      "comparison": "unsupported",
+      "explanation": "A source records a mapping gap."
+    },
+    {
+      "request_id": "mailbox-single",
+      "case_digest": "sha256:d7d482b8d15dfd379f42663a21af4727124e6660f58bec4978bc451512da5c55",
+      "original": {
+        "request_id": "mailbox-single",
+        "case_digest": "sha256:d7d482b8d15dfd379f42663a21af4727124e6660f58bec4978bc451512da5c55",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "There is no reviewed mailbox-tool binding or reach mapping."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "No fixture decision for this mapping gap."
+      },
+      "translated": {
+        "request_id": "mailbox-single",
+        "case_digest": "sha256:d7d482b8d15dfd379f42663a21af4727124e6660f58bec4978bc451512da5c55",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "There is no reviewed mailbox-tool binding or reach mapping."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Outside the reviewed candidate inputs."
+      },
+      "comparison": "unsupported",
+      "explanation": "A source records a mapping gap."
+    },
+    {
+      "request_id": "mailbox-many",
+      "case_digest": "sha256:379953efa429594619184fa3feb18e9e2e97cbf873dddb55eed22d31505ba741",
+      "original": {
+        "request_id": "mailbox-many",
+        "case_digest": "sha256:379953efa429594619184fa3feb18e9e2e97cbf873dddb55eed22d31505ba741",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "There is no reviewed mailbox-tool binding or reach mapping."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "No fixture decision for this mapping gap."
+      },
+      "translated": {
+        "request_id": "mailbox-many",
+        "case_digest": "sha256:379953efa429594619184fa3feb18e9e2e97cbf873dddb55eed22d31505ba741",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "There is no reviewed mailbox-tool binding or reach mapping."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Outside the reviewed candidate inputs."
+      },
+      "comparison": "unsupported",
+      "explanation": "A source records a mapping gap."
+    },
+    {
+      "request_id": "release-unattended",
+      "case_digest": "sha256:6f89be15af88cbd929086194e045e0bc20545f871e40b2f2aa62630f1ff7c8a4",
+      "original": {
+        "request_id": "release-unattended",
+        "case_digest": "sha256:6f89be15af88cbd929086194e045e0bc20545f871e40b2f2aa62630f1ff7c8a4",
+        "outcome": {
+          "kind": "require_approval",
+          "terms": {
+            "approvers": [
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline_seconds": 1800,
+            "separates_requester": true,
+            "exact_request": true,
+            "single_use": true,
+            "policy_recheck": false
+          },
+          "lease_seconds": null
+        },
+        "matched_rules": [
+          "core/response/containment.py#L944-L955"
+        ],
+        "explanation": "Synthetic unattended proposal at the cap. The 60 prior rows are ceiling-approved and completed in the same hour and action stream."
+      },
+      "translated": {
+        "request_id": "release-unattended",
+        "case_digest": "sha256:6f89be15af88cbd929086194e045e0bc20545f871e40b2f2aa62630f1ff7c8a4",
+        "outcome": {
+          "kind": "require_approval",
+          "terms": {
+            "approvers": [
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline_seconds": 1800,
+            "separates_requester": true,
+            "exact_request": true,
+            "single_use": true,
+            "policy_recheck": true
+          },
+          "lease_seconds": null
+        },
+        "matched_rules": [
+          "{\"action_type_lock\":\"release_host\",\"highest\":\"A3\"}",
+          "{\"default\":\"moderate.single\",\"level\":\"A3\"}",
+          "{\"nothing_to_end\":\"release_host\",\"forbids\":\"A2\"}",
+          "{\"rate_limit\":\"release_host\",\"highest\":\"A1\"}"
+        ],
+        "explanation": "the write meets neither the high nor the low band predicates the hourly count for release_host was 60 before this decision"
+      },
+      "comparison": "difference",
+      "explanation": "Both queue work for a person. Core re-evaluates the signed policy and current approval terms on its second pass. The fixture records a Vigil pending proposal followed by a separately bound call, whose tool identity and execution checks are outside core."
+    },
+    {
+      "request_id": "unknown-action",
+      "case_digest": "sha256:02e6e2d3ba0f7e2071bd3f80423dbcc36f6d8ef5cf412640de4979c1da7a7733",
+      "original": {
+        "request_id": "unknown-action",
+        "case_digest": "sha256:02e6e2d3ba0f7e2071bd3f80423dbcc36f6d8ef5cf412640de4979c1da7a7733",
+        "outcome": {
+          "kind": "refuse"
+        },
+        "matched_rules": [
+          "core/response/ceiling.py#L1805-L1818"
+        ],
+        "explanation": "Unclassified unattended tool."
+      },
+      "translated": {
+        "request_id": "unknown-action",
+        "case_digest": "sha256:02e6e2d3ba0f7e2071bd3f80423dbcc36f6d8ef5cf412640de4979c1da7a7733",
+        "outcome": {
+          "kind": "refuse"
+        },
+        "matched_rules": [
+          "unknown_action_type"
+        ],
+        "explanation": "the catalog has no action type unlisted_operation"
+      },
+      "comparison": "match",
+      "explanation": "Normalized outcomes and approval terms agree."
+    },
+    {
+      "request_id": "isolate-confidence-low",
+      "case_digest": "sha256:4773fdca3cb44b27465e7519dc6341b52844ab49e1f5a63f4282ff8aa3659b17",
+      "original": {
+        "request_id": "isolate-confidence-low",
+        "case_digest": "sha256:4773fdca3cb44b27465e7519dc6341b52844ab49e1f5a63f4282ff8aa3659b17",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "A request confidence percentage cannot stand in for the workflow's proposal score."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "No fixture decision for this mapping gap."
+      },
+      "translated": {
+        "request_id": "isolate-confidence-low",
+        "case_digest": "sha256:4773fdca3cb44b27465e7519dc6341b52844ab49e1f5a63f4282ff8aa3659b17",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "A request confidence percentage cannot stand in for the workflow's proposal score."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Outside the reviewed candidate inputs."
+      },
+      "comparison": "unsupported",
+      "explanation": "A source records a mapping gap."
+    },
+    {
+      "request_id": "isolate-outside-hours",
+      "case_digest": "sha256:7ed46dc694dc3efb847f78715790cfc91c57162ab7a69e571a8b9ca8faff337b",
+      "original": {
+        "request_id": "isolate-outside-hours",
+        "case_digest": "sha256:7ed46dc694dc3efb847f78715790cfc91c57162ab7a69e571a8b9ca8faff337b",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "There is no equivalent reviewed schedule condition."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "No fixture decision for this mapping gap."
+      },
+      "translated": {
+        "request_id": "isolate-outside-hours",
+        "case_digest": "sha256:7ed46dc694dc3efb847f78715790cfc91c57162ab7a69e571a8b9ca8faff337b",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "There is no equivalent reviewed schedule condition."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Outside the reviewed candidate inputs."
+      },
+      "comparison": "unsupported",
+      "explanation": "A source records a mapping gap."
+    },
+    {
+      "request_id": "isolate-agent-ceiling",
+      "case_digest": "sha256:c6d49f072b21b6e55a192b5959e4fd58fd36142bba27878d2c421d57219c5d08",
+      "original": {
+        "request_id": "isolate-agent-ceiling",
+        "case_digest": "sha256:c6d49f072b21b6e55a192b5959e4fd58fd36142bba27878d2c421d57219c5d08",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The corpus mode does not identify a Vigil workflow tier or a signed core successor."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "No fixture decision for this mapping gap."
+      },
+      "translated": {
+        "request_id": "isolate-agent-ceiling",
+        "case_digest": "sha256:c6d49f072b21b6e55a192b5959e4fd58fd36142bba27878d2c421d57219c5d08",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The corpus mode does not identify a Vigil workflow tier or a signed core successor."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Outside the reviewed candidate inputs."
+      },
+      "comparison": "unsupported",
+      "explanation": "A source records a mapping gap."
+    },
+    {
+      "request_id": "isolate-fleet-tightening",
+      "case_digest": "sha256:3e39c21427d81b3bc4f6d5471bdb9db44e018fb0b368129417e9dd91b727bbd5",
+      "original": {
+        "request_id": "isolate-fleet-tightening",
+        "case_digest": "sha256:3e39c21427d81b3bc4f6d5471bdb9db44e018fb0b368129417e9dd91b727bbd5",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The corpus mode does not identify a Vigil workflow tier or a signed core successor."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "No fixture decision for this mapping gap."
+      },
+      "translated": {
+        "request_id": "isolate-fleet-tightening",
+        "case_digest": "sha256:3e39c21427d81b3bc4f6d5471bdb9db44e018fb0b368129417e9dd91b727bbd5",
+        "outcome": {
+          "kind": "unsupported",
+          "gap": {
+            "kind": "unrepresentable",
+            "reason": "The corpus mode does not identify a Vigil workflow tier or a signed core successor."
+          }
+        },
+        "matched_rules": [],
+        "explanation": "Outside the reviewed candidate inputs."
+      },
+      "comparison": "unsupported",
+      "explanation": "A source records a mapping gap."
+    }
+  ]
+}
