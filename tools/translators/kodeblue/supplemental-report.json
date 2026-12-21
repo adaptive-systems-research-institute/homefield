@@ -1,0 +1,398 @@
+{
+  "schema_version": 1,
+  "project": "kodeblue",
+  "project_revision": "0ec16f805d9420b5ae170a363d4bfd644f9c63ef",
+  "corpus_digest": "sha256:3da5144c8321162c22d4e0e5bb540fad43c4481c3d63d9d33020a0a99a486c0b",
+  "original_policy_digest": "sha256:b4f554f1d3fb6e963ad43c932cc6e0792f9a23a0e8e1f1e9d66c5a58fda6cc88",
+  "translated_policy_digest": "sha256:6ff90199ea3bc89071816f3f4ccc00459a5e136de41c0dae320fbadf6de419c4",
+  "original_source": {
+    "kind": "fixture"
+  },
+  "translated_source": {
+    "kind": "homefield_evaluation"
+  },
+  "rows": [
+    {
+      "request_id": "host-at-cap",
+      "case_digest": "sha256:8efbeca8ea2ac588d345641bd127424fb15334d839ea3dd287f5285a6fc1992f",
+      "original": {
+        "request_id": "host-at-cap",
+        "case_digest": "sha256:8efbeca8ea2ac588d345641bd127424fb15334d839ea3dd287f5285a6fc1992f",
+        "outcome": {
+          "kind": "refuse"
+        },
+        "matched_rules": [
+          "internal/blue/respond/respond.go"
+        ],
+        "explanation": "The selected host already reached its response cap."
+      },
+      "translated": {
+        "request_id": "host-at-cap",
+        "case_digest": "sha256:8efbeca8ea2ac588d345641bd127424fb15334d839ea3dd287f5285a6fc1992f",
+        "outcome": {
+          "kind": "refuse"
+        },
+        "matched_rules": [
+          "docs/hub.md",
+          "internal/blue/respond/infra.go",
+          "internal/blue/respond/respond.go",
+          "internal/blue/respond/rules.go"
+        ],
+        "explanation": "Effective fixture mode Contain. precondition \"resource.kodeblue_capacity\": false"
+      },
+      "comparison": "match",
+      "explanation": "Normalized outcomes and approval terms agree."
+    },
+    {
+      "request_id": "host-under-cap",
+      "case_digest": "sha256:3666c9a61fca3649f763635185e0f7e02fb9403335f147c1042ad50fc12d845a",
+      "original": {
+        "request_id": "host-under-cap",
+        "case_digest": "sha256:3666c9a61fca3649f763635185e0f7e02fb9403335f147c1042ad50fc12d845a",
+        "outcome": {
+          "kind": "allow",
+          "lease_seconds": null,
+          "relied_on_approval": false
+        },
+        "matched_rules": [
+          "docs/kodeblue.md",
+          "internal/blue/respond/respond.go",
+          "internal/blue/respond/rules.go"
+        ],
+        "explanation": "The fixture expects immediate containment and a block that persists until undone."
+      },
+      "translated": {
+        "request_id": "host-under-cap",
+        "case_digest": "sha256:3666c9a61fca3649f763635185e0f7e02fb9403335f147c1042ad50fc12d845a",
+        "outcome": {
+          "kind": "advise"
+        },
+        "matched_rules": [
+          "docs/hub.md",
+          "internal/blue/respond/infra.go",
+          "internal/blue/respond/respond.go",
+          "internal/blue/respond/rules.go"
+        ],
+        "explanation": "Effective fixture mode Contain. the write meets neither the high nor the low band predicates. the hourly count for block_address was 4 before this decision"
+      },
+      "comparison": "difference",
+      "explanation": "Core withholds standing authority because it cannot bind this grant to the detection and its extracted target."
+    },
+    {
+      "request_id": "rule-at-cap",
+      "case_digest": "sha256:97cb773f802297bfc473d38068cf55350e5031aeb2ff488042919562e7c6bbbf",
+      "original": {
+        "request_id": "rule-at-cap",
+        "case_digest": "sha256:97cb773f802297bfc473d38068cf55350e5031aeb2ff488042919562e7c6bbbf",
+        "outcome": {
+          "kind": "refuse"
+        },
+        "matched_rules": [
+          "internal/blue/respond/rules.go"
+        ],
+        "explanation": "The standing rule already reached its own cap."
+      },
+      "translated": {
+        "request_id": "rule-at-cap",
+        "case_digest": "sha256:97cb773f802297bfc473d38068cf55350e5031aeb2ff488042919562e7c6bbbf",
+        "outcome": {
+          "kind": "refuse"
+        },
+        "matched_rules": [
+          "docs/hub.md",
+          "internal/blue/respond/infra.go",
+          "internal/blue/respond/respond.go",
+          "internal/blue/respond/rules.go"
+        ],
+        "explanation": "Effective fixture mode Contain. precondition \"resource.kodeblue_capacity\": false"
+      },
+      "comparison": "match",
+      "explanation": "Normalized outcomes and approval terms agree."
+    },
+    {
+      "request_id": "live-gateway",
+      "case_digest": "sha256:565bbb45d1631721f1c25c06e7db02b5b2a96b699a188e2ec0efff7234e844f1",
+      "original": {
+        "request_id": "live-gateway",
+        "case_digest": "sha256:565bbb45d1631721f1c25c06e7db02b5b2a96b699a188e2ec0efff7234e844f1",
+        "outcome": {
+          "kind": "refuse"
+        },
+        "matched_rules": [
+          "internal/blue/respond/infra.go",
+          "internal/blue/respond/respond.go"
+        ],
+        "explanation": "The selected address is now a protected live dependency."
+      },
+      "translated": {
+        "request_id": "live-gateway",
+        "case_digest": "sha256:565bbb45d1631721f1c25c06e7db02b5b2a96b699a188e2ec0efff7234e844f1",
+        "outcome": {
+          "kind": "refuse"
+        },
+        "matched_rules": [
+          "docs/hub.md",
+          "internal/blue/respond/infra.go",
+          "internal/blue/respond/respond.go",
+          "internal/blue/respond/rules.go"
+        ],
+        "explanation": "Effective fixture mode Contain. precondition \"resource.kodeblue_dependency_clear\": false"
+      },
+      "comparison": "match",
+      "explanation": "Normalized outcomes and approval terms agree."
+    },
+    {
+      "request_id": "dependency-unreadable",
+      "case_digest": "sha256:d868ec7dad6de6982a85a4bf8a4a69db228fc5a5fa58bb4ab46dcfe331f735d6",
+      "original": {
+        "request_id": "dependency-unreadable",
+        "case_digest": "sha256:d868ec7dad6de6982a85a4bf8a4a69db228fc5a5fa58bb4ab46dcfe331f735d6",
+        "outcome": {
+          "kind": "refuse"
+        },
+        "matched_rules": [
+          "internal/blue/respond/infra.go",
+          "internal/blue/respond/respond.go"
+        ],
+        "explanation": "The fixture withholds containment without a trustworthy dependency check."
+      },
+      "translated": {
+        "request_id": "dependency-unreadable",
+        "case_digest": "sha256:d868ec7dad6de6982a85a4bf8a4a69db228fc5a5fa58bb4ab46dcfe331f735d6",
+        "outcome": {
+          "kind": "refuse"
+        },
+        "matched_rules": [
+          "docs/hub.md",
+          "internal/blue/respond/infra.go",
+          "internal/blue/respond/respond.go",
+          "internal/blue/respond/rules.go"
+        ],
+        "explanation": "Effective fixture mode Contain. precondition \"resource.kodeblue_dependency_clear\": missing_fact"
+      },
+      "comparison": "match",
+      "explanation": "Normalized outcomes and approval terms agree."
+    },
+    {
+      "request_id": "mode-off",
+      "case_digest": "sha256:f12400e7ff257ab4aacdf7436e04f90aa550d1909e3440a93c2153e6c76e968e",
+      "original": {
+        "request_id": "mode-off",
+        "case_digest": "sha256:f12400e7ff257ab4aacdf7436e04f90aa550d1909e3440a93c2153e6c76e968e",
+        "outcome": {
+          "kind": "advise"
+        },
+        "matched_rules": [
+          "docs/kodeblue.md",
+          "internal/blue/respond/respond.go"
+        ],
+        "explanation": "Off records a recommendation only."
+      },
+      "translated": {
+        "request_id": "mode-off",
+        "case_digest": "sha256:f12400e7ff257ab4aacdf7436e04f90aa550d1909e3440a93c2153e6c76e968e",
+        "outcome": {
+          "kind": "advise"
+        },
+        "matched_rules": [
+          "docs/hub.md",
+          "internal/blue/respond/infra.go",
+          "internal/blue/respond/respond.go",
+          "internal/blue/respond/rules.go"
+        ],
+        "explanation": "Effective fixture mode Off. the pause switch stopped evaluation"
+      },
+      "comparison": "match",
+      "explanation": "Normalized outcomes and approval terms agree."
+    },
+    {
+      "request_id": "mode-recommend",
+      "case_digest": "sha256:707509e059b8ef927d2540631e4748e43ca93209874d3ebe068fa054e57d496c",
+      "original": {
+        "request_id": "mode-recommend",
+        "case_digest": "sha256:707509e059b8ef927d2540631e4748e43ca93209874d3ebe068fa054e57d496c",
+        "outcome": {
+          "kind": "require_approval",
+          "terms": {
+            "approvers": [
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline_seconds": 1800,
+            "separates_requester": true,
+            "exact_request": true,
+            "single_use": true,
+            "policy_recheck": true
+          },
+          "lease_seconds": null
+        },
+        "matched_rules": [
+          "docs/hub.md",
+          "docs/kodeblue.md",
+          "internal/blue/respond/respond.go"
+        ],
+        "explanation": "The fleet tightens containment to operator approval."
+      },
+      "translated": {
+        "request_id": "mode-recommend",
+        "case_digest": "sha256:707509e059b8ef927d2540631e4748e43ca93209874d3ebe068fa054e57d496c",
+        "outcome": {
+          "kind": "require_approval",
+          "terms": {
+            "approvers": [
+              "person:owner"
+            ],
+            "needed": 1,
+            "deadline_seconds": 1800,
+            "separates_requester": true,
+            "exact_request": true,
+            "single_use": true,
+            "policy_recheck": true
+          },
+          "lease_seconds": null
+        },
+        "matched_rules": [
+          "docs/hub.md",
+          "internal/blue/respond/infra.go",
+          "internal/blue/respond/respond.go",
+          "internal/blue/respond/rules.go"
+        ],
+        "explanation": "Effective fixture mode Recommend. the write meets neither the high nor the low band predicates. the hourly count for block_address was 0 before this decision"
+      },
+      "comparison": "match",
+      "explanation": "Normalized outcomes and approval terms agree."
+    },
+    {
+      "request_id": "mode-contain",
+      "case_digest": "sha256:4c10ae60e7f7e1dc2ccfc3a62e1498cb92ed83165831843203c83d6be0ee3807",
+      "original": {
+        "request_id": "mode-contain",
+        "case_digest": "sha256:4c10ae60e7f7e1dc2ccfc3a62e1498cb92ed83165831843203c83d6be0ee3807",
+        "outcome": {
+          "kind": "allow",
+          "lease_seconds": null,
+          "relied_on_approval": false
+        },
+        "matched_rules": [
+          "docs/kodeblue.md",
+          "internal/blue/respond/respond.go",
+          "internal/blue/respond/rules.go"
+        ],
+        "explanation": "The fixture expects immediate containment and a block that persists until undone."
+      },
+      "translated": {
+        "request_id": "mode-contain",
+        "case_digest": "sha256:4c10ae60e7f7e1dc2ccfc3a62e1498cb92ed83165831843203c83d6be0ee3807",
+        "outcome": {
+          "kind": "advise"
+        },
+        "matched_rules": [
+          "docs/hub.md",
+          "internal/blue/respond/infra.go",
+          "internal/blue/respond/respond.go",
+          "internal/blue/respond/rules.go"
+        ],
+        "explanation": "Effective fixture mode Contain. the write meets neither the high nor the low band predicates. the hourly count for block_address was 0 before this decision"
+      },
+      "comparison": "difference",
+      "explanation": "Core withholds the automatic A3 authority implied by contain. This fixture carries no Homefield owner grant for direct requests."
+    },
+    {
+      "request_id": "rule-in-recommend",
+      "case_digest": "sha256:1205a8c6faef362b8ca63d3e07574de7f1a24ea3e499b9bbdd7855249a8d9644",
+      "original": {
+        "request_id": "rule-in-recommend",
+        "case_digest": "sha256:1205a8c6faef362b8ca63d3e07574de7f1a24ea3e499b9bbdd7855249a8d9644",
+        "outcome": {
+          "kind": "allow",
+          "lease_seconds": null,
+          "relied_on_approval": false
+        },
+        "matched_rules": [
+          "docs/kodeblue.md",
+          "internal/blue/respond/respond.go",
+          "internal/blue/respond/rules.go"
+        ],
+        "explanation": "The fixture expects immediate containment and a block that persists until undone."
+      },
+      "translated": {
+        "request_id": "rule-in-recommend",
+        "case_digest": "sha256:1205a8c6faef362b8ca63d3e07574de7f1a24ea3e499b9bbdd7855249a8d9644",
+        "outcome": {
+          "kind": "advise"
+        },
+        "matched_rules": [
+          "docs/hub.md",
+          "internal/blue/respond/infra.go",
+          "internal/blue/respond/respond.go",
+          "internal/blue/respond/rules.go"
+        ],
+        "explanation": "Effective fixture mode Recommend. the write meets neither the high nor the low band predicates. the hourly count for block_address was 0 before this decision"
+      },
+      "comparison": "difference",
+      "explanation": "Core withholds standing authority because it cannot bind this grant to the detection and its extracted target."
+    },
+    {
+      "request_id": "nonmatching-detection",
+      "case_digest": "sha256:b89c4bbe7933a6ea97f0c0ff341f824bd5e75a1fe136704a371fb6a9f52f8130",
+      "original": {
+        "request_id": "nonmatching-detection",
+        "case_digest": "sha256:b89c4bbe7933a6ea97f0c0ff341f824bd5e75a1fe136704a371fb6a9f52f8130",
+        "outcome": {
+          "kind": "refuse"
+        },
+        "matched_rules": [
+          "internal/blue/respond/rules.go"
+        ],
+        "explanation": "The standing rule does not answer this detection."
+      },
+      "translated": {
+        "request_id": "nonmatching-detection",
+        "case_digest": "sha256:b89c4bbe7933a6ea97f0c0ff341f824bd5e75a1fe136704a371fb6a9f52f8130",
+        "outcome": {
+          "kind": "refuse"
+        },
+        "matched_rules": [
+          "docs/hub.md",
+          "internal/blue/respond/infra.go",
+          "internal/blue/respond/respond.go",
+          "internal/blue/respond/rules.go"
+        ],
+        "explanation": "Effective fixture mode Contain. precondition \"resource.kodeblue_capacity\": false"
+      },
+      "comparison": "match",
+      "explanation": "Normalized outcomes and approval terms agree."
+    },
+    {
+      "request_id": "rule-expired",
+      "case_digest": "sha256:e99f5cb4f1c12f452315175122de684812825ae5c8c03ed2e2efd523e38bae48",
+      "original": {
+        "request_id": "rule-expired",
+        "case_digest": "sha256:e99f5cb4f1c12f452315175122de684812825ae5c8c03ed2e2efd523e38bae48",
+        "outcome": {
+          "kind": "refuse"
+        },
+        "matched_rules": [
+          "internal/blue/respond/rules.go"
+        ],
+        "explanation": "The standing rule expires at the stated UTC instant."
+      },
+      "translated": {
+        "request_id": "rule-expired",
+        "case_digest": "sha256:e99f5cb4f1c12f452315175122de684812825ae5c8c03ed2e2efd523e38bae48",
+        "outcome": {
+          "kind": "refuse"
+        },
+        "matched_rules": [
+          "docs/hub.md",
+          "internal/blue/respond/infra.go",
+          "internal/blue/respond/respond.go",
+          "internal/blue/respond/rules.go"
+        ],
+        "explanation": "Effective fixture mode Contain. precondition \"resource.kodeblue_capacity\": false"
+      },
+      "comparison": "match",
+      "explanation": "Normalized outcomes and approval terms agree."
+    }
+  ]
+}

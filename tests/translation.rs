@@ -325,6 +325,10 @@ mod aegis_translation;
 #[allow(dead_code)]
 #[path = "support/decisions.rs"]
 mod decisions;
+#[path = "../tools/translators/kodeblue/mod.rs"]
+mod kodeblue;
+#[path = "../tools/translators/kodeblue/compare.rs"]
+mod kodeblue_comparison;
 #[allow(dead_code)]
 #[path = "support/vector_inputs.rs"]
 mod vector_inputs;

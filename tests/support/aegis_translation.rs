@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use super::{
     aegis::{self, Aegis, DENY, DRY_RUN, GATED, SOURCE, TIMED},
-    decisions::{self, Replay, sign_fixture_document},
+    decisions::{self, Replay, fixture_key, sign},
     translators::*,
     vector_inputs::Inputs,
 };
@@ -285,7 +285,7 @@ fn compares_pinned_aegis_policy_offline() {
         json!({"four_eyes":true,"humans_only":true})
     );
     let vectors: Value = serde_json::from_str(VECTORS).unwrap();
-    let translator = Aegis(sign_fixture_document);
+    let translator = Aegis(|value| sign(&fixture_key(1), value));
     let first = translator.translate(&SOURCE).unwrap();
     let second = translator.translate(&SOURCE).unwrap();
     assert_eq!(first.gaps, second.gaps);
@@ -371,7 +371,9 @@ fn compares_pinned_aegis_policy_offline() {
 fn previews_and_rechecks_without_estate_effects() {
     let cases: Vec<Case> =
         serde_json::from_str(include_str!("../../tools/translators/requests.json")).unwrap();
-    let translation = Aegis(sign_fixture_document).translate(&SOURCE).unwrap();
+    let translation = Aegis(|value| sign(&fixture_key(1), value))
+        .translate(&SOURCE)
+        .unwrap();
     let load = |id| {
         core_vector(
             cases.iter().find(|case| case.id == id).unwrap(),
