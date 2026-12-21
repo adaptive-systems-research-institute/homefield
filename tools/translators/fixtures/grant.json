@@ -1,0 +1,21 @@
+{
+  "action_types": [
+    "inspect_host"
+  ],
+  "expires": "2027-01-01T00:00:00Z",
+  "id": "fixture-grant",
+  "kind": "grant",
+  "level": "A1",
+  "scope": "true",
+  "signers": [
+    "person:fixture-owner"
+  ],
+  "spec": "adf/0.1",
+  "signatures": [
+    {
+      "signer": "person:fixture-owner",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgfHAlqTKxzX+AQaXFLGLK53LA85\ntn9VtNrDUslr4flY8AAAADYWRmAAAAAAAAAAZzaGE1MTIAAABTAAAAC3NzaC1lZDI1NTE5\nAAAAQPp6haMiFNEC580Xr1/9TWh6wdaUbLOeJtevnyvZAYaUDplGDl94+Rve4E6WoYtbCN\n72TIpF3VO91310HFjd3gY=\n-----END SSH SIGNATURE-----\n"
+    }
+  ],
+  "state": "proposed"
+}
