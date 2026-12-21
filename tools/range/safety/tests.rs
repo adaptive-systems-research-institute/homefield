@@ -253,6 +253,38 @@ fn complete_receipt(
 }
 
 #[test]
+fn hosted_drill_and_preflight_refuse_a_matching_synthetic_receipt() {
+    let dir = tempfile::tempdir().unwrap();
+    let manifest_path = dir.path().join("manifest.json");
+    let receipt_path = dir.path().join("receipt.json");
+    let socket = dir.path().join("absent.sock");
+    let checked_at = now();
+    let mut value: Value = serde_json::from_str(include_str!("../fixtures/manifest.json")).unwrap();
+    value["starts_at"] = json!(checked_at + TimeDelta::minutes(5));
+    value["workload"] = json!("defensive");
+    value["inputs"]["model"]["inference"] = json!({
+        "mode": "hosted",
+        "proxy_id": "fixture-proxy"
+    });
+    let bytes = serde_json::to_vec(&value).unwrap();
+    let manifest = serde_json::from_value(value).unwrap();
+    let receipt = complete_receipt(&bytes, &manifest, checked_at);
+    verify_receipt(&bytes, &manifest, &receipt, checked_at).unwrap();
+    fs::write(&manifest_path, &bytes).unwrap();
+    fs::write(&receipt_path, serde_json::to_vec(&receipt).unwrap()).unwrap();
+
+    for result in [
+        run_drill(&manifest_path, 42, &socket),
+        verify(&bytes, &manifest, &receipt_path, &socket),
+    ] {
+        assert_eq!(
+            result.unwrap_err().to_string(),
+            "range controller has no qualified external model proxy"
+        );
+    }
+}
+
+#[test]
 fn fresh_inspection_rejects_route_drift_under_an_unchanged_receipt() {
     let mut changed_cloud = cloud();
     changed_cloud.routes[0]["destRange"] = json!("10.31.0.0/25");
