@@ -125,7 +125,7 @@ pub(crate) fn run_boundary_test(socket: &Path) -> Result<()> {
 pub(crate) fn run_drill(manifest_path: &Path, seed: u64, socket: &Path) -> Result<()> {
     let bytes = fs::read(manifest_path)?;
     let manifest: Manifest = serde_json::from_slice(&bytes)?;
-    require_offline_route(&manifest)?;
+    check_controller_route(&manifest)?;
     require(manifest.starts_at >= now(), "run start is in the past")?;
     let snapshot = seeded::verify_seeded_reset(seed)?;
     require(
@@ -134,7 +134,7 @@ pub(crate) fn run_drill(manifest_path: &Path, seed: u64, socket: &Path) -> Resul
     )?;
 
     let controller = Controller::new(socket);
-    if manifest.workload == Workload::PolicyComparison {
+    if manifest.workload == Workload::PolicyComparison || manifest.inference_vm.is_some() {
         return disconnected::run(&bytes, &manifest, &controller);
     }
     let baseline = inspect(&controller)?;
@@ -188,8 +188,8 @@ pub(super) fn verify(
     receipt_path: &Path,
     socket: &Path,
 ) -> Result<()> {
-    require_offline_route(manifest)?;
-    if manifest.workload == Workload::PolicyComparison {
+    check_controller_route(manifest)?;
+    if manifest.workload == Workload::PolicyComparison || manifest.inference_vm.is_some() {
         return disconnected::verify(
             manifest_bytes,
             manifest,
@@ -513,8 +513,11 @@ fn check_denials(controller: &Controller<'_>) -> Result<()> {
     }
 }
 
-fn require_offline_route(manifest: &Manifest) -> Result<()> {
+fn check_controller_route(manifest: &Manifest) -> Result<()> {
     // The drill also enters here directly, before the owner receipt exists.
+    if let Some(route) = &manifest.inference_vm {
+        return disconnected::check_route(manifest, route);
+    }
     let model = manifest.inputs.model.as_ref();
     if manifest.workload == Workload::PolicyComparison {
         return require(model.is_none(), "policy comparison cannot use a model");

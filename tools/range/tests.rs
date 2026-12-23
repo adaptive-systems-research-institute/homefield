@@ -9,7 +9,7 @@ fn now() -> DateTime<Utc> {
     "2026-12-15T12:00:00Z".parse().unwrap()
 }
 
-fn fixture(hosted: bool) -> (Value, Value) {
+pub(super) fn fixture(hosted: bool) -> (Value, Value) {
     let mut manifest: Value = serde_json::from_slice(MANIFEST).unwrap();
     let mut receipt: Value = serde_json::from_slice(RECEIPT).unwrap();
     if hosted {

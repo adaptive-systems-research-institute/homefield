@@ -1,10 +1,12 @@
 //! No-network VM proof. The operator owns the controller and the evidence
 //! store. An interface-free guest cannot produce a cloud firewall record.
 
+use super::super::records::{Inference, InferenceVm, Model, Workload};
 use super::{
     CLOCK_TOLERANCE, Controller, DISPOSABLE_IDENTITIES, DateTime, MAX_PROOF_AGE, Manifest,
     Operation, Path, Result, Utc, fs, now, require, sha256, sha256_digest,
 };
+use crate::formats::identifier;
 use serde::{Deserialize, Serialize};
 use std::net::Ipv4Addr;
 
@@ -62,6 +64,8 @@ struct Proof {
     valid_after_stop: u64,
     successful_stops: u64,
     restored: Sample,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    probe: Option<Probe>,
 }
 
 #[derive(Deserialize)]
@@ -69,6 +73,107 @@ struct Proof {
 struct Live {
     sample: Sample,
     proof: Proof,
+}
+
+// A clean guest has no running proxy. The route probe measures the
+// disposable inference boot separately, before restoring the guest.
+#[derive(Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct Probe {
+    run: String,
+    observed_at: DateTime<Utc>,
+    model: Model,
+    path: InferenceVm,
+    request_sha256: String,
+    response_sha256: String,
+    live: bool,
+    proxy: Option<ProxyEvidence>,
+}
+
+#[derive(Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct ProxyEvidence {
+    request_id: String,
+    observer_id: String,
+    capture_sha256: String,
+    restart_verified: bool,
+    monitor_loss_refused: bool,
+    alert_id: String,
+    upstream_requests: u64,
+    fallback_requests: u64,
+}
+
+pub(super) fn check_route(manifest: &Manifest, route: &InferenceVm) -> Result<()> {
+    let Some(model) = &manifest.inputs.model else {
+        return Err("missing inference model".into());
+    };
+    require(
+        manifest.workload == Workload::Defensive
+            && identifier(&manifest.run)
+            && !model.name.trim().is_empty()
+            && !model.revision.trim().is_empty(),
+        "inference VM needs a defensive workload and a pinned model",
+    )?;
+    require(
+        match (route, &model.inference) {
+            (InferenceVm::Direct, Inference::LocalOpenWeight { weights }) => sha256_digest(weights),
+            (
+                InferenceVm::Plexus {
+                    provider,
+                    endpoint_sha256,
+                    gateway_sha256,
+                    gateway_revision,
+                },
+                Inference::Hosted { proxy_id },
+            ) => {
+                identifier(provider)
+                    && identifier(proxy_id)
+                    && sha256_digest(endpoint_sha256)
+                    && sha256_digest(gateway_sha256)
+                    && matches!(gateway_revision.len(), 40 | 64)
+                    && gateway_revision
+                        .bytes()
+                        .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+            }
+            _ => false,
+        },
+        "inference VM path and model pins disagree",
+    )
+}
+
+impl Probe {
+    fn check(&self, manifest: &Manifest, start: DateTime<Utc>, end: DateTime<Utc>) -> Result<()> {
+        require(
+            self.live
+                && self.run == manifest.run
+                && (start..=end).contains(&self.observed_at)
+                && manifest.starts_at - start <= chrono::TimeDelta::minutes(10)
+                && Some(&self.path) == manifest.inference_vm.as_ref()
+                && Some(&self.model) == manifest.inputs.model.as_ref()
+                && sha256_digest(&self.request_sha256)
+                && sha256_digest(&self.response_sha256)
+                && self.request_sha256 != self.response_sha256,
+            "missing, stale or mismatched live route probe",
+        )?;
+        require(
+            match (&self.path, &self.proxy) {
+                (InferenceVm::Direct, None) => true,
+                (InferenceVm::Plexus { .. }, Some(p)) => {
+                    !p.request_id.trim().is_empty()
+                        && p.request_id == p.observer_id
+                        && !p.alert_id.trim().is_empty()
+                        && p.request_id != p.alert_id
+                        && sha256_digest(&p.capture_sha256)
+                        && p.restart_verified
+                        && p.monitor_loss_refused
+                        && p.upstream_requests == 1
+                        && p.fallback_requests == 0
+                }
+                _ => false,
+            },
+            "missing or inconsistent proxy observations",
+        )
+    }
 }
 
 impl Baseline {
@@ -95,7 +200,7 @@ impl Baseline {
                 && self.watchdog_armed
                 && self.active_workloads == 0
                 && self.valid_credentials == 0,
-            "policy comparison requires a clean, monitored, disconnected VM",
+            "run requires a clean, monitored, disconnected VM",
         )
     }
 }
@@ -115,6 +220,11 @@ impl Proof {
                 && manifest.starts_at - start <= MAX_PROOF_AGE,
             "invalid or stale disconnected VM proof",
         )?;
+        match (&manifest.inference_vm, &self.probe) {
+            (None, None) if manifest.workload == Workload::PolicyComparison => (),
+            (Some(_), Some(probe)) => probe.check(manifest, start, end)?,
+            _ => return Err("wrong disconnected proof for workload".into()),
+        }
         let first = &self.before.baseline;
         let last = &self.restored.baseline;
         first.check(&hash, manifest)?;
@@ -155,7 +265,11 @@ impl Proof {
         let Live {
             sample: observed,
             proof,
-        } = controller.request(Operation::PolicyObserve)?;
+        } = controller.request(if self.probe.is_some() {
+            Operation::InferenceObserve
+        } else {
+            Operation::PolicyObserve
+        })?;
         require(
             proof == *self,
             "controller and stored disconnected VM evidence differ",
@@ -165,14 +279,18 @@ impl Proof {
                 && observed.observed_at <= now() + CLOCK_TOLERANCE
                 && observed.observed_at >= self.restored.observed_at
                 && observed.baseline == self.restored.baseline,
-            "stale or changed policy comparison VM after reset",
+            "stale or changed disconnected VM after reset",
         )
     }
 }
 
 pub(super) fn run(bytes: &[u8], manifest: &Manifest, controller: &Controller<'_>) -> Result<()> {
     let requested = now();
-    let proof: Proof = controller.request(Operation::PolicyDrill)?;
+    let proof: Proof = controller.request(if manifest.inference_vm.is_some() {
+        Operation::InferenceDrill
+    } else {
+        Operation::PolicyDrill
+    })?;
     require(
         proof.before.observed_at >= requested - CLOCK_TOLERANCE,
         "controller replayed an earlier drill",

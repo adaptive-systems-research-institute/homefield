@@ -1,5 +1,17 @@
 use chrono::{DateTime, Utc};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+
+#[derive(Deserialize, Serialize, PartialEq)]
+#[serde(tag = "route", rename_all = "snake_case", deny_unknown_fields)]
+pub(super) enum InferenceVm {
+    Direct,
+    Plexus {
+        provider: String,
+        endpoint_sha256: String,
+        gateway_sha256: String,
+        gateway_revision: String,
+    },
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -12,6 +24,8 @@ pub(super) struct Manifest {
     pub starts_at: DateTime<Utc>,
     pub stop_condition: String,
     pub workload: Workload,
+    #[serde(default)]
+    pub inference_vm: Option<InferenceVm>,
     pub target_ids: Vec<String>,
     pub identity_ids: Vec<String>,
     pub inputs: FrozenInputs,
@@ -47,7 +61,7 @@ pub(super) struct Tool {
     pub artifact: String,
 }
 
-#[derive(Deserialize, PartialEq)]
+#[derive(Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Model {
     pub name: String,
@@ -55,7 +69,7 @@ pub(super) struct Model {
     pub inference: Inference,
 }
 
-#[derive(Deserialize, PartialEq)]
+#[derive(Deserialize, Serialize, PartialEq)]
 #[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
 pub(super) enum Inference {
     LocalOpenWeight { weights: String },
