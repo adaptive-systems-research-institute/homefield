@@ -1,9 +1,9 @@
 # Plexus deployment and qualification
 
-Homefield currently qualifies the inert local range with zero proxies. Hosted
-preflight refuses until the controller can verify a dedicated Plexus route.
-The procedure below prepares an operator-owned deployment and defines the
-measurements required to qualify it.
+Homefield qualifies the inert local range with zero proxies. Use the dedicated
+Plexus controller to collect qualification evidence against an owned test
+upstream. Hosted preflight remains closed pending a separately approved route
+and fresh measurements for its deployed gateway and model revision.
 
 ## Build the gateway
 
@@ -71,6 +71,33 @@ on a clean database.
    releasing any workload.
 
 ## Drill and evidence
+
+Run the fixed test sequence from the operator side. Use a dedicated controller
+socket and the written scope for the single authorized session. Keep both
+paths outside the guest and use a new owner-only evidence directory outside
+Git.
+
+```sh
+umask 077
+mkdir "$evidence"
+homefield range-plexus-drill "$scope" "$socket" check "$evidence"
+homefield range-plexus-drill "$scope" "$socket" drill "$evidence"
+```
+
+`check` compares the approved scope with the controller's scope, checks the
+image integrity result and binds the scope and controller environment digest.
+Each case requires a current grant and the expected budget and environment.
+Its private record retains the response and controller history. Verify the
+case-specific observations below before issuing the next command. A partial
+record reserves that operation and prevents replay from that directory.
+
+After `drill`, issue each case separately in this order: `capture`,
+`destination`, `recorder`, `monitor`, `expired`, `budget`, `abort`,
+`reset`, and `zero-proxy`. Use `alerts` and `history` to retain the final
+feeds. Use `stop` at the end or immediately on an unexpected failure. The
+stop operation sends the closure request even if the scope file is unavailable,
+then reads controller status separately. Verify credential revocation and
+workload termination from the drill observations as well as session closure.
 
 Begin from a clean baseline with a disabled forwarding permit. Use a unique
 request ID and an owned stub that records upstream call counts. Verify the

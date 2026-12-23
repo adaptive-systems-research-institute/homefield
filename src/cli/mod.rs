@@ -54,6 +54,14 @@ pub fn run() -> ExitCode {
             crate::range::control::run_stop(Path::new(socket)).map(|()| ExitCode::SUCCESS)
         }
         #[cfg(unix)]
+        [command, scope, socket, operation, evidence] if command == "range-plexus-drill" => {
+            operation.to_str().ok_or_else(|| invalid("expected a Plexus operation").into())
+                .and_then(|operation| crate::range::plexus::run(
+                    Path::new(scope), Path::new(socket), operation, Path::new(evidence),
+                ))
+                .map(|()| ExitCode::SUCCESS)
+        }
+        #[cfg(unix)]
         [command, socket] if command == "range-environment" => {
             crate::range::safety::run_environment(Path::new(socket)).map(|()| ExitCode::SUCCESS)
         }
@@ -169,6 +177,7 @@ fn usage() -> ExitCode {
          homefield range-environment <controller-socket>\n       \
          homefield range-boundary-test <controller-socket>\n       \
          homefield range-drill <manifest.json> <seed> <controller-socket>\n       \
+         homefield range-plexus-drill <scope.json> <controller-socket> <operation> <evidence-directory>\n       \
          homefield range-build <seed> <new-directory>\n       \
          homefield range-exercise <seed> <new-directory>\n       \
          homefield range-telemetry <capture-directory> <ledger-directory> <ledger-public-key> <initial-signers> <installer>\n       \

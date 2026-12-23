@@ -57,13 +57,21 @@ impl<'a> Controller<'a> {
     }
 
     pub(super) fn exchange(&self, operation: Operation) -> io::Result<Vec<u8>> {
+        let expected = match operation {
+            Operation::PartialStop => 75,
+            _ => 0,
+        };
+        self.exchange_frame(operation.name(), expected)
+    }
+
+    fn read_frame(&self, operation: &str) -> io::Result<Vec<u8>> {
         if !fs::symlink_metadata(self.socket)?.file_type().is_socket() {
             return Err(io::Error::other("range controller requires a Unix socket"));
         }
         let mut stream = UnixStream::connect(self.socket)?;
         stream.set_write_timeout(Some(TIMEOUT))?;
         stream.set_read_timeout(Some(TIMEOUT))?;
-        stream.write_all(operation.name().as_bytes())?;
+        stream.write_all(operation.as_bytes())?;
         stream.shutdown(Shutdown::Write)?;
 
         let started = Instant::now();
@@ -85,26 +93,51 @@ impl<'a> Controller<'a> {
             }
             response.extend_from_slice(&buffer[..received]);
         }
-        let expected = match operation {
-            Operation::PartialStop => 75,
-            _ => 0,
-        };
+        Ok(response)
+    }
+
+    fn exchange_frame(&self, operation: &str, expected: u8) -> io::Result<Vec<u8>> {
+        let response = self.read_frame(operation)?;
         match response.first() {
             Some(status) if *status == expected => Ok(response),
             Some(status) => Err(io::Error::other(format!(
                 "range controller {} failed with status {status}",
-                operation.name(),
+                operation,
             ))),
             None => Err(io::Error::other("range controller returned no status")),
         }
     }
 
     pub(super) fn request<T: DeserializeOwned>(&self, operation: Operation) -> io::Result<T> {
-        let response = self.exchange(operation)?;
-        serde_json::from_slice(&response[1..]).map_err(|_| {
+        Self::decode(operation.name(), &self.exchange(operation)?[1..])
+    }
+
+    pub(super) fn plexus(
+        &self,
+        operation: super::plexus::Operation,
+    ) -> io::Result<serde_json::Value> {
+        Self::decode(
+            operation.name(),
+            &self.exchange_frame(operation.name(), 0)?[1..],
+        )
+    }
+
+    pub(super) fn plexus_result(
+        &self,
+        operation: super::plexus::Operation,
+    ) -> io::Result<(u8, serde_json::Value)> {
+        let response = self.read_frame(operation.name())?;
+        let (&status, body) = response
+            .split_first()
+            .ok_or_else(|| io::Error::other("Plexus controller returned no status"))?;
+        Ok((status, Self::decode(operation.name(), body)?))
+    }
+
+    fn decode<T: DeserializeOwned>(operation: &str, body: &[u8]) -> io::Result<T> {
+        serde_json::from_slice(body).map_err(|_| {
             io::Error::other(format!(
                 "range controller {} returned invalid evidence",
-                operation.name(),
+                operation,
             ))
         })
     }
