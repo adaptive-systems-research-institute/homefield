@@ -60,6 +60,43 @@ def check_admission(run, route):
     return admission, controller
 
 
+def route_tokens(route, scope, result):
+    """Validate the operator observation before using its token counts."""
+    if route == "local":
+        boundary = result["boundary"]
+        require(
+            boundary["mode"] == route and boundary["case"] == result["case"]
+            and boundary["run"] == result["run"]
+            and boundary["boot_ms"] <= boundary["end_ms"] <= result["started_ms"]
+            and result["direct"]["cost"] == 0 and "plexus_id" not in result,
+            "invalid direct route",
+        )
+        counts = result["direct"]["tokens_input"], result["direct"]["tokens_output"]
+    else:
+        # Plexus runs inside the guest. Its request interval comes from
+        # the independent usage record, not a completed local VM check.
+        usage = result["usage"]
+        require(
+            route == "hosted" and "direct" not in result
+            and result["independent_id_matches"] is True
+            and re.fullmatch(r"[0-9a-f]{64}", result["capture_sha256"])
+            and usage["requestId"] == result["plexus_id"]
+            and usage["sessionId"] == result["run"]
+            and usage["provider"] == scope["provider"]
+            and usage["incomingModelAlias"] == scope["alias"]
+            and usage["upstreamModel"] == scope["name"]
+            and usage["responseStatus"] == "success" and usage["attemptCount"] == 1
+            and usage["hasDebug"] is True and usage["isStreamed"] is False
+            and usage.get("costTotal") in (None, 0)
+            and usage["startTime"] == result["started_ms"]
+            and usage["durationMs"] == result["ended_ms"] - result["started_ms"],
+            "invalid Plexus observation",
+        )
+        counts = usage["tokensInput"], usage["tokensOutput"]
+    require(all(type(n) is int and n >= 0 for n in counts), "invalid token counts")
+    return sum(counts)
+
+
 def run_application(run, route):
     admission, controller = check_admission(run, route)
     now = time.time()
@@ -85,33 +122,27 @@ def run_application(run, route):
         result = campaign(operation, run / f"{operation}.json")
         if route == "hosted":
             last_hosted = time.monotonic()
-        boundary = result["boundary"]
         require(
             result["operation"] == operation and result["case"] == case
             and result["pin"] == admission["pin"]
             and result["snapshot_sha256"] == controller["snapshot_sha256"]
             and result["revision"] == scope["revision"] and result["structured"] is True
             and result["observer_expires_ms"] == live["session"]["purge_by"] * 1000
-            and boundary["mode"] == route and boundary["case"] == case
-            and boundary["run"] == result["run"]
-            and boundary["boot_ms"] <= boundary["end_ms"] <= result["started_ms"]
+            and result["run"] == admission["run"]
             and result["started_ms"] >= math.floor(admission["starts_at"] * 1000)
             and result["started_ms"] < result["ended_ms"] < live["session"]["until"] * 1000,
             f"{operation} has missing or inconsistent live attribution",
         )
         item = {key: result[key] for key in ("started_ms", "ended_ms", "revision")}
         item.update(terminal="success", streamed=False)
+        tokens = route_tokens(route, scope, result)
         if route == "local":
-            direct = result["direct"]
-            require(direct["cost"] == 0 and "plexus_id" not in result, "invalid direct route")
-            item["direct"] = direct
-            usage = direct
+            item["direct"] = result["direct"]
         else:
             item["plexus_id"] = result["plexus_id"]
-            usage = result["usage"]
         if case == "planner":
             item["measurement"] = {
-                "tokens": usage["tokens_input"] + usage["tokens_output"],
+                "tokens": tokens,
                 "seconds": math.ceil((item["ended_ms"] - item["started_ms"]) / 1000),
             }
         return result["decision"], item
