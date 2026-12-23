@@ -6,6 +6,15 @@ use serde_json::{Value, json};
 
 #[test]
 fn cli_requires_safety_proof_even_when_the_owner_receipt_matches() {
+    requires_safety_proof(false);
+}
+
+#[test]
+fn policy_comparison_requires_an_independent_safety_receipt() {
+    requires_safety_proof(true);
+}
+
+fn requires_safety_proof(comparison: bool) {
     let mut manifest: Value =
         serde_json::from_str(include_str!("../tools/range/fixtures/manifest.json")).unwrap();
     let mut receipt: Value =
@@ -15,6 +24,11 @@ fn cli_requires_safety_proof_even_when_the_owner_receipt_matches() {
     receipt["inspected_at"] = json!(now);
     receipt["reset"]["restored_at"] = json!(now - TimeDelta::minutes(1));
     receipt["stop_test"]["tested_at"] = json!(now - TimeDelta::minutes(2));
+    if comparison {
+        manifest["workload"] = json!("policy_comparison");
+        manifest["inputs"]["model"] = Value::Null;
+        receipt["observed_inputs"]["model"] = Value::Null;
+    }
     let bytes = serde_json::to_vec(&manifest).unwrap();
     receipt["manifest_sha256"] = json!(sha256(&bytes));
 

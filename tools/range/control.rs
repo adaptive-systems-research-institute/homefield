@@ -20,6 +20,8 @@ const CLOCK_TOLERANCE: TimeDelta = TimeDelta::seconds(2);
 pub(super) enum Operation {
     Observe,
     Cloud,
+    PolicyDrill,
+    PolicyObserve,
     GuestAlerts,
     IndependentAlerts,
     DenyTest,
@@ -35,6 +37,8 @@ impl Operation {
         match self {
             Self::Observe => "observe",
             Self::Cloud => "cloud",
+            Self::PolicyDrill => "policy-drill",
+            Self::PolicyObserve => "policy-observe",
             Self::GuestAlerts => "boundary-alerts",
             Self::IndependentAlerts => "alerts",
             Self::DenyTest => "deny-test",

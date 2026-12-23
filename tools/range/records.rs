@@ -22,6 +22,7 @@ pub(super) struct Manifest {
 pub(super) enum Workload {
     LocalOnly,
     Defensive,
+    PolicyComparison,
 }
 
 #[derive(Deserialize, PartialEq)]
@@ -32,7 +33,10 @@ pub(super) struct FrozenInputs {
     pub environment: String,
     pub settings: String,
     pub tool: Tool,
-    pub model: Model,
+    // For a policy comparison only, explicitly declare that the run has no
+    // model. Deserializing through the function keeps an omitted field invalid.
+    #[serde(deserialize_with = "Option::<Model>::deserialize")]
+    pub model: Option<Model>,
 }
 
 #[derive(Deserialize, PartialEq)]
