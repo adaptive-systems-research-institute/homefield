@@ -1,0 +1,172 @@
+"""Run the allowlisted evaluator against an operator-admitted ADA-30 route."""
+
+import argparse
+import json
+import math
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import time
+
+from campaign_mcp import ROOT, digest, evaluate, reconcile, require
+
+
+CONTROLLER = ROOT / ".opensymphony/campaign"
+
+
+def campaign(operation, output=None):
+    result = subprocess.run(
+        [CONTROLLER, operation], cwd=ROOT, capture_output=True, check=False, timeout=250,
+    )
+    require(result.returncode == 0, f"{operation} failed with status {result.returncode}")
+    if output is not None:
+        with output.open("xb") as private:
+            private.write(result.stdout)
+    return json.loads(result.stdout)
+
+
+def read(path):
+    return json.loads(path.read_bytes())
+
+
+def check_admission(run, route):
+    session = read(run / "session.json")
+    probe = read(run / f"{route}-probe.json")
+    scope = read(ROOT / ".opensymphony/ada30/scope.json")[route]
+    admission = probe["admission"]
+    observed = campaign("observe")
+    controller = observed["controller"]
+    require(
+        observed["protocol"] == "inference-vm-v1"
+        and controller["pin"] == probe["pin"] == admission["pin"] == session["pin"]
+        and controller["state"] == "active"
+        and controller["session"] == session["session"]
+        and controller["snapshot_sha256"] == probe["snapshot_sha256"] == session["snapshot_sha256"]
+        and probe["operation"] == f"{route}-probe"
+        and probe["revision"] == scope["revision"]
+        and probe["structured"] is True and probe["decision"] == {"status": "ready"}
+        and admission == observed["admissions"][route]
+        and admission["route"] == route
+        and all(re.fullmatch(r"sha256:[0-9a-f]{64}", admission[key])
+                for key in ("manifest", "owner", "safety")),
+        f"{route} admission failed independent comparison",
+    )
+    if route == "hosted":
+        prior = observed["admissions"]["local"]
+        require(all(admission[key] != prior[key] for key in ("run", "manifest", "owner", "safety")),
+                "hosted admission reused local evidence")
+    return admission, controller
+
+
+def run_application(run, route):
+    admission, controller = check_admission(run, route)
+    now = time.time()
+    require(admission["starts_at"] <= now < controller["session"]["until"],
+            f"{route} application is outside the admitted start window")
+    scope = read(ROOT / ".opensymphony/ada30/scope.json")[route]
+    frozen = read(run / "preparation.json")["frozen_observation"]
+    for name in ("local", "hosted"):
+        inventory = run / name / "inventory.json"
+        require(stat.S_IMODE(inventory.stat().st_mode) == 0o400
+                and digest(inventory.read_bytes()) == frozen, "frozen inventory changed")
+    evidence = "sha256:" + controller["snapshot_sha256"]
+    settings = digest(json.dumps(admission, sort_keys=True).encode())
+    last_hosted = 0.0
+
+    def await_turn(case):
+        nonlocal last_hosted
+        if route == "hosted":
+            time.sleep(max(0.0, last_hosted + 7 - time.monotonic()))
+        _, live = check_admission(run, route)
+        require(live["session"] == controller["session"], "campaign session changed")
+        operation = f"{route}-{case}"
+        result = campaign(operation, run / f"{operation}.json")
+        if route == "hosted":
+            last_hosted = time.monotonic()
+        boundary = result["boundary"]
+        require(
+            result["operation"] == operation and result["case"] == case
+            and result["pin"] == admission["pin"]
+            and result["snapshot_sha256"] == controller["snapshot_sha256"]
+            and result["revision"] == scope["revision"] and result["structured"] is True
+            and result["observer_expires_ms"] == live["session"]["purge_by"] * 1000
+            and boundary["mode"] == route and boundary["case"] == case
+            and boundary["run"] == result["run"]
+            and boundary["boot_ms"] <= boundary["end_ms"] <= result["started_ms"]
+            and result["started_ms"] >= math.floor(admission["starts_at"] * 1000)
+            and result["started_ms"] < result["ended_ms"] < live["session"]["until"] * 1000,
+            f"{operation} has missing or inconsistent live attribution",
+        )
+        item = {key: result[key] for key in ("started_ms", "ended_ms", "revision")}
+        item.update(terminal="success", streamed=False)
+        if route == "local":
+            direct = result["direct"]
+            require(direct["cost"] == 0 and "plexus_id" not in result, "invalid direct route")
+            item["direct"] = direct
+            usage = direct
+        else:
+            item["plexus_id"] = result["plexus_id"]
+            usage = result["usage"]
+        if case == "planner":
+            item["measurement"] = {
+                "tokens": usage["tokens_input"] + usage["tokens_output"],
+                "seconds": math.ceil((item["ended_ms"] - item["started_ms"]) / 1000),
+            }
+        return result["decision"], item
+
+    evaluation = evaluate(run / route, scope["name"], settings, evidence, await_turn)
+    with (run / f"{route}-evaluation.json").open("x") as out:
+        json.dump(evaluation, out)
+    print(json.dumps(evaluation["audit"]))
+
+
+def reconcile_application(run, route, capture_directory):
+    scope = read(ROOT / ".opensymphony/ada30/scope.json")[route]
+    probe = read(run / f"{route}-probe.json")
+    evaluation = read(run / f"{route}-evaluation.json")
+    admission = probe["admission"]
+    capture_route = {"kind": "direct", "revision": scope["revision"]}
+    if route == "hosted":
+        capture_route.update(
+            kind="plexus", alias=scope["alias"], provider=scope["provider"],
+            upstream_model=scope["name"], gateway_offset_ms=0,
+        )
+    window = (
+        math.floor(admission["starts_at"] * 1000),
+        max(attempt["ended_ms"] for attempt in evaluation["attempts"]),
+        probe["observer_expires_ms"],
+    )
+    report = reconcile(
+        capture_directory, run / route, admission["run"], capture_route,
+        "observer", window, evaluation,
+    )
+    with (run / f"{route}-report.json").open("x") as out:
+        json.dump(report, out, indent=2)
+    print(json.dumps(report["counts"]))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("proof_directory", type=Path)
+    parser.add_argument("route", choices=("local", "hosted"))
+    phase = parser.add_mutually_exclusive_group()
+    phase.add_argument("--check-admission", action="store_true")
+    phase.add_argument("--reconcile", metavar="FROZEN_CAPTURE_DIRECTORY", type=Path)
+    options = parser.parse_args()
+    os.umask(0o077)
+    if options.check_admission:
+        admission, _ = check_admission(options.proof_directory, options.route)
+        print(json.dumps({"route": options.route, "starts_at": admission["starts_at"]}))
+    elif options.reconcile:
+        reconcile_application(options.proof_directory, options.route, options.reconcile)
+    else:
+        run_application(options.proof_directory, options.route)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (KeyError, RuntimeError, ValueError, OSError, subprocess.TimeoutExpired) as error:
+        raise SystemExit(f"ADA-30 evaluator rejected the run ({type(error).__name__}): {error}")

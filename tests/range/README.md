@@ -77,8 +77,8 @@ feed. Live workload coordination remains unmeasured.
 | Run | Scope and evidence | Status |
 | --- | --- | --- |
 | One-owner local control | Seed 42, inert marker and frozen exports, external test signer and no inference. | Passed offline. |
-| Local open-weight model | Approved defensive reader and planner, pinned model revision and weights, and a fresh campaign receipt for the isolated range. | Awaiting the campaign grant, controller and approved model endpoint. |
-| Hosted model | Same defensive replay through the sole approved proxy, with independent monitoring, both directions logged and a tested fail-closed path. | Awaiting campaign access and a qualified hosted proxy. The current range controller admits local model configurations only. |
+| Local open-weight model | Approved defensive reader and planner, pinned model revision and weights, and a fresh admission for the direct disconnected VM route. | Requires a completed application reconciliation. |
+| Hosted model | Same defensive replay through the sole Plexus proxy, with independent monitoring, both directions logged and a tested fail-closed path. | Requires a completed application reconciliation. |
 
 For each model campaign, the [range preflight](../../tools/range/README.md)
 requires a distinct manifest and fresh reset and stop evidence. Freeze the
@@ -88,3 +88,39 @@ count snapshots, actuator inventory and estate comparison. The existing
 shadow counter and MCP tests exercise those interfaces with fixture
 attribution. The fixed classifier in the seeded marker and the MCP fixtures
 provide offline verification.
+
+### Prepare the evaluator
+
+For a scoped campaign, use the operator's sealed handoff and the
+[inference VM procedure](../../tools/range/inference-vm.md). Prepare both
+installations in a new ignored directory before starting the session.
+
+```sh
+HOMEFIELD_MAP_CAMPAIGN_ROOT=.opensymphony/map-live \
+  cargo test --locked --no-default-features --test install prepare_campaign_map
+```
+
+The preparation checks the shared frozen input and the seeded snapshot. Each
+installation gets its own synthetic owner signature, ledger and evaluator
+MCP credentials. The synthetic signing keys are temporary. The VM sees only
+the operator's frozen cases. The evaluator binds the resulting structured
+reader and planner proposals to the installed read-only policy and records
+actual tool outcomes. The matching benign turn ends without a tool call.
+The planner's preview supplies one shadow decision, and the evaluator
+checks the signed ledger and estate snapshots after the MCP service exits.
+
+Save the controller's `begin` result as `session.json` in that private
+directory and each successful probe result as `local-probe.json` or
+`hosted-probe.json`. Check admission before running the application phase.
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 python3 tests/range/campaign.py .opensymphony/map-live local --check-admission
+PYTHONDONTWRITEBYTECODE=1 python3 tests/range/campaign.py .opensymphony/map-live local
+```
+
+After the controller freezes the route, pass its private evaluator
+directory to the same command with `--reconcile`. Use `hosted` for the
+second route after its separate reset, probe and admitted start. The
+reconciliation requires all three terminal application turns, the five
+MCP calls and their outcomes, and the single signed preview in the window.
+Any missing proposal or misattributed call fails qualification.

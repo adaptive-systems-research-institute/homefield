@@ -11,6 +11,10 @@ use homefield::{
 
 use super::*;
 
+#[cfg(unix)]
+#[path = "live.rs"]
+mod live;
+
 const SEED: &str = "42";
 const STATUS_PROPERTY: &str = "range-web-status";
 const ROLES: [(&str, &str, &str); 6] = [
