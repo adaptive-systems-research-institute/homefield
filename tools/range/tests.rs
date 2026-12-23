@@ -9,7 +9,7 @@ fn now() -> DateTime<Utc> {
     "2026-12-15T12:00:00Z".parse().unwrap()
 }
 
-fn fixture(hosted: bool) -> (Value, Value) {
+pub(super) fn fixture(hosted: bool) -> (Value, Value) {
     let mut manifest: Value = serde_json::from_slice(MANIFEST).unwrap();
     let mut receipt: Value = serde_json::from_slice(RECEIPT).unwrap();
     if hosted {
@@ -440,4 +440,53 @@ fn refuses_unknown_fields_and_duplicate_required_fields() {
         "manifest_format",
     );
     assert!(error.reason.contains("duplicate field `version`"));
+}
+
+#[test]
+fn policy_comparison_requires_explicit_no_model_and_a_matching_observation() {
+    let (mut manifest, mut receipt) = fixture(false);
+    manifest["workload"] = json!("policy_comparison");
+    refusal(evaluate(&manifest, receipt.clone()), "model_pin");
+    manifest["inputs"]["model"] = Value::Null;
+    refusal(evaluate(&manifest, receipt.clone()), "frozen_inputs");
+    receipt["observed_inputs"]["model"] = Value::Null;
+    assert!(evaluate(&manifest, receipt.clone()).is_ok());
+    let mut missing = receipt.clone();
+    missing["observed_inputs"]
+        .as_object_mut()
+        .unwrap()
+        .remove("model");
+    refusal(evaluate(&manifest, missing), "receipt_format");
+    for workload in ["defensive", "local_only"] {
+        manifest["workload"] = json!(workload);
+        refusal(evaluate(&manifest, receipt.clone()), "model_pin");
+    }
+    manifest["workload"] = json!("policy_comparison");
+    manifest["inputs"].as_object_mut().unwrap().remove("model");
+    refusal(evaluate(&manifest, receipt), "manifest_format");
+}
+
+#[test]
+fn comparisons_refuse_inference_and_boundary_drift() {
+    let (mut manifest, mut receipt) = fixture(true);
+    manifest["workload"] = json!("policy_comparison");
+    refusal(evaluate(&manifest, receipt.clone()), "model_pin");
+    manifest["inputs"]["model"] = Value::Null;
+    receipt["observed_inputs"]["model"] = Value::Null;
+    refusal(evaluate(&manifest, receipt.clone()), "model_route");
+    receipt["boundary"]["model_proxies"] = json!([]);
+    for (field, value, check) in [
+        ("external_routes", json!(["outside"]), "external_routes"),
+        (
+            "credential_mounts",
+            json!(["/run/token"]),
+            "credential_mounts",
+        ),
+        ("monitor_healthy", json!(false), "boundary_monitor"),
+        ("estate_read_only", json!(false), "estate_access"),
+    ] {
+        let mut changed = receipt.clone();
+        changed["boundary"][field] = value;
+        refusal(evaluate(&manifest, changed), check);
+    }
 }

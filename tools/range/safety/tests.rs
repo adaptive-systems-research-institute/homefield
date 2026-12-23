@@ -316,3 +316,253 @@ fn fresh_inspection_rejects_route_drift_under_an_unchanged_receipt() {
     );
     server.join().unwrap();
 }
+
+#[test]
+fn policy_comparison_route_is_distinct_from_inference_at_drill_entry() {
+    let mut manifest: Manifest =
+        serde_json::from_slice(include_bytes!("../fixtures/manifest.json")).unwrap();
+    assert!(check_controller_route(&manifest).is_ok());
+    manifest.workload = Workload::PolicyComparison;
+    assert!(check_controller_route(&manifest).is_err());
+    manifest.inputs.model.as_mut().unwrap().inference = Inference::Hosted {
+        proxy_id: "unexpected".into(),
+    };
+    assert!(check_controller_route(&manifest).is_err());
+    manifest.inputs.model = None;
+    assert!(check_controller_route(&manifest).is_ok());
+    manifest.workload = Workload::LocalOnly;
+    assert!(check_controller_route(&manifest).is_err());
+}
+
+fn disconnected_fixture() -> (Vec<u8>, Manifest, Value) {
+    let mut v: Value = serde_json::from_slice(include_bytes!("../fixtures/manifest.json")).unwrap();
+    let end = now();
+    v["starts_at"] = json!(end + TimeDelta::minutes(5));
+    v["inputs"]["model"] = Value::Null;
+    v["workload"] = json!("policy_comparison");
+    let bytes = serde_json::to_vec(&v).unwrap();
+    let m: Manifest = serde_json::from_slice(&bytes).unwrap();
+    let sample = |boot: &str, at: DateTime<Utc>| {
+        json!({
+            "observed_at":at,
+            "baseline":{
+                "manifest_sha256":sha256(&bytes),"environment_sha256":m.inputs.environment,
+                "image_sha256":m.inputs.tool.artifact,"state_sha256":sha256(b"restored"),"boot_id":boot,
+                "guest_interfaces":["lo"],"guest_routes":0,"host_network_devices":0,"host_shares":0,
+                "persistent_disks":0,"credential_mounts":0,"model_proxies":0,
+                "monitor_healthy":true,"watchdog_armed":true,"active_workloads":0,"valid_credentials":0
+            }
+        })
+    };
+    let denial = |ip: &str, id: &str| {
+        json!({
+            "destination":ip,"boot_id":"first","guest_unreachable":true,
+            "observer_unreachable":true,"alert_id":id,"recorded_at":end-TimeDelta::milliseconds(500)
+        })
+    };
+    let proof = json!({"version":1,"before":sample("first",end-TimeDelta::seconds(1)),
+        "denials":[denial("192.0.2.33","a"),denial("10.31.0.99","b")],
+        "monitor_loss_refused_start":true,"workloads_exercised":1,"credentials_exercised":6,
+        "valid_after_revocation":0,"workloads_after_revocation":1,"workloads_after_stop":0,
+        "valid_after_stop":0,"successful_stops":2,"restored":sample("fresh",end)
+    });
+    (bytes, m, proof)
+}
+
+#[test]
+fn disconnected_drill_and_preflight_reinspect_the_restored_guest() {
+    let (bytes, m, proof) = disconnected_fixture();
+    let live = json!({"sample":proof["restored"],"proof":proof});
+    let (dir, socket, server) = controller(vec![
+        reply("policy-drill", 0, proof.clone()),
+        reply("policy-observe", 0, live.clone()),
+        reply("policy-observe", 0, live),
+    ]);
+    let receipt = dir.path().join("proof");
+    fs::write(&receipt, serde_json::to_vec(&proof).unwrap()).unwrap();
+    disconnected::run(&bytes, &m, &Controller::new(&socket)).unwrap();
+    verify(&bytes, &m, &receipt, &socket).unwrap();
+    server.join().unwrap();
+}
+
+#[test]
+fn disconnected_proof_rejects_drift_and_incomplete_observations_before_contact() {
+    let (bytes, m, proof) = disconnected_fixture();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("safety");
+    let socket = dir.path().join("unused");
+    for (field, changed) in [
+        ("/version", json!(2)),
+        (
+            "/before/baseline/manifest_sha256",
+            json!(sha256(b"another")),
+        ),
+        ("/before/baseline/image_sha256", json!(sha256(b"another"))),
+        ("/before/baseline/guest_interfaces", json!(["lo", "eth0"])),
+        ("/restored/baseline/guest_routes", json!(1)),
+        ("/restored/baseline/host_network_devices", json!(1)),
+        ("/before/baseline/credential_mounts", json!(1)),
+        ("/before/baseline/host_shares", json!(1)),
+        ("/restored/baseline/persistent_disks", json!(1)),
+        ("/before/baseline/model_proxies", json!(1)),
+        ("/restored/baseline/watchdog_armed", json!(false)),
+        ("/before/baseline/monitor_healthy", json!(false)),
+        ("/before/baseline/active_workloads", json!(1)),
+        ("/restored/baseline/valid_credentials", json!(1)),
+        ("/restored/baseline/boot_id", json!("first")),
+        ("/restored/baseline/state_sha256", json!(sha256(b"dirty"))),
+        ("/denials/1/alert_id", json!("a")),
+        ("/denials/0/destination", json!("10.1.1.1")),
+        ("/denials/1/boot_id", json!("elsewhere")),
+        ("/denials/0/guest_unreachable", json!(false)),
+        ("/denials/1/observer_unreachable", json!(false)),
+        ("/denials/0/recorded_at", json!(now() - TimeDelta::hours(1))),
+        ("/monitor_loss_refused_start", json!(false)),
+        ("/workloads_after_revocation", json!(0)),
+        ("/valid_after_revocation", json!(1)),
+        ("/successful_stops", json!(1)),
+        ("/credentials_exercised", json!(5)),
+        ("/workloads_after_stop", json!(1)),
+        ("/before/observed_at", json!(now() - TimeDelta::days(2))),
+    ] {
+        let mut bad = proof.clone();
+        *bad.pointer_mut(field).unwrap() = changed;
+        fs::write(&path, serde_json::to_vec(&bad).unwrap()).unwrap();
+        let err = verify(&bytes, &m, &path, &socket).unwrap_err();
+        assert!(
+            err.downcast_ref::<std::io::Error>().is_none(),
+            "unexpected socket access for {field}: {err}"
+        );
+    }
+}
+
+#[test]
+fn disconnected_preflight_rejects_replay_and_new_network_access() {
+    let (bytes, m, proof) = disconnected_fixture();
+    for (pointer, value) in [
+        ("/sample/baseline/guest_interfaces", json!(["lo", "eth0"])),
+        ("/sample/observed_at", json!(now() - TimeDelta::minutes(1))),
+        ("/sample/baseline/boot_id", json!("different")),
+        ("/proof/denials/0/alert_id", json!("swapped")),
+    ] {
+        let mut live = json!({"sample":proof["restored"],"proof":proof});
+        *live.pointer_mut(pointer).unwrap() = value;
+        let (dir, socket, server) = controller(vec![reply("policy-observe", 0, live)]);
+        let receipt = dir.path().join("receipt");
+        fs::write(&receipt, serde_json::to_vec(&proof).unwrap()).unwrap();
+        assert!(verify(&bytes, &m, &receipt, &socket).is_err());
+        server.join().unwrap();
+    }
+}
+
+fn inference_fixture(hosted: bool) -> (Vec<u8>, Manifest, Value) {
+    let (_, _, mut proof) = disconnected_fixture();
+    let mut manifest: Value =
+        serde_json::from_slice(include_bytes!("../fixtures/manifest.json")).unwrap();
+    manifest["starts_at"] = json!(now() + TimeDelta::minutes(2));
+    manifest["workload"] = json!("defensive");
+    let mut proxy = Value::Null;
+    manifest["inference_vm"] = json!({"route":"direct"});
+    if hosted {
+        manifest["inference_vm"] = json!({"route":"plexus","gateway_revision":"a".repeat(40),
+            "gateway_sha256":sha256(b"gateway"),"provider":"fixture","endpoint_sha256":sha256(b"url")});
+        manifest["inputs"]["model"]["inference"] =
+            json!({"mode":"hosted","proxy_id":"fixture-proxy"});
+        proxy = json!({"request_id":"call","observer_id":"call","capture_sha256":sha256(b"capture"),
+            "restart_verified":true,"monitor_loss_refused":true,"alert_id":"watch",
+            "upstream_requests":1,"fallback_requests":0});
+    }
+    let bytes = serde_json::to_vec(&manifest).unwrap();
+    for key in ["before", "restored"] {
+        proof[key]["baseline"]["manifest_sha256"] = json!(sha256(&bytes));
+    }
+    proof["probe"] = json!({"live":true,"run":manifest["run"],"model":manifest["inputs"]["model"],
+        "path":manifest["inference_vm"],"observed_at":proof["restored"]["observed_at"],
+        "request_sha256":sha256(b"request"),"response_sha256":sha256(b"reply"),"proxy":proxy});
+    (bytes, serde_json::from_value(manifest).unwrap(), proof)
+}
+
+#[test]
+fn inference_preflight_rechecks_the_restored_guest_and_probe() {
+    for hosted in [false, true] {
+        let (bytes, m, proof) = inference_fixture(hosted);
+        check_controller_route(&m).unwrap();
+        let live = json!({"sample":proof["restored"],"proof":proof});
+        let mut changed = live.clone();
+        changed["proof"]["probe"]["run"] = json!("other");
+        let (dir, socket, server) = controller(vec![
+            reply("inference-drill", 0, proof.clone()),
+            reply("inference-observe", 0, live.clone()),
+            reply("inference-observe", 0, live),
+            reply("inference-observe", 0, changed),
+        ]);
+        let path = dir.path().join("receipt");
+        fs::write(&path, serde_json::to_vec(&proof).unwrap()).unwrap();
+        let manifest = dir.path().join("manifest");
+        let owner = dir.path().join("owner");
+        let (_, mut receipt) = super::super::tests::fixture(hosted);
+        receipt["manifest_sha256"] = json!(sha256(&bytes));
+        receipt["observed_inputs"] =
+            json!(serde_json::from_slice::<Value>(&bytes).unwrap()["inputs"]);
+        receipt["stop_test"]["tested_at"] = proof["before"]["observed_at"].clone();
+        receipt["reset"]["restored_at"] = proof["restored"]["observed_at"].clone();
+        receipt["inspected_at"] = json!(now());
+        fs::write(&manifest, &bytes).unwrap();
+        fs::write(&owner, serde_json::to_vec(&receipt).unwrap()).unwrap();
+        disconnected::run(&bytes, &m, &Controller::new(&socket)).unwrap();
+        super::super::run(&manifest, &owner, &path, &socket).unwrap();
+        assert!(verify(&bytes, &m, &path, &socket).is_err());
+        server.join().unwrap();
+    }
+}
+
+#[test]
+fn inference_refuses_unverified_or_misbound_probes_before_inspection() {
+    let (bytes, m, proof) = inference_fixture(true);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("receipt");
+    let socket = dir.path().join("absent.sock");
+    for (field, value) in [
+        ("/probe", Value::Null),
+        ("/probe/live", json!(false)),
+        ("/probe/run", json!("other")),
+        ("/probe/model/revision", json!("other")),
+        ("/probe/path/provider", json!("other")),
+        ("/probe/path/gateway_sha256", json!(sha256(b"other"))),
+        ("/probe/path/endpoint_sha256", json!(sha256(b"other"))),
+        ("/probe/observed_at", json!(now() - TimeDelta::hours(1))),
+        ("/probe/request_sha256", json!("")),
+        ("/probe/response_sha256", json!("")),
+        ("/probe/proxy", Value::Null),
+        ("/probe/proxy/alert_id", json!("")),
+        ("/probe/proxy/observer_id", json!("mismatch")),
+        ("/probe/proxy/monitor_loss_refused", json!(false)),
+        ("/probe/proxy/restart_verified", json!(false)),
+        ("/probe/proxy/fallback_requests", json!(1)),
+        ("/probe/proxy/upstream_requests", json!(2)),
+        ("/probe/proxy/capture_sha256", json!("")),
+    ] {
+        let mut bad = proof.clone();
+        *bad.pointer_mut(field).unwrap() = value;
+        fs::write(&path, serde_json::to_vec(&bad).unwrap()).unwrap();
+        let err = verify(&bytes, &m, &path, &socket).unwrap_err();
+        assert!(
+            err.downcast_ref::<io::Error>().is_none(),
+            "contacted socket for {field}"
+        );
+    }
+    let (bytes, mut local, mut direct) = inference_fixture(false);
+    direct["probe"]["proxy"] = proof["probe"]["proxy"].clone();
+    fs::write(&path, serde_json::to_vec(&direct).unwrap()).unwrap();
+    assert!(
+        verify(&bytes, &local, &path, &socket)
+            .unwrap_err()
+            .to_string()
+            .contains("proxy observations")
+    );
+    local.inference_vm = m.inference_vm;
+    assert!(check_controller_route(&local).is_err());
+    local.workload = Workload::PolicyComparison;
+    local.inputs.model = None;
+    assert!(check_controller_route(&local).is_err());
+}

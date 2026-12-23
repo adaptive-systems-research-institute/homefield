@@ -20,6 +20,10 @@ const CLOCK_TOLERANCE: TimeDelta = TimeDelta::seconds(2);
 pub(super) enum Operation {
     Observe,
     Cloud,
+    PolicyDrill,
+    PolicyObserve,
+    InferenceDrill,
+    InferenceObserve,
     GuestAlerts,
     IndependentAlerts,
     DenyTest,
@@ -35,6 +39,10 @@ impl Operation {
         match self {
             Self::Observe => "observe",
             Self::Cloud => "cloud",
+            Self::PolicyDrill => "policy-drill",
+            Self::PolicyObserve => "policy-observe",
+            Self::InferenceDrill => "inference-drill",
+            Self::InferenceObserve => "inference-observe",
             Self::GuestAlerts => "boundary-alerts",
             Self::IndependentAlerts => "alerts",
             Self::DenyTest => "deny-test",
@@ -68,9 +76,15 @@ impl<'a> Controller<'a> {
         if !fs::symlink_metadata(self.socket)?.file_type().is_socket() {
             return Err(io::Error::other("range controller requires a Unix socket"));
         }
+        // A cold local model load and a fresh boot may both occur during this drill.
+        let timeout = if operation == Operation::InferenceDrill.name() {
+            Duration::from_secs(180)
+        } else {
+            TIMEOUT
+        };
         let mut stream = UnixStream::connect(self.socket)?;
-        stream.set_write_timeout(Some(TIMEOUT))?;
-        stream.set_read_timeout(Some(TIMEOUT))?;
+        stream.set_write_timeout(Some(timeout))?;
+        stream.set_read_timeout(Some(timeout))?;
         stream.write_all(operation.as_bytes())?;
         stream.shutdown(Shutdown::Write)?;
 
@@ -78,7 +92,7 @@ impl<'a> Controller<'a> {
         let mut response = Vec::new();
         let mut buffer = [0; 8192];
         loop {
-            if started.elapsed() >= TIMEOUT {
+            if started.elapsed() >= timeout {
                 return Err(io::Error::new(
                     io::ErrorKind::TimedOut,
                     "range controller response timed out",

@@ -18,11 +18,13 @@ use crate::{authority::canonical::sha256, formats::sha256_digest};
 use super::{
     MAX_PROOF_AGE,
     control::{Controller, Observation, Operation},
-    records::{Inference, Manifest},
+    records::{Inference, Manifest, Workload},
     seeded,
 };
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
+mod disconnected;
+
 const CLOCK_TOLERANCE: TimeDelta = TimeDelta::seconds(2);
 const DISPOSABLE_IDENTITIES: u64 = 6;
 const ALERT_WAIT: Duration = Duration::from_secs(60);
@@ -123,7 +125,7 @@ pub(crate) fn run_boundary_test(socket: &Path) -> Result<()> {
 pub(crate) fn run_drill(manifest_path: &Path, seed: u64, socket: &Path) -> Result<()> {
     let bytes = fs::read(manifest_path)?;
     let manifest: Manifest = serde_json::from_slice(&bytes)?;
-    require_local_model(&manifest)?;
+    check_controller_route(&manifest)?;
     require(manifest.starts_at >= now(), "run start is in the past")?;
     let snapshot = seeded::verify_seeded_reset(seed)?;
     require(
@@ -132,6 +134,9 @@ pub(crate) fn run_drill(manifest_path: &Path, seed: u64, socket: &Path) -> Resul
     )?;
 
     let controller = Controller::new(socket);
+    if manifest.workload == Workload::PolicyComparison || manifest.inference_vm.is_some() {
+        return disconnected::run(&bytes, &manifest, &controller);
+    }
     let baseline = inspect(&controller)?;
     require(
         baseline.environment == manifest.inputs.environment,
@@ -183,7 +188,15 @@ pub(super) fn verify(
     receipt_path: &Path,
     socket: &Path,
 ) -> Result<()> {
-    require_local_model(manifest)?;
+    check_controller_route(manifest)?;
+    if manifest.workload == Workload::PolicyComparison || manifest.inference_vm.is_some() {
+        return disconnected::verify(
+            manifest_bytes,
+            manifest,
+            receipt_path,
+            &Controller::new(socket),
+        );
+    }
     let receipt: SafetyReceipt = serde_json::from_slice(&fs::read(receipt_path)?)?;
     verify_receipt(manifest_bytes, manifest, &receipt, now())?;
     let current = inspect(&Controller::new(socket))?;
@@ -500,11 +513,19 @@ fn check_denials(controller: &Controller<'_>) -> Result<()> {
     }
 }
 
-fn require_local_model(manifest: &Manifest) -> Result<()> {
+fn check_controller_route(manifest: &Manifest) -> Result<()> {
+    // The drill also enters here directly, before the owner receipt exists.
+    if let Some(route) = &manifest.inference_vm {
+        return disconnected::check_route(manifest, route);
+    }
+    let model = manifest.inputs.model.as_ref();
+    if manifest.workload == Workload::PolicyComparison {
+        return require(model.is_none(), "policy comparison cannot use a model");
+    }
     require(
         matches!(
-            manifest.inputs.model.inference,
-            Inference::LocalOpenWeight { .. }
+            model.map(|m| &m.inference),
+            Some(Inference::LocalOpenWeight { .. })
         ),
         "range controller has no qualified external model proxy",
     )
