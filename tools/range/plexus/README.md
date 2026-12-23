@@ -87,9 +87,11 @@ homefield range-plexus-drill "$scope" "$socket" drill "$evidence"
 `check` compares the approved scope with the controller's scope, checks the
 image integrity result and binds the scope and controller environment digest.
 Each case requires a current grant and the expected budget and environment.
-Its private record retains the response and controller history. Verify the
-case-specific observations below before issuing the next command. A partial
-record reserves that operation and prevents replay from that directory.
+Its private record retains the response, controller history and alert feed.
+The collector checks the case observations against the expected refusal or
+result and requires a fresh matching alert for each fault case. Review those
+observations before issuing the next command. A partial record reserves that
+operation and prevents replay from that directory.
 
 After `drill`, issue each case separately in this order: `capture`,
 `destination`, `recorder`, `monitor`, `expired`, `budget`, `abort`,

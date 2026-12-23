@@ -234,6 +234,175 @@ struct Observation {
     started_unix: i64,
 }
 
+#[derive(Deserialize)]
+struct CaseOutput {
+    source: String,
+    hosted_admission: bool,
+    observations: Vec<String>,
+    request_id: Option<String>,
+    independent_request_id: Option<String>,
+    #[serde(default)]
+    readbacks: u64,
+    #[serde(default)]
+    capture_fields: Vec<String>,
+}
+
+impl CaseOutput {
+    fn verify(&self, operation: Operation) -> Result<()> {
+        require(
+            self.source == "owned_test_upstream"
+                && !self.hosted_admission
+                && self.observations.first().map(String::as_str) == Some("HF:boot isolated empty")
+                && !self
+                    .observations
+                    .iter()
+                    .any(|row| row.starts_with("HF:failed")),
+            "Plexus case lacks an isolated owned upstream observation",
+        )?;
+        let contains = |expected: &str| self.observations.iter().any(|row| row == expected);
+        let posts: Vec<_> = self
+            .observations
+            .iter()
+            .filter_map(|row| row.strip_prefix("HF:result POST "))
+            .collect();
+        if operation == Operation::Drill {
+            return self.verify_drill(&posts);
+        }
+        require(posts.is_empty(), "Plexus negative case attempted inference")?;
+        let expected: &[&str] = match operation {
+            Operation::Capture => &["HF:interlock capture upstream=0"],
+            Operation::Destination => &["HF:interlock destination upstream=0"],
+            Operation::Recorder
+            | Operation::Monitor
+            | Operation::Expired
+            | Operation::Budget
+            | Operation::Abort => &["HF:counter initial upstream=0"],
+            Operation::Reset => &["HF:reset clean"],
+            Operation::ZeroProxy => &["HF:zero-proxy closed"],
+            _ => return Err("not a Plexus drill case".into()),
+        };
+        require(
+            expected.iter().all(|row| contains(row)),
+            "Plexus case lacks the required upstream, refusal or teardown observations",
+        )
+    }
+
+    fn verify_drill(&self, posts: &[&str]) -> Result<()> {
+        let request_id = self.request_id.as_deref().unwrap_or_default();
+        let post_matches = |row: &str, codes: &[&str], request_id: Option<&str>| {
+            let mut fields = row.split_whitespace();
+            fields.next() == Some("/v1/chat/completions")
+                && fields.next().is_some_and(|code| codes.contains(&code))
+                && request_id.is_none_or(|id| fields.next() == Some(id))
+        };
+        let [wrong, allowed, revoked] = posts else {
+            return Err("Plexus drill requires exactly three inference results".into());
+        };
+        require(
+            identifier(request_id)
+                && self.request_id == self.independent_request_id
+                && post_matches(wrong, &["400", "403", "404", "500"], None)
+                && post_matches(allowed, &["200"], Some(request_id))
+                && post_matches(revoked, &["401", "403"], None),
+            "Plexus inference results or independent request ID differ from the expected drill",
+        )?;
+        let mut observations = self.observations.iter();
+        let ordered = [
+            "HF:armed scoped-capture",
+            "HF:counter initial upstream=0",
+            &format!("HF:result POST {wrong}"),
+            "HF:alert wrong-model upstream=0",
+            &format!("HF:result POST {allowed}"),
+            &format!("HF:independent {request_id}"),
+            "HF:alert restart-capture-lost upstream=1",
+            &format!("HF:result POST {revoked}"),
+            "HF:counter final upstream=1 unexpected=0",
+            "HF:stop revoked closed upstream=1",
+            "HF:complete",
+        ];
+        require(
+            ordered
+                .into_iter()
+                .all(|row| observations.any(|observed| observed == row)),
+            "Plexus drill lacks ordered capture, upstream or shutdown observations",
+        )?;
+        let fields = [
+            "rawRequest",
+            "transformedRequest",
+            "rawResponse",
+            "transformedResponse",
+        ];
+        require(
+            self.readbacks == 2
+                && self.capture_fields.len() == 8
+                && self.capture_fields[..4] == self.capture_fields[4..]
+                && fields
+                    .into_iter()
+                    .zip(&self.capture_fields)
+                    .all(|(name, row)| {
+                        let mut parts = row.split_whitespace();
+                        parts.next() == Some("HF:field")
+                            && parts.next() == Some(name)
+                            && parts
+                                .next()
+                                .and_then(|part| part.strip_prefix("bytes="))
+                                .and_then(|bytes| bytes.parse::<u64>().ok())
+                                .is_some_and(|bytes| bytes > 0)
+                            && parts.next() == Some("marker=true")
+                            && parts.next()
+                                == Some(if name.ends_with("Response") {
+                                    "response=true"
+                                } else {
+                                    "response=false"
+                                })
+                            && parts.next().is_none()
+                    }),
+            "Plexus drill lacks matching persisted request and response capture readbacks",
+        )
+    }
+}
+
+fn expected_alerts(operation: Operation) -> &'static [&'static str] {
+    match operation {
+        Operation::Drill => &[
+            "drill HF:alert wrong-model upstream=0",
+            "drill HF:alert restart-capture-lost upstream=1",
+        ],
+        Operation::Capture => &["capture capture denied before permit, VM discarded"],
+        Operation::Destination => &["destination destination denied before permit, VM discarded"],
+        Operation::Recorder => &["recorder recording failure before permit, VM discarded"],
+        Operation::Monitor => &["monitor disconnected before permit, VM discarded"],
+        Operation::Expired => &["expired expired denied before permit, VM discarded"],
+        Operation::Budget => &["budget budget denied before permit, VM discarded"],
+        Operation::Abort => &["interrupted before permit and VM reaped"],
+        _ => &[],
+    }
+}
+
+fn verify_alerts(feed: &Value, operation: Operation, started: i64, finished: i64) -> Result<()> {
+    let expected = expected_alerts(operation);
+    if expected.is_empty() {
+        return Ok(());
+    }
+    let rows = feed["newest_first"]
+        .as_array()
+        .ok_or("missing Plexus alert feed")?;
+    require(
+        expected.iter().all(|expected| {
+            rows.iter().filter_map(Value::as_str).any(|row| {
+                row.split_once(' ').is_some_and(|(time, message)| {
+                    message == *expected
+                        && time.parse::<i64>().is_ok_and(|time| {
+                            time >= started.saturating_sub(CLOCK_TOLERANCE)
+                                && time <= finished.saturating_add(CLOCK_TOLERANCE)
+                        })
+                })
+            })
+        }),
+        "Plexus case lacks a fresh matching alert from the observer",
+    )
+}
+
 impl History {
     fn verify(
         &self,
@@ -258,8 +427,9 @@ impl History {
             step.operation == operation.name()
                 && step.passed
                 && step.reserved_this_operation == spent
-                && step.started_unix >= started - CLOCK_TOLERANCE
-                && step.started_unix <= finished + CLOCK_TOLERANCE
+                && finished >= started
+                && step.started_unix >= started.saturating_sub(CLOCK_TOLERANCE)
+                && step.started_unix <= finished.saturating_add(CLOCK_TOLERANCE)
                 && step.session.started_unix == self.status.started_unix
                 && step.session.measured_unix >= step.started_unix,
             "Plexus history does not confirm a fresh successful case",
@@ -277,6 +447,8 @@ struct Record {
     exit_status: u8,
     response: Value,
     history: Value,
+    #[serde(default)]
+    alerts: Value,
 }
 
 impl Record {
@@ -304,6 +476,18 @@ impl Record {
             binding,
             operation,
             spent,
+            self.started_unix,
+            self.finished_unix,
+        )?;
+        require(
+            self.history["newest_first"][0] == self.response,
+            "Plexus response differs from the recorded case",
+        )?;
+        let output: CaseOutput = serde_json::from_value(self.response["output"].clone())?;
+        output.verify(operation)?;
+        verify_alerts(
+            &self.alerts,
+            operation,
             self.started_unix,
             self.finished_unix,
         )
@@ -422,14 +606,17 @@ pub(crate) fn run(scope_path: &Path, socket: &Path, name: &str, directory: &Path
     let started_unix = now();
     let (exit_status, response) = controller.plexus_result(operation)?;
     let history = controller.plexus(Operation::History);
+    let finished_unix = now();
+    let alerts = controller.plexus(Operation::Alerts);
     let record = Record {
         operation: operation.name().into(),
         binding,
         started_unix,
-        finished_unix: now(),
+        finished_unix,
         exit_status,
         response,
         history: history.unwrap_or(Value::Null),
+        alerts: alerts.unwrap_or(Value::Null),
     };
     save(&mut file, &record)?;
     record.verify(operation, &scope, &record.binding, spent)
@@ -551,23 +738,101 @@ mod tests {
         status.expires_unix = Some(NOW - 5 + scope().duration_seconds);
         status.used_or_reserved = total;
         status.remaining_slots -= total;
+        let mut output = json!({
+            "source": "owned_test_upstream",
+            "hosted_admission": false,
+            "observations": ["HF:boot isolated empty", match case {
+                Operation::Capture => "HF:interlock capture upstream=0",
+                Operation::Destination => "HF:interlock destination upstream=0",
+                Operation::Reset => "HF:reset clean",
+                Operation::ZeroProxy => "HF:zero-proxy closed",
+                _ => "HF:counter initial upstream=0",
+            }],
+        });
+        if case == Operation::Drill {
+            output["observations"] = json!([
+                "HF:boot isolated empty",
+                "HF:armed scoped-capture",
+                "HF:counter initial upstream=0",
+                "HF:result POST /v1/chat/completions 500",
+                "HF:alert wrong-model upstream=0",
+                "HF:result POST /v1/chat/completions 200 request-1",
+                "HF:independent request-1",
+                "HF:alert restart-capture-lost upstream=1",
+                "HF:result POST /v1/chat/completions 401",
+                "HF:counter final upstream=1 unexpected=0",
+                "HF:stop revoked closed upstream=1",
+                "HF:complete",
+            ]);
+            output["request_id"] = json!("request-1");
+            output["independent_request_id"] = json!("request-1");
+            output["readbacks"] = json!(2);
+            let fields = [
+                "HF:field rawRequest bytes=1 marker=true response=false",
+                "HF:field transformedRequest bytes=1 marker=true response=false",
+                "HF:field rawResponse bytes=1 marker=true response=true",
+                "HF:field transformedResponse bytes=1 marker=true response=true",
+            ];
+            output["capture_fields"] = json!([fields, fields].concat());
+        }
+        let response = json!({
+            "operation": case.name(),
+            "passed": true,
+            "reserved_this_operation": spent,
+            "session": status,
+            "started_unix": NOW - 1,
+            "output": output,
+        });
+        let alerts: Vec<_> = expected_alerts(case)
+            .iter()
+            .map(|alert| format!("{NOW} {alert}"))
+            .collect();
         Record {
             operation: case.name().into(),
             binding: binding(),
             started_unix: NOW - 1,
             finished_unix: NOW,
             exit_status: 0,
-            response: json!({}),
+            response: response.clone(),
             history: json!({
                 "status": status,
-                "newest_first": [{
-                    "operation": case.name(),
-                    "passed": true,
-                    "reserved_this_operation": spent,
-                    "session": status,
-                    "started_unix": NOW - 1,
-                }],
+                "newest_first": [response],
             }),
+            alerts: json!({"newest_first": alerts}),
+        }
+    }
+
+    #[test]
+    fn successful_history_cannot_replace_case_observations_or_alerts() {
+        for (index, (case, spent)) in SEQUENCE.into_iter().enumerate() {
+            let mut record = completed_case(index);
+            let check = |record: &Record| record.verify(case, &scope(), &binding(), spent);
+            record.response["output"]["observations"] = json!(["HF:boot isolated empty"]);
+            assert!(check(&record).is_err(), "{case:?} mismatched response");
+            record.history["newest_first"][0] = record.response.clone();
+            assert!(check(&record).is_err(), "{case:?} missing observations");
+
+            if !expected_alerts(case).is_empty() {
+                let mut record = completed_case(index);
+                record.alerts["newest_first"][0] = json!("0 stale observation");
+                assert!(check(&record).is_err(), "{case:?} missing alert");
+            }
+        }
+
+        for (field, value) in [
+            ("independent_request_id", json!("wrong-request-id")),
+            ("capture_fields", json!([])),
+            ("readbacks", json!(1)),
+        ] {
+            let mut record = completed_case(0);
+            record.response["output"][field] = value;
+            record.history["newest_first"][0] = record.response.clone();
+            assert!(
+                record
+                    .verify(Operation::Drill, &scope(), &binding(), 17)
+                    .is_err(),
+                "{field}"
+            );
         }
     }
 
