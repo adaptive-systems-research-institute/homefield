@@ -132,9 +132,13 @@ fn check_scope(
         "name the tool, version, and published artifact digest",
     )?;
     require(
-        written(&inputs.model.name) && written(&inputs.model.revision),
+        match (&manifest.workload, &inputs.model) {
+            (Workload::PolicyComparison, model) => model.is_none(),
+            (_, Some(model)) => written(&model.name) && written(&model.revision),
+            (_, None) => false,
+        },
         "model_pin",
-        "name the model and its fixed revision",
+        "only policy comparisons require a null model, all other workloads need a pinned model",
     )?;
     require(
         [
@@ -213,7 +217,14 @@ fn check_boundary(manifest: &Manifest, boundary: &Boundary) -> Result<(), Refusa
 }
 
 fn check_inference(manifest: &Manifest, boundary: &Boundary) -> Result<(), Refusal> {
-    match &manifest.inputs.model.inference {
+    let Some(model) = &manifest.inputs.model else {
+        return require(
+            manifest.workload == Workload::PolicyComparison && boundary.model_proxies.is_empty(),
+            "model_route",
+            "policy comparison requires zero model proxies",
+        );
+    };
+    match &model.inference {
         Inference::LocalOpenWeight { weights } => {
             require(
                 sha256_digest(weights),

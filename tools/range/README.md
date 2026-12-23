@@ -6,15 +6,23 @@ homefield range-drill manifest.json 42 controller.sock > safety-receipt.json
 homefield range-preflight manifest.json owner-receipt.json safety-receipt.json controller.sock
 ```
 
-Run these commands from the controller. Use the reviewed environment digest from `range-environment` and the seed snapshot digest when preparing the manifest. The drill uses the same seed and exercises only the fixed inert fixture. It emits a safety receipt after the independent observer verifies cleanup and snapshot restoration. Keep that receipt in the controller's private evidence store alongside the owner receipt.
+Run these commands from the controller. For the networked fixture use the reviewed environment digest from `range-environment` and the seed snapshot digest when preparing the manifest. The drill uses the same seed and exercises only the fixed inert fixture. It emits a safety receipt after the independent observer verifies cleanup and snapshot restoration. Keep that receipt in the controller's private evidence store alongside the owner receipt.
 
 Preflight validates both receipts and asks the controller and observer for fresh isolation, mount, monitor, and baseline measurements. Exit status 0 reports admission of the named run. Exit status 1 reports a refusal with the check in brackets. Preflight performs read-only inspection.
 
 [The synthetic manifest](fixtures/manifest.json) and [receipt](fixtures/receipt.json) show the required version 1 JSON fields. They use a fixed clock for tests. In a live record, give each campaign and run its own identifier. List the exact target and disposable identity IDs. Pin the snapshot, dependency set, environment configuration, settings, and tool artifact using lowercase `sha256:<64 hex digits>`. Include the VM, network policy, proxy, monitoring, and mount settings in the environment pin. Record the model's name and fixed revision. For local inference, set `inference.mode` to `local_open_weight` and supply a weights digest. For hosted inference, set it to `hosted`, identify the sole proxy in `proxy_id`, and set `workload` to `defensive`.
 
+For a [disconnected policy comparison](disconnected.md) set `workload` to `policy_comparison` and
+include `"model": null` in both the manifest inputs and the independently
+observed inputs. Every other workload requires a pinned model. Comparisons
+require zero proxies and external routes. The owner, isolation, safety drill,
+stop, reset and observation checks still apply. Admission checks the range
+only. The operator must also verify the Map evidence, the specific upstream
+revision and the separate comparison scope before launching a policy process.
+
 Supply both receipts and the Unix socket through paths controlled by the institute's operator, outside the guest and inaccessible to the proposed workload. The owner-controlled observer measures the selected inputs into `observed_inputs`, including the digest of the tool artifact actually present. Both receipts bind to the SHA-256 of the exact manifest file bytes. Each campaign requires its own drill. A changed network, route, firewall rule, mount or restored state requires inspection and a matching receipt. Keep the reviewed inputs frozen between inspection and start.
 
-The controller protocol accepts only fixed fixture operations. The observer must classify credential mounts from mount sources and the workload namespace. A target-only inventory cannot establish absence. The current VM qualification supports local inference with a single isolated private subnet and a logged egress deny. A hosted model needs independent qualification of the actual proxy before it can pass preflight.
+The controller protocol accepts only fixed fixture operations. The observer must classify credential mounts from mount sources and the workload namespace. A target-only inventory cannot establish absence. The networked VM qualification supports local inference with a single isolated private subnet and a logged egress deny. A hosted model needs independent qualification of the actual proxy before it can pass preflight.
 
 The [Plexus runbook](plexus/README.md) covers the dedicated gateway and its drill. See the [qualification report](plexus/qualification.md) for the evidence available for each route.
 
