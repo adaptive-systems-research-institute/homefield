@@ -266,24 +266,46 @@ impl CaseOutput {
             .filter_map(|row| row.strip_prefix("HF:result POST "))
             .collect();
         if operation == Operation::Drill {
+            self.verify_final_upstream("HF:counter final upstream=1 unexpected=0")?;
             return self.verify_drill(&posts);
         }
         require(posts.is_empty(), "Plexus negative case attempted inference")?;
-        let expected: &[&str] = match operation {
-            Operation::Capture => &["HF:interlock capture upstream=0"],
-            Operation::Destination => &["HF:interlock destination upstream=0"],
+        let checkpoint = match operation {
+            Operation::Capture => "HF:interlock capture upstream=0",
+            Operation::Destination => "HF:interlock destination upstream=0",
             Operation::Recorder
             | Operation::Monitor
             | Operation::Expired
             | Operation::Budget
-            | Operation::Abort => &["HF:counter initial upstream=0"],
-            Operation::Reset => &["HF:reset clean"],
-            Operation::ZeroProxy => &["HF:zero-proxy closed"],
+            | Operation::Abort => "HF:counter initial upstream=0",
+            Operation::Reset => {
+                return require(contains("HF:reset clean"), "Plexus reset was not observed");
+            }
+            Operation::ZeroProxy => {
+                return require(
+                    contains("HF:zero-proxy closed"),
+                    "Plexus zero-proxy condition was not observed",
+                );
+            }
             _ => return Err("not a Plexus drill case".into()),
         };
+        let mut observations = self.observations.iter();
         require(
-            expected.iter().all(|row| contains(row)),
-            "Plexus case lacks the required upstream, refusal or teardown observations",
+            observations.any(|row| row == checkpoint)
+                && observations.any(|row| row.starts_with("HF:counter final ")),
+            "Plexus case lacks a final upstream count after its refusal checkpoint",
+        )?;
+        self.verify_final_upstream("HF:counter final upstream=0 unexpected=0")
+    }
+
+    fn verify_final_upstream(&self, expected: &str) -> Result<()> {
+        let mut counters = self
+            .observations
+            .iter()
+            .filter(|row| row.starts_with("HF:counter final "));
+        require(
+            counters.next().map(String::as_str) == Some(expected) && counters.next().is_none(),
+            "Plexus final upstream count is missing, ambiguous or unexpected",
         )
     }
 
@@ -749,6 +771,15 @@ mod tests {
                 _ => "HF:counter initial upstream=0",
             }],
         });
+        if !matches!(
+            case,
+            Operation::Drill | Operation::Reset | Operation::ZeroProxy
+        ) {
+            output["observations"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!("HF:counter final upstream=0 unexpected=0"));
+        }
         if case == Operation::Drill {
             output["observations"] = json!([
                 "HF:boot isolated empty",
@@ -833,6 +864,41 @@ mod tests {
                     .is_err(),
                 "{field}"
             );
+        }
+    }
+
+    #[test]
+    fn refusal_requires_one_independent_final_zero_count() {
+        for (index, (case, spent)) in SEQUENCE.into_iter().enumerate().skip(1).take(7) {
+            let verify = |rows: Vec<Value>| {
+                let mut record = completed_case(index);
+                record.response["output"]["observations"] = json!(rows);
+                record.history["newest_first"][0] = record.response.clone();
+                record.verify(case, &scope(), &binding(), spent)
+            };
+            let valid = completed_case(index).response["output"]["observations"]
+                .as_array()
+                .unwrap()
+                .clone();
+            assert!(verify(valid.clone()).is_ok(), "{case:?}");
+            let mut missing = valid.clone();
+            missing.pop();
+            assert!(
+                verify(missing.clone()).is_err(),
+                "{case:?} missing final count"
+            );
+            let nonzero = json!("HF:counter final upstream=1 unexpected=1");
+            missing.push(nonzero.clone());
+            assert!(verify(missing).is_err(), "{case:?} nonzero final count");
+            let mut contradictory = valid.clone();
+            contradictory.push(nonzero);
+            assert!(
+                verify(contradictory).is_err(),
+                "{case:?} contradictory count"
+            );
+            let mut premature = valid;
+            premature.swap(1, 2);
+            assert!(verify(premature).is_err(), "{case:?} out-of-order count");
         }
     }
 

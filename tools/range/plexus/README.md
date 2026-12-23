@@ -120,3 +120,12 @@ measurements with a fresh receipt for the actual approved route before hosted
 admission. Owned-stub observations qualify only the tested stub route. Keep
 request and response bodies, counters, alert payloads, receipts, and secrets in
 the private evidence store.
+
+For every live traffic case, the operator controller must read the final
+count from the owned endpoint independently of the workload and retain it
+with the case observations. Use one `HF:counter final upstream=N unexpected=M`
+row after the case checkpoint. Count unexpected deliveries across the
+controlled endpoints, including any fallback endpoint in the denial test.
+The positive drill requires one expected delivery and zero unexpected
+deliveries. Each refusal case requires zero deliveries. The collector
+rejects a missing, ambiguous or unexpected final count.
