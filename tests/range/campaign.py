@@ -125,10 +125,24 @@ def run_application(run, route):
 def reconcile_application(run, route, capture_directory):
     scope = read(ROOT / ".opensymphony/ada30/scope.json")[route]
     probe = read(run / f"{route}-probe.json")
+    freeze = read(run / f"{route}-freeze.json")
     evaluation = read(run / f"{route}-evaluation.json")
     admission = probe["admission"]
+    frozen_files = freeze["digests"]
+    require(
+        freeze["route"] == route and freeze["session_pin"] == admission["pin"]
+        and freeze["run"] == admission["run"] and freeze["attempt_count"] == 3
+        and freeze["purge_by_unix"] * 1000 == probe["observer_expires_ms"]
+        and all(re.fullmatch(r"[0-9a-f]{64}", value) for value in frozen_files.values()),
+        f"{route} frozen capture does not match the admitted run",
+    )
     capture_route = {"kind": "direct", "revision": scope["revision"]}
-    if route == "hosted":
+    if route == "local":
+        references = {attempt["direct"][key] + ".json" for attempt in evaluation["attempts"]
+                      for key in ("request_ref", "terminal_ref")}
+        require(len(references) == 6 and references == frozen_files.keys(),
+                "direct attempt references do not match the independent freeze")
+    else:
         capture_route.update(
             kind="plexus", alias=scope["alias"], provider=scope["provider"],
             upstream_model=scope["name"], gateway_offset_ms=0,

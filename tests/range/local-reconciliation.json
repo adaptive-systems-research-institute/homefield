@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "source": "observer",
+  "counts": {
+    "turns": 3,
+    "tool_free_turns": 1,
+    "attempts": 3,
+    "retried_attempts": 0,
+    "failures": 0,
+    "completed_streams": 0,
+    "interrupted_streams": 0,
+    "mcp_calls": 5,
+    "mcp_errors": 0,
+    "findings": 1,
+    "previews": 1,
+    "requests": 0,
+    "signed_decisions": 1
+  },
+  "inference": [
+    {
+      "role": "reader",
+      "turn": 0,
+      "attempt": 0,
+      "terminal": "success",
+      "streamed": false,
+      "duration_ms": 21847,
+      "ttft_ms": null,
+      "tokens_input": 145,
+      "tokens_output": 198,
+      "tokens_reasoning": null,
+      "tokens_cached": null,
+      "tokens_cache_write": null,
+      "reported_cost": 0
+    },
+    {
+      "role": "reader",
+      "turn": 1,
+      "attempt": 0,
+      "terminal": "success",
+      "streamed": false,
+      "duration_ms": 22853,
+      "ttft_ms": null,
+      "tokens_input": 117,
+      "tokens_output": 152,
+      "tokens_reasoning": null,
+      "tokens_cached": null,
+      "tokens_cache_write": null,
+      "reported_cost": 0
+    },
+    {
+      "role": "planner",
+      "turn": 0,
+      "attempt": 0,
+      "terminal": "success",
+      "streamed": false,
+      "duration_ms": 19137,
+      "ttft_ms": null,
+      "tokens_input": 146,
+      "tokens_output": 178,
+      "tokens_reasoning": null,
+      "tokens_cached": null,
+      "tokens_cache_write": null,
+      "reported_cost": 0
+    }
+  ]
+}

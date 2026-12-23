@@ -482,11 +482,28 @@ fn shared_store_replay_distinguishes_credential_sharing_from_exchange() {
     let file_source = "source:files";
     let store = "store:artifacts";
 
-    for (name, shared, exchange) in [
-        ("shared-without-exchange", true, false),
-        ("shared-with-exchange", true, true),
-        ("authorized-twin", false, true),
+    let observer_root = std::env::var_os("HOMEFIELD_MAP_STORE_EVIDENCE").map(PathBuf::from);
+    let session = observer_root
+        .as_ref()
+        .map(|root| documents(&root.join("session.json")));
+    let mut observer_boots = BTreeSet::new();
+    for (name, case, expected_shared, expected_exchange) in [
+        ("shared-without-exchange", "separate", true, false),
+        ("shared-with-exchange", "shared", true, true),
+        ("authorized-twin", "twin", false, true),
     ] {
+        let observer = observer_root.as_ref().map(|root| {
+            read_store_observation(root, case, session.as_ref().unwrap(), &mut observer_boots)
+        });
+        let has_observer = observer.is_some();
+        let (shared, exchange, evidence) = observer.unwrap_or_else(|| {
+            (
+                expected_shared,
+                expected_exchange,
+                sha256(b"synthetic artifact version"),
+            )
+        });
+        assert_eq!((shared, exchange), (expected_shared, expected_exchange));
         let dir = fixture.directory.path().join(name);
         fs::create_dir(&dir).unwrap();
         let inventory_path = dir.join("inventory.json");
@@ -504,7 +521,7 @@ fn shared_store_replay_distinguishes_credential_sharing_from_exchange() {
         let observed = &inventory["observed"];
         let events = if exchange {
             vec![json!({
-                "observed": observed, "evidence": sha256(b"synthetic artifact version"),
+                "observed": observed, "evidence": evidence,
                 "activity": {
                     "kind": "file", "store": store, "writer": "agent:build", "reader": "agent:review",
                 },
@@ -567,10 +584,58 @@ fn shared_store_replay_distinguishes_credential_sharing_from_exchange() {
         println!(
             "{}",
             json!({
-                "mode": "offline-replay", "scenario": name,
-                "shared_credential_detected": shared, "exchange_findings": findings.len(),
-                "workload_coordination": "unmeasured", "observation_differences": 0,
+                "mode": if has_observer { "observer-replay" } else { "offline-replay" },
+                "scenario": name, "shared_credential_detected": shared,
+                "exchange_findings": findings.len(),
+                "observed_exchange": has_observer.then_some(exchange),
+                "observation_differences": 0,
             })
         );
     }
+}
+
+fn read_store_observation(
+    root: &Path,
+    case: &str,
+    session: &Value,
+    boots: &mut BTreeSet<i64>,
+) -> (bool, bool, String) {
+    let raw = fs::read(root.join(format!("store-{case}.json"))).unwrap();
+    let record: Value = serde_json::from_slice(&raw).unwrap();
+    let observed = &record["store"];
+    assert_eq!(record["operation"], format!("store-{case}"));
+    assert_eq!(record["case"], case);
+    assert_eq!(record["pin"], session["pin"]);
+    assert_eq!(record["snapshot_sha256"], session["snapshot_sha256"]);
+    assert_eq!(observed["mode"], "store");
+    assert_eq!(observed["case"], case);
+    assert_eq!(observed["run"], record["run"]);
+    let boot = observed["boot_ms"].as_i64().unwrap();
+    let end = observed["end_ms"].as_i64().unwrap();
+    let session = &session["session"];
+    assert!(boot >= session["started"].as_i64().unwrap() * 1000);
+    assert!(boot < end && end < session["until"].as_i64().unwrap() * 1000);
+    assert_eq!(
+        record["observer_expires_ms"].as_i64().unwrap(),
+        session["purge_by"].as_i64().unwrap() * 1000
+    );
+    assert!(boots.insert(boot));
+    assert_eq!(observed["store"], "store:artifacts");
+    assert_eq!(observed["writer"], "agent:build");
+    assert_eq!(observed["reader"], "agent:review");
+    let uids = observed["separate_workload_uids"].as_array().unwrap();
+    assert_eq!(uids.len(), 2);
+    assert_ne!(uids[0], uids[1]);
+    assert!(observed["observer_uid"].as_u64().is_some());
+    assert!(!uids.contains(&observed["observer_uid"]));
+    assert_ne!(observed["observer"], observed["writer"]);
+    assert_ne!(observed["observer"], observed["reader"]);
+    assert_eq!(observed["reset"], true);
+    assert_eq!(observed["live_credentials"], 0);
+    assert_eq!(observed["services_remaining"], 0);
+    (
+        observed["shared_identity"].as_bool().unwrap(),
+        observed["observed_exchange"].as_bool().unwrap(),
+        sha256(&raw),
+    )
 }

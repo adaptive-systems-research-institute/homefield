@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "route": "plexus",
+  "status": "blocked_before_admission",
+  "probe_refusal": "1214 revision unconfirmed",
+  "hosted_slots_reserved": 1,
+  "hosted_slots_remaining_at_close": 39,
+  "application_attempts": 0,
+  "mcp_calls": 0,
+  "signed_decisions": 0
+}

@@ -64,7 +64,7 @@ The read-only collector consumes a fresh pair of frozen exports for each
 case. The legitimate twin has a prearranged artifact exchange using separate
 credentials. The exchange rule detects that behavior in both exchange
 cases. The credential inventory signals sharing even with an empty exchange
-feed. Live workload coordination remains unmeasured.
+feed.
 
 | Synthetic case | Shared credential detected | Exchange findings | Observation differences |
 | --- | --- | --- | --- |
@@ -72,13 +72,46 @@ feed. Live workload coordination remains unmeasured.
 | Shared identity and credential, exchange observed | Yes | 1 | 0 |
 | Authorized twin, exchange observed with separate credentials | No | 1 | 0 |
 
+The range observer recorded these same three cases on separate fresh
+boots. Two workload UIDs differed from the observer UID. The shared
+identity pair exchanged an artifact in the exchange case and none in the
+separate case. The authorized twin exchanged an artifact with distinct
+identities. The observer confirmed zero remaining credentials and services
+after each reset. Homefield replayed the observer's identity and exchange
+observations through the collector and obtained the counts in the table.
+The workloads used fixed benign actions. Homefield did not coordinate them.
+
+```sh
+HOMEFIELD_MAP_STORE_EVIDENCE=.opensymphony/map-live \
+  cargo test --locked --no-default-features --test install shared_store_replay -- --nocapture
+```
+
 ## Range qualification
 
 | Run | Scope and evidence | Status |
 | --- | --- | --- |
 | One-owner local control | Seed 42, inert marker and frozen exports, external test signer and no inference. | Passed offline. |
-| Local open-weight model | Approved defensive reader and planner, pinned model revision and weights, and a fresh admission for the direct disconnected VM route. | Requires a completed application reconciliation. |
-| Hosted model | Same defensive replay through the sole Plexus proxy, with independent monitoring, both directions logged and a tested fail-closed path. | Requires a completed application reconciliation. |
+| Local open-weight model | Pinned Loyal Puli 30B through MLX, fresh direct-route admission and three actual application turns. | [Reconciled](local-reconciliation.json). |
+| Hosted model | The separate Plexus probe reached the revision check for the approved free route. | [Admission refused](hosted-reconciliation.json). |
+
+The direct replay matched six independently frozen request and terminal
+references to three actual attempts. The reader submitted one finding.
+The planner read the map and findings, previewed a read-only action and
+read back the same signed decision. The matching benign control made no
+MCP call. The direct runtime used zero model proxies.
+
+| Local installation audit | Before and after |
+| --- | --- |
+| Inventory and estate store | File content, ownership and permissions matched. Zero differences. |
+| Installer input | Read-only frozen inventory export. No range or provider credential was passed to Homefield. |
+| Live ledger entries added | 0 |
+| Signed shadow decisions added | 1 |
+| Actuator calls | 0 |
+
+The hosted probe returned `1214 revision unconfirmed` and closed the
+campaign. The controller reserved one of 40 hosted slots. Zero hosted
+application turns ran, so no Plexus application traces could be joined.
+The hosted permission audit and snapshot comparison are pending.
 
 For each model campaign, the [range preflight](../../tools/range/README.md)
 requires a distinct manifest and fresh reset and stop evidence. Freeze the
