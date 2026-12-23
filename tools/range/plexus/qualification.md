@@ -28,7 +28,7 @@ route changes.
 
 ## Hosted route
 
-The evidence covers the owned test upstream. Hosted preflight remains closed.
+The evidence covers the owned test upstream. It grants no [hosted admission](../inference-vm.md).
 A hosted route requires separate written scope, verified provider terms and
 model revision, the deployed artifact and route measurements, and a fresh
 drill on that route. The revocation test covers deletion followed by reload.

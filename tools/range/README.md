@@ -12,6 +12,8 @@ Preflight validates both receipts and asks the controller and observer for fresh
 
 [The synthetic manifest](fixtures/manifest.json) and [receipt](fixtures/receipt.json) show the required version 1 JSON fields. They use a fixed clock for tests. In a live record, give each campaign and run its own identifier. List the exact target and disposable identity IDs. Pin the snapshot, dependency set, environment configuration, settings, and tool artifact using lowercase `sha256:<64 hex digits>`. Include the VM, network policy, proxy, monitoring, and mount settings in the environment pin. Record the model's name and fixed revision. For local inference, set `inference.mode` to `local_open_weight` and supply a weights digest. For hosted inference, set it to `hosted`, identify the sole proxy in `proxy_id`, and set `workload` to `defensive`.
 
+For a [disconnected defensive VM](inference-vm.md), declare the direct or Plexus path in `inference_vm`. The controller must supply separate live evidence for the selected model during the drill.
+
 For a [disconnected policy comparison](disconnected.md) set `workload` to `policy_comparison` and
 include `"model": null` in both the manifest inputs and the independently
 observed inputs. Every other workload requires a pinned model. Comparisons
