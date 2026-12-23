@@ -1,0 +1,6 @@
+{
+  "act_reversible": true,
+  "intent": { "reversible": true, "irreversible": false },
+  "released_per_hour": 10,
+  "single_stream": "release_host"
+}

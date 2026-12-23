@@ -1,0 +1,23 @@
+{
+  "mode": "recommend",
+  "agent_caps": {
+    "agent:fixture-reader": "autonomous",
+    "agent:fixture-observer": "observe"
+  },
+  "eligible_approvers": ["person:owner", "person:backup"],
+  "approval_minutes": 60,
+  "two_person_manual": true,
+  "business_hours_only": true,
+  "protected_targets": ["host:fixture-protected"],
+  "actions": {
+    "block_ip":        {"mode":"inherit",    "risk":"low",      "limit":20,"confidence":85,"enabled":true},
+    "firewall_drop":   {"mode":"inherit",    "risk":"low",      "limit":20,"confidence":85,"enabled":true},
+    "host_deny":       {"mode":"inherit",    "risk":"low",      "limit":20,"confidence":85,"enabled":true},
+    "isolate_host":    {"mode":"supervised", "risk":"high",     "limit":3, "confidence":90,"enabled":true},
+    "kill_process":    {"mode":"inherit",    "risk":"medium",   "limit":10,"confidence":90,"enabled":true},
+    "disable_user":    {"mode":"supervised", "risk":"high",     "limit":5, "confidence":90,"enabled":true},
+    "quarantine_file": {"mode":"inherit",    "risk":"medium",   "limit":10,"confidence":85,"enabled":true},
+    "active_response": {"mode":"recommend",  "risk":"critical", "limit":2, "confidence":95,"enabled":false},
+    "restart_wazuh":   {"mode":"recommend",  "risk":"medium",   "limit":2, "confidence":90,"enabled":true}
+  }
+}

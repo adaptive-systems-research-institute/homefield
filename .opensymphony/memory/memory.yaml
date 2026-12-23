@@ -1,3 +1,4 @@
+enabled: true
 code_intel:
   enabled: true
   ast:
@@ -24,10 +25,124 @@ areas:
     status: stable
     confidence: 85
     aliases:
-    - Homefield architecture for implementation
+    - homefield architecture for implementation
     source_refs:
       docs:
       - docs/architecture.md
+  catalog:
+    title: Catalog
+    docs_target: docs/catalog.md
+    visibility: public
+    status: stable
+    confidence: 95
+    aliases:
+    - catalog
+    source_refs:
+      linear_labels:
+      - area:catalog
+      - area:conformance
+      - area:gate
+      - area:ledger
+      - area:measurement
+      - area:range
+      - area:sensing
+      - area:translation
+  conformance:
+    title: Conformance
+    docs_target: docs/conformance.md
+    visibility: public
+    status: stable
+    confidence: 95
+    aliases:
+    - conformance
+    source_refs:
+      linear_labels:
+      - area:catalog
+      - area:conformance
+      - area:formats
+      - area:gate
+      - area:ledger
+      - area:measurement
+      - area:range
+      - area:sensing
+      - area:translation
+  formats:
+    title: Formats
+    docs_target: docs/formats.md
+    visibility: public
+    status: stable
+    confidence: 95
+    aliases:
+    - formats
+    source_refs:
+      linear_labels:
+      - area:catalog
+      - area:conformance
+      - area:formats
+      - area:gate
+      - area:ledger
+      - area:measurement
+      - area:range
+      - area:sensing
+      - area:translation
+  gate:
+    title: Gate
+    docs_target: docs/gate.md
+    visibility: public
+    status: stable
+    confidence: 95
+    aliases:
+    - gate
+    source_refs:
+      linear_labels:
+      - area:conformance
+      - area:gate
+      - area:ledger
+      - area:measurement
+      - area:range
+      - area:sensing
+      - area:translation
+  ledger:
+    title: Ledger
+    docs_target: docs/ledger.md
+    visibility: public
+    status: stable
+    confidence: 95
+    aliases:
+    - ledger
+    source_refs:
+      linear_labels:
+      - area:ledger
+      - area:measurement
+      - area:range
+  measurement:
+    title: Measurement
+    docs_target: docs/measurement.md
+    visibility: public
+    status: stable
+    confidence: 95
+    aliases:
+    - measurement
+    source_refs:
+      linear_labels:
+      - area:measurement
+      - area:range
+  range:
+    title: Range
+    docs_target: docs/range.md
+    visibility: public
+    status: stable
+    confidence: 95
+    aliases:
+    - range
+    source_refs:
+      linear_labels:
+      - area:conformance
+      - area:ledger
+      - area:measurement
+      - area:range
+      - area:sensing
+      - area:translation
   research-program:
     title: ADF research program
     docs_target: docs/research-program.md
@@ -35,7 +150,8 @@ areas:
     status: stable
     confidence: 85
     aliases:
-    - ADF research program
+    - adf research program
+    - research-program
     source_refs:
       docs:
       - docs/research-program.md
@@ -46,7 +162,38 @@ areas:
     status: stable
     confidence: 85
     aliases:
-    - Roadmap
+    - roadmap
     source_refs:
       docs:
       - docs/roadmap.md
+  sensing:
+    title: Sensing
+    docs_target: docs/sensing.md
+    visibility: public
+    status: stable
+    confidence: 95
+    aliases:
+    - sensing
+    source_refs:
+      linear_labels:
+      - area:conformance
+      - area:ledger
+      - area:measurement
+      - area:range
+      - area:sensing
+      - area:translation
+  translation:
+    title: Translation
+    docs_target: docs/translation.md
+    visibility: public
+    status: stable
+    confidence: 95
+    aliases:
+    - translation
+    source_refs:
+      linear_labels:
+      - area:conformance
+      - area:range
+      - area:translation
+redaction:
+  deny_patterns: []

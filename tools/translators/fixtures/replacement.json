@@ -1,0 +1,25 @@
+{
+  "id": "fixture-finding",
+  "kind": "finding_class",
+  "producers": [
+    {
+      "deterministic": true,
+      "id": "rule:fixture-first"
+    },
+    {
+      "deterministic": true,
+      "id": "rule:fixture-second"
+    }
+  ],
+  "replaces": "sha256:2d250803465db330e769787d1724c4053ac635f43f84ce2d7343817d8f08890e",
+  "spec": "adf/0.1",
+  "subject": [
+    "host"
+  ],
+  "signatures": [
+    {
+      "signer": "person:fixture-owner",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgfHAlqTKxzX+AQaXFLGLK53LA85\ntn9VtNrDUslr4flY8AAAADYWRmAAAAAAAAAAZzaGE1MTIAAABTAAAAC3NzaC1lZDI1NTE5\nAAAAQKkiRBOeUH22NtItOYbtyVNWGpsUb1qgYYvvFWoAEWESCsvB2EITn5qG/TlATLVo77\n70JmDL75x+5Ec4LRPKgwY=\n-----END SSH SIGNATURE-----\n"
+    }
+  ]
+}

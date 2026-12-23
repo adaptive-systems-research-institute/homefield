@@ -2,7 +2,7 @@
 
 OpenSymphony 4.0 pilot · [Task package](task-package.yaml) · [Acceptance map](coverage.md) · [Open specification questions](spec-questions.md)
 
-The single wave `homefield-adf-0-1` targets ADF `0.1.1`. Its 71 tasks span 24 milestones. Start at [TASK-001](001-workspace.md). Follow `blockedBy` in each task file. Stable task numbers identify work even where prerequisites have higher numbers.
+The single wave `homefield-adf-0-1` targets ADF `0.1.1`. Its 73 tasks span 24 milestones. Start at [TASK-001](001-workspace.md). Follow `blockedBy` in each task file. Stable task numbers identify work even where prerequisites have higher numbers.
 
 - **M1-M7** deliver the read-only path. The range must pass safety and Map checks before native comparisons. The observed estate stays unchanged.
 - **M8-M10** exercise the cumulative profiles. The gate computes the same level in every profile. The profile defines which functions Homefield covers and what it can carry out.
@@ -82,20 +82,22 @@ Depends on M4. 18 points.
 
 ## M6: Isolated range and Map acceptance
 
-Prove isolation, reset and emergency stop before admitting workloads. Verify Model and Detect with no action execution.
+Prove isolation, reset and emergency stop before admitting workloads. After TASK-027, the Plexus gateway, telemetry collector and M7 comparison harness can start independently. TASK-028 requires both Plexus tasks and verifies Model and Detect with no action execution. See [the evidence requirements](coverage.md#plexus-and-shadow-evidence).
 
-Depends on M5. 20 points.
+Depends on M5. 30 points.
 
 - [TASK-025 Enforce the research rules before admitting a run](025-range-guard.md)
 - [TASK-026 Build a reproducible small estate and synchronized telemetry](026-seeded-range.md)
 - [TASK-027 Prove boundary monitoring, kill and reset](027-range-safety.md)
+- [TASK-072 Provision and qualify Plexus for hosted defensive inference](072-plexus-gateway.md)
+- [TASK-073 Correlate Plexus telemetry with harness calls and Homefield decisions](073-plexus-telemetry.md)
 - [TASK-028 Qualify Map and shadow with one owner on the range](028-map-acceptance.md)
 
 ## M7: Policy translations and read-only exit
 
-Compare all five shipped policies after the range passes its checks. Close the read-only path before Harden.
+After TASK-027, build the comparison harness offline alongside the gateway and collector. Once TASK-029 lands, the five translators can run in parallel on synthetic fixtures. TASK-035 waits for Map qualification and all five translators, runs the native comparisons in the qualified range and closes the read-only path before Harden.
 
-Depends on M6. 31 points.
+Starts after TASK-027. The read-only exit requires M6. 31 points.
 
 - [TASK-029 Build a common policy comparison harness](029-translation-harness.md)
 - [TASK-030 Translate and compare AiSOC policy at 2400daa](030-translate-aisoc.md)
