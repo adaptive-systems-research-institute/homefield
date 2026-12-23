@@ -101,9 +101,9 @@ previewed a status read and read back the signed decision. Each benign
 control made zero MCP calls. The collector joined five calls to three
 model attempts and one signed shadow decision per run.
 
-The local route matched six independently frozen request and terminal
-records and ran with zero model proxies. Powered by Loyal Puli 30B by
-[Loyal](https://loyal.ai).
+The local route matched the captured prompt, structured reply, timing and
+token counts to each of the three attempts. It ran with zero model proxies.
+Powered by Loyal Puli 30B by [Loyal](https://loyal.ai).
 
 The hosted route joined three bidirectional Plexus traces to their
 independently observed usage IDs. The configured catalog entry was

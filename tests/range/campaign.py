@@ -10,7 +10,7 @@ import stat
 import subprocess
 import time
 
-from campaign_mcp import ROOT, digest, evaluate, reconcile, require
+from campaign_mcp import PROPOSALS, ROOT, digest, evaluate, reconcile, require
 
 
 CONTROLLER = ROOT / ".opensymphony/campaign"
@@ -162,6 +162,36 @@ def verify_frozen_files(directory, files):
                 "frozen capture digest changed")
 
 
+def verify_direct_attempts(directory, attempts, cases, credit):
+    by_turn = {("reader", 0): "reader", ("planner", 0): "planner", ("reader", 1): "control"}
+    for attempt in attempts:
+        key = attempt["key"]
+        case = by_turn.get((key["role"], key["turn"]))
+        require(case is not None and key["attempt"] == 0, "unexpected direct attempt turn")
+        direct = attempt["direct"]
+        request = read(directory / f'{direct["request_ref"]}.json')
+        terminal = read(directory / f'{direct["terminal_ref"]}.json')
+        # The observer and evaluator stamp the same boundaries independently.
+        require(
+            type(request["at_ms"]) is int and type(terminal["at_ms"]) is int
+            and request["at_ms"] <= terminal["at_ms"]
+            and abs(request["at_ms"] - attempt["started_ms"]) <= 1000
+            and abs(terminal["at_ms"] - attempt["ended_ms"]) <= 1000,
+            "direct capture timing does not match the attempt",
+        )
+        require(
+            request["value"]["credit"] == credit == terminal["value"]["credit"]
+            and request["value"]["prompt"] == cases[case]
+            and json.loads(terminal["value"]["answer"]) == PROPOSALS[case],
+            "direct capture does not match the admitted case",
+        )
+        require(
+            terminal["value"]["tokens"] == [direct["tokens_input"], direct["tokens_output"]]
+            and all(type(n) is int and n >= 0 for n in terminal["value"]["tokens"]),
+            "direct capture token counts do not match the attempt",
+        )
+
+
 def reconcile_application(run, route, capture_directory):
     scope = read(ROOT / ".opensymphony/ada30/scope.json")[route]
     probe = read(run / f"{route}-probe.json")
@@ -192,6 +222,9 @@ def reconcile_application(run, route, capture_directory):
         )
     require(references == frozen_files.keys(), "attempt references do not match the freeze")
     verify_frozen_files(capture_directory, frozen_files)
+    if route == "local":
+        cases = read(ROOT / ".opensymphony/ada30/cases.json")
+        verify_direct_attempts(capture_directory, evaluation["attempts"], cases, scope["attribution"])
     window = (
         math.floor(admission["starts_at"] * 1000),
         max(attempt["ended_ms"] for attempt in evaluation["attempts"]),

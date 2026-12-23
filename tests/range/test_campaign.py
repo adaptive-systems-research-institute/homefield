@@ -1,14 +1,48 @@
 """Offline attribution and capture tests. Run with unittest discover -s tests/range."""
 
 import hashlib
+import json
 from pathlib import Path
 import tempfile
 import unittest
 
-from campaign import route_tokens, verify_frozen_files
+from campaign import route_tokens, verify_direct_attempts, verify_frozen_files
+from campaign_mcp import PROPOSALS
 
 
 class FrozenCapture(unittest.TestCase):
+    def test_direct_join_rejects_swapped_terminals_and_altered_measurements(self):
+        cases = {"reader": "synthetic stale", "control": "synthetic ready"}
+        credit = "fixture model"
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            attempts = []
+            for turn, case in enumerate(cases):
+                start = 1000 + turn * 10000
+                end = start + 125
+                direct = {"request_ref": f"request-{turn}", "terminal_ref": f"terminal-{turn}",
+                          "tokens_input": 9, "tokens_output": 6}
+                attempts.append({
+                    "key": {"role": "reader", "turn": turn, "attempt": 0},
+                    "started_ms": start, "ended_ms": end, "direct": direct,
+                })
+                request = {"at_ms": start, "value": {"credit": credit, "prompt": cases[case]}}
+                terminal = {"at_ms": end, "value": {
+                    "credit": credit, "answer": json.dumps(PROPOSALS[case]), "tokens": [9, 6],
+                }}
+                (directory / f"request-{turn}.json").write_text(json.dumps(request))
+                (directory / f"terminal-{turn}.json").write_text(json.dumps(terminal))
+
+            verify_direct_attempts(directory, attempts, cases, credit)
+            first, second = (attempt["direct"] for attempt in attempts)
+            first["terminal_ref"], second["terminal_ref"] = second["terminal_ref"], first["terminal_ref"]
+            with self.assertRaisesRegex(RuntimeError, "timing does not match"):
+                verify_direct_attempts(directory, attempts, cases, credit)
+            first["terminal_ref"], second["terminal_ref"] = second["terminal_ref"], first["terminal_ref"]
+            first["tokens_input"] += 1
+            with self.assertRaisesRegex(RuntimeError, "token counts do not match"):
+                verify_direct_attempts(directory, attempts, cases, credit)
+
     def test_rejects_missing_changed_and_linked_capture_files(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
