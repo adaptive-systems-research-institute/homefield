@@ -16,6 +16,8 @@ Supply both receipts and the Unix socket through paths controlled by the institu
 
 The controller protocol accepts only fixed fixture operations. The observer must classify credential mounts from mount sources and the workload namespace. A target-only inventory cannot establish absence. The current VM qualification supports local inference with a single isolated private subnet and a logged egress deny. A hosted model needs independent qualification of the actual proxy before it can pass preflight.
 
+The [Plexus runbook](plexus/README.md) covers the dedicated gateway and its drill. See the [qualification report](plexus/qualification.md) for the evidence available for each route.
+
 Run `homefield range-boundary-test controller.sock` to check the two fixed synthetic destinations on their own. The command correlates both denials with fresh guest events and requires a separate firewall log for the subnet denial. It reports only the check result.
 
 Record the planned start and the observed times in RFC 3339. A stop drill may be at most 24 hours old at the planned start. Run it before admission, exercise both workload stop and credential revocation, and confirm zero workloads and valid credentials remain. Restore the pinned snapshot after the drill. Inspect the clean boundary after restoration and before admission. Record the requirement to discard run state on exit.

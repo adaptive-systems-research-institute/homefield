@@ -11,7 +11,7 @@ Homefield keeps declared security properties true under authority an owner grant
 
 ## Execution boundaries
 
-- Build one Apache-2.0 Rust executable and crate, `homefield`. Use Rust for project tools and tests. No Python. Preserve the supplied fetch script. Use local CLI and socket interfaces. The product has no hosted-service requirement.
+- Build one Apache-2.0 Rust executable and crate, `homefield`. Prefer self-contained Rust tools and tests where practical. Use Python when it fits the task, including for external model runners. Keep those dependencies separate from the installed binary. Preserve the supplied fetch script. Use local CLI and socket interfaces. The product has no hosted-service requirement.
 - Keep all core behavior usable by one person with one external key. Human private keys never enter Homefield. A signer controls increases in authority. Implementation agents cannot sign for an owner, approve a request, enable a live adapter or change policy on a real estate.
 - Keep the gate deterministic, offline and model-free. Verify executable policy before compiling to Cedar 4.15. Apply active restrictions immediately. Follow B.3 on both passes. Check policy readability before request validation and pause. Validate Cedar inputs against the schema and inspect every diagnostic. Record the decision before any effect, including both digests or the reason policy was unreadable.
 - Run readers and planners as prompts and skills on existing harnesses only through the embedded `rmcp` service. Untrusted text stays out of planner context. A reader emits findings only. A planner has no write credential.

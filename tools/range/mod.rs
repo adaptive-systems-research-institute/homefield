@@ -2,6 +2,8 @@
 
 #[cfg(unix)]
 pub(crate) mod control;
+#[cfg(unix)]
+pub(crate) mod plexus;
 mod records;
 #[cfg(unix)]
 pub(crate) mod safety;
