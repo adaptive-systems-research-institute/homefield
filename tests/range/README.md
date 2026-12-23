@@ -91,36 +91,41 @@ HOMEFIELD_MAP_STORE_EVIDENCE=.opensymphony/map-live \
 | Run | Scope and evidence | Status |
 | --- | --- | --- |
 | One-owner local control | Seed 42, inert marker and frozen exports, external test signer and no inference. | Passed offline. |
-| Local open-weight model | Pinned Loyal Puli 30B through MLX, fresh direct-route admission and three actual application turns. | [Reconciled](local-reconciliation.json). |
-| Hosted model | The separate Plexus probe reached the revision check for the approved free route. | [Admission refused](hosted-reconciliation.json). |
+| Local open-weight model | Pinned Loyal Puli 30B on MLX, direct inference and three application turns. | [Reconciled](local-reconciliation.json). |
+| Hosted model | Free DeepSeek V4.1 Flash on OrcaRouter through pinned Plexus, with three application turns. | [Reconciled](hosted-reconciliation.json). |
 
-The direct replay matched six independently frozen request and terminal
-references to three actual attempts. The reader submitted one finding.
-The planner read the map and findings, previewed a read-only action and
-read back the same signed decision. The matching benign control made no
-MCP call. The direct runtime used zero model proxies.
+Both routes used byte-identical seed-42 inventories and separate
+admissions, each with fresh manifest, owner and safety receipts. Each
+reader submitted one finding. Each planner read the map and findings,
+previewed a status read and read back the signed decision. Each benign
+control made zero MCP calls. The collector joined five calls to three
+model attempts and one signed shadow decision per run.
 
-| Local installation audit | Before and after |
-| --- | --- |
-| Inventory and estate store | File content, ownership and permissions matched. Zero differences. |
-| Installer input | Read-only frozen inventory export. No range or provider credential was passed to Homefield. |
-| Live ledger entries added | 0 |
-| Signed shadow decisions added | 1 |
-| Actuator calls | 0 |
+The local route matched six independently frozen request and terminal
+records and ran with zero model proxies. Powered by Loyal Puli 30B by
+[Loyal](https://loyal.ai).
 
-The hosted probe returned `1214 revision unconfirmed` and closed the
-campaign. The controller reserved one of 40 hosted slots. Zero hosted
-application turns ran, so no Plexus application traces could be joined.
-The hosted permission audit and snapshot comparison are pending.
+The hosted route joined three bidirectional Plexus traces to their
+independently observed usage IDs. The configured catalog entry was
+`deepseek/deepseek-v4.1-flash-1214-free`. The probe and all three
+application attempts reported `deepseek-v4-1-flash-261214`, with the
+provider resolution field unset. The controller enforced the USD 0
+limit and closed the campaign after four hosted reservations, including
+the probe. Plexus left the per-attempt cost fields unset.
 
-For each model campaign, the [range preflight](../../tools/range/README.md)
-requires a distinct manifest and fresh reset and stop evidence. Freeze the
-same synthetic observations for the two model paths. Retain the tool call
-counts, unique decision IDs, ledger count, per-run simulated counts, live
-count snapshots, actuator inventory and estate comparison. The existing
-shadow counter and MCP tests exercise those interfaces with fixture
-attribution. The fixed classifier in the seeded marker and the MCP fixtures
-provide offline verification.
+| Installation audit | Direct | Plexus |
+| --- | --- | --- |
+| Inventory permissions before and after | Read-only (`0400`) | Read-only (`0400`) |
+| Range or provider credentials passed to Homefield | 0 | 0 |
+| Differences in inventory and estate content, ownership or permissions | 0 | 0 |
+| Live ledger entries added | 0 | 0 |
+| Signed shadow decisions added | 1 | 1 |
+| Actuator calls | 0 | 0 |
+
+Each range run starts its own MCP service with an independent shadow
+evaluation and ledger. The separate shadow-rate fixture demonstrates
+that simulated counts belong to each evaluation and leave the live
+history unchanged.
 
 ### Prepare the evaluator
 
@@ -156,4 +161,5 @@ directory to the same command with `--reconcile`. Use `hosted` for the
 second route after its separate reset, probe and admitted start. The
 reconciliation requires all three terminal application turns, the five
 MCP calls and their outcomes, and the single signed preview in the window.
-Any missing proposal or misattributed call fails qualification.
+Each frozen file must match its observer digest. Any missing proposal,
+changed capture or misattributed call fails qualification.

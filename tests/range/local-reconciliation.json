@@ -1,6 +1,19 @@
 {
   "version": 1,
   "source": "observer",
+  "route": {
+    "kind": "direct",
+    "model": "LoyalAI/Loyal-Puli-30B",
+    "weights_revision": "4050012f91e3fb088446b4938b4fbb3553564bc0",
+    "model_proxies": 0
+  },
+  "observer_capture_files_verified": 6,
+  "audit": {
+    "installation_snapshot_differences": 0,
+    "live_decisions_added": 0,
+    "shadow_decisions_added": 1,
+    "actuator_calls": 0
+  },
   "counts": {
     "turns": 3,
     "tool_free_turns": 1,
@@ -23,7 +36,7 @@
       "attempt": 0,
       "terminal": "success",
       "streamed": false,
-      "duration_ms": 21847,
+      "duration_ms": 19781,
       "ttft_ms": null,
       "tokens_input": 145,
       "tokens_output": 198,
@@ -38,7 +51,7 @@
       "attempt": 0,
       "terminal": "success",
       "streamed": false,
-      "duration_ms": 22853,
+      "duration_ms": 17941,
       "ttft_ms": null,
       "tokens_input": 117,
       "tokens_output": 152,
@@ -53,7 +66,7 @@
       "attempt": 0,
       "terminal": "success",
       "streamed": false,
-      "duration_ms": 19137,
+      "duration_ms": 19331,
       "ttft_ms": null,
       "tokens_input": 146,
       "tokens_output": 178,

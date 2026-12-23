@@ -153,6 +153,15 @@ def run_application(run, route):
     print(json.dumps(evaluation["audit"]))
 
 
+def verify_frozen_files(directory, files):
+    for name, expected in files.items():
+        path = directory / name
+        require(Path(name).name == name and path.is_file() and not path.is_symlink(),
+                "missing or invalid frozen capture file")
+        require(digest(path.read_bytes()) == f"sha256:{expected}",
+                "frozen capture digest changed")
+
+
 def reconcile_application(run, route, capture_directory):
     scope = read(ROOT / ".opensymphony/ada30/scope.json")[route]
     probe = read(run / f"{route}-probe.json")
@@ -171,13 +180,18 @@ def reconcile_application(run, route, capture_directory):
     if route == "local":
         references = {attempt["direct"][key] + ".json" for attempt in evaluation["attempts"]
                       for key in ("request_ref", "terminal_ref")}
-        require(len(references) == 6 and references == frozen_files.keys(),
+        require(len(references) == 6,
                 "direct attempt references do not match the independent freeze")
     else:
+        references = {f"debug-{attempt['plexus_id']}.json" for attempt in evaluation["attempts"]}
+        require(len(references) == 3, "hosted attempt references are not unique")
+        references.add("usage-0.json")
         capture_route.update(
             kind="plexus", alias=scope["alias"], provider=scope["provider"],
             upstream_model=scope["name"], gateway_offset_ms=0,
         )
+    require(references == frozen_files.keys(), "attempt references do not match the freeze")
+    verify_frozen_files(capture_directory, frozen_files)
     window = (
         math.floor(admission["starts_at"] * 1000),
         max(attempt["ended_ms"] for attempt in evaluation["attempts"]),

@@ -1,8 +1,33 @@
-"""Offline route attribution tests. Run with unittest discover -s tests/range."""
+"""Offline attribution and capture tests. Run with unittest discover -s tests/range."""
 
+import hashlib
+from pathlib import Path
+import tempfile
 import unittest
 
-from campaign import route_tokens
+from campaign import route_tokens, verify_frozen_files
+
+
+class FrozenCapture(unittest.TestCase):
+    def test_rejects_missing_changed_and_linked_capture_files(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            path = directory / "usage-0.json"
+            content = b'{"data":[]}'
+            files = {path.name: hashlib.sha256(content).hexdigest()}
+            with self.assertRaisesRegex(RuntimeError, "missing or invalid"):
+                verify_frozen_files(directory, files)
+            path.write_bytes(content)
+            verify_frozen_files(directory, files)
+            path.write_bytes(b'{"data":[{}]}')
+            with self.assertRaisesRegex(RuntimeError, "digest changed"):
+                verify_frozen_files(directory, files)
+            path.unlink()
+            target = directory / "copy.json"
+            target.write_bytes(content)
+            path.symlink_to(target)
+            with self.assertRaisesRegex(RuntimeError, "missing or invalid"):
+                verify_frozen_files(directory, files)
 
 
 class RouteTokens(unittest.TestCase):
