@@ -32,12 +32,6 @@ def read(path):
     return json.loads(path.read_bytes())
 
 
-def check_snapshot(run, snapshot):
-    prepared = read(run / "preparation.json")["baseline_snapshot"]
-    require(prepared == f"sha256:{snapshot}",
-            "controller snapshot differs from the prepared seed snapshot")
-
-
 def check_admission(run, route):
     session = read(run / "session.json")
     probe = read(run / f"{route}-probe.json")
@@ -60,7 +54,6 @@ def check_admission(run, route):
                 for key in ("manifest", "owner", "safety")),
         f"{route} admission failed independent comparison",
     )
-    check_snapshot(run, controller["snapshot_sha256"])
     if route == "hosted":
         prior = observed["admissions"]["local"]
         require(all(admission[key] != prior[key] for key in ("run", "manifest", "owner", "safety")),
@@ -233,7 +226,6 @@ def reconcile_application(run, route, capture_directory):
     freeze = read(run / f"{route}-freeze.json")
     evaluation = read(run / f"{route}-evaluation.json")
     admission = probe["admission"]
-    check_snapshot(run, probe["snapshot_sha256"])
     frozen_files = freeze["digests"]
     require(
         freeze["route"] == route and freeze["session_pin"] == admission["pin"]

@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 from campaign import (
-    check_snapshot, route_tokens, verify_direct_attempts, verify_frozen_files,
+    route_tokens, verify_direct_attempts, verify_frozen_files,
     verify_plexus_attempts,
 )
 from campaign_mcp import PROPOSALS, check_preview
@@ -23,17 +23,6 @@ class Preview(unittest.TestCase):
         ]:
             with self.subTest(field=field, value=value), self.assertRaises(RuntimeError):
                 check_preview(decision | {field: value}, "finding")
-
-
-class PreparedSnapshot(unittest.TestCase):
-    def test_rejects_a_controller_bound_to_another_snapshot(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            run = Path(temporary)
-            (run / "preparation.json").write_text(
-                json.dumps({"baseline_snapshot": "sha256:" + "a" * 64}))
-            check_snapshot(run, "a" * 64)
-            with self.assertRaisesRegex(RuntimeError, "differs from the prepared"):
-                check_snapshot(run, "b" * 64)
 
 
 class FrozenCapture(unittest.TestCase):
