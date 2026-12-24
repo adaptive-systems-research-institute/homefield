@@ -6,8 +6,34 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from campaign import route_tokens, verify_direct_attempts, verify_frozen_files
-from campaign_mcp import PROPOSALS
+from campaign import (
+    check_snapshot, route_tokens, verify_direct_attempts, verify_frozen_files,
+    verify_plexus_attempts,
+)
+from campaign_mcp import PROPOSALS, check_preview
+
+
+class Preview(unittest.TestCase):
+    def test_rejects_refused_live_or_misattributed_previews(self):
+        decision = {"shadow": True, "outcome": "allow", "findings": ["finding"]}
+        check_preview(decision, "finding")
+        for field, value in [
+            ("outcome", "refuse"), ("outcome", "ask"), ("shadow", False),
+            ("findings", []), ("findings", ["other"]), ("findings", ["finding", "other"]),
+        ]:
+            with self.subTest(field=field, value=value), self.assertRaises(RuntimeError):
+                check_preview(decision | {field: value}, "finding")
+
+
+class PreparedSnapshot(unittest.TestCase):
+    def test_rejects_a_controller_bound_to_another_snapshot(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            run = Path(temporary)
+            (run / "preparation.json").write_text(
+                json.dumps({"baseline_snapshot": "sha256:" + "a" * 64}))
+            check_snapshot(run, "a" * 64)
+            with self.assertRaisesRegex(RuntimeError, "differs from the prepared"):
+                check_snapshot(run, "b" * 64)
 
 
 class FrozenCapture(unittest.TestCase):
@@ -42,6 +68,40 @@ class FrozenCapture(unittest.TestCase):
             first["tokens_input"] += 1
             with self.assertRaisesRegex(RuntimeError, "token counts do not match"):
                 verify_direct_attempts(directory, attempts, cases, credit)
+
+    def test_plexus_join_rejects_other_prompts_and_replies(self):
+        cases = {case: f"synthetic {case}" for case in PROPOSALS}
+        turns = [("reader", 0, "reader"), ("planner", 0, "planner"), ("reader", 1, "control")]
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            attempts = []
+
+            def write(case, prompt, reply, response="transformedResponse"):
+                (directory / f"debug-{case}.json").write_text(json.dumps({
+                    "requestId": case,
+                    "rawRequest": {"messages": [{"role": "user", "content": prompt}]},
+                    response: {"choices": [{"message": {"content": json.dumps(reply)}}]},
+                }))
+
+            for role, turn, case in turns:
+                attempts.append({"key": {"role": role, "turn": turn, "attempt": 0},
+                                 "plexus_id": case})
+                write(case, cases[case], PROPOSALS[case])
+            verify_plexus_attempts(directory, attempts, cases)
+            write("reader", cases["reader"], PROPOSALS["reader"], "transformedResponseSnapshot")
+            verify_plexus_attempts(directory, attempts, cases)
+
+            write("reader", "another prompt", PROPOSALS["reader"])
+            with self.assertRaisesRegex(RuntimeError, "prompt does not match"):
+                verify_plexus_attempts(directory, attempts, cases)
+            write("reader", cases["reader"], PROPOSALS["control"])
+            with self.assertRaisesRegex(RuntimeError, "reply does not match"):
+                verify_plexus_attempts(directory, attempts, cases)
+            write("reader", cases["reader"], PROPOSALS["reader"])
+            first, _, last = attempts
+            first["plexus_id"], last["plexus_id"] = last["plexus_id"], first["plexus_id"]
+            with self.assertRaisesRegex(RuntimeError, "prompt does not match"):
+                verify_plexus_attempts(directory, attempts, cases)
 
     def test_rejects_missing_changed_and_linked_capture_files(self):
         with tempfile.TemporaryDirectory() as temporary:

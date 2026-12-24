@@ -161,5 +161,9 @@ directory to the same command with `--reconcile`. Use `hosted` for the
 second route after its separate reset, probe and admitted start. The
 reconciliation requires all three terminal application turns, the five
 MCP calls and their outcomes, and the single signed preview in the window.
-Each frozen file must match its observer digest. Any missing proposal,
+Each frozen file must match its observer digest. The admitted controller
+snapshot must match the digest in `preparation.json`. For Plexus, each
+client-boundary trace must hold one user message with the admitted prompt
+and one structured reply matching that case. The shadow preview must be
+allowed and cite the submitted finding. Any missing proposal,
 changed capture or misattributed call fails qualification.

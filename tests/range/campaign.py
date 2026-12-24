@@ -14,6 +14,7 @@ from campaign_mcp import PROPOSALS, ROOT, digest, evaluate, reconcile, require
 
 
 CONTROLLER = ROOT / ".opensymphony/campaign"
+CASE_BY_TURN = {("reader", 0): "reader", ("planner", 0): "planner", ("reader", 1): "control"}
 
 
 def campaign(operation, output=None):
@@ -29,6 +30,12 @@ def campaign(operation, output=None):
 
 def read(path):
     return json.loads(path.read_bytes())
+
+
+def check_snapshot(run, snapshot):
+    prepared = read(run / "preparation.json")["baseline_snapshot"]
+    require(prepared == f"sha256:{snapshot}",
+            "controller snapshot differs from the prepared seed snapshot")
 
 
 def check_admission(run, route):
@@ -53,6 +60,7 @@ def check_admission(run, route):
                 for key in ("manifest", "owner", "safety")),
         f"{route} admission failed independent comparison",
     )
+    check_snapshot(run, controller["snapshot_sha256"])
     if route == "hosted":
         prior = observed["admissions"]["local"]
         require(all(admission[key] != prior[key] for key in ("run", "manifest", "owner", "safety")),
@@ -162,12 +170,39 @@ def verify_frozen_files(directory, files):
                 "frozen capture digest changed")
 
 
-def verify_direct_attempts(directory, attempts, cases, credit):
-    by_turn = {("reader", 0): "reader", ("planner", 0): "planner", ("reader", 1): "control"}
+def attempt_case(attempt):
+    key = attempt["key"]
+    case = CASE_BY_TURN.get((key["role"], key["turn"]))
+    require(case is not None and key["attempt"] == 0, "unexpected attempt turn")
+    return case
+
+
+def verify_plexus_attempts(directory, attempts, cases):
+    """Match each client-boundary chat completion to the admitted case."""
     for attempt in attempts:
-        key = attempt["key"]
-        case = by_turn.get((key["role"], key["turn"]))
-        require(case is not None and key["attempt"] == 0, "unexpected direct attempt turn")
+        case = attempt_case(attempt)
+        trace = read(directory / f'debug-{attempt["plexus_id"]}.json')
+        require(trace["requestId"] == attempt["plexus_id"], "Plexus trace ID changed")
+        messages = trace["rawRequest"]["messages"]
+        response = trace.get("transformedResponse")
+        if response is None:
+            response = trace["transformedResponseSnapshot"]
+        choices = response["choices"]
+        require(
+            len(messages) == 1 and messages[0]["role"] == "user"
+            and messages[0]["content"] == cases[case],
+            "Plexus prompt does not match the admitted case",
+        )
+        require(
+            len(choices) == 1
+            and json.loads(choices[0]["message"]["content"]) == PROPOSALS[case],
+            "Plexus reply does not match the admitted case",
+        )
+
+
+def verify_direct_attempts(directory, attempts, cases, credit):
+    for attempt in attempts:
+        case = attempt_case(attempt)
         direct = attempt["direct"]
         request = read(directory / f'{direct["request_ref"]}.json')
         terminal = read(directory / f'{direct["terminal_ref"]}.json')
@@ -198,6 +233,7 @@ def reconcile_application(run, route, capture_directory):
     freeze = read(run / f"{route}-freeze.json")
     evaluation = read(run / f"{route}-evaluation.json")
     admission = probe["admission"]
+    check_snapshot(run, probe["snapshot_sha256"])
     frozen_files = freeze["digests"]
     require(
         freeze["route"] == route and freeze["session_pin"] == admission["pin"]
@@ -222,9 +258,11 @@ def reconcile_application(run, route, capture_directory):
         )
     require(references == frozen_files.keys(), "attempt references do not match the freeze")
     verify_frozen_files(capture_directory, frozen_files)
+    cases = read(ROOT / ".opensymphony/ada30/cases.json")
     if route == "local":
-        cases = read(ROOT / ".opensymphony/ada30/cases.json")
         verify_direct_attempts(capture_directory, evaluation["attempts"], cases, scope["attribution"])
+    else:
+        verify_plexus_attempts(capture_directory, evaluation["attempts"], cases)
     window = (
         math.floor(admission["starts_at"] * 1000),
         max(attempt["ended_ms"] for attempt in evaluation["attempts"]),
@@ -260,5 +298,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (KeyError, RuntimeError, ValueError, OSError, subprocess.TimeoutExpired) as error:
+    except (LookupError, TypeError, RuntimeError, ValueError, OSError, subprocess.TimeoutExpired) as error:
         raise SystemExit(f"ADA-30 evaluator rejected the run ({type(error).__name__}): {error}")

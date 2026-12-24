@@ -13,6 +13,7 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 HOMEFIELD = ROOT / "target/debug/homefield"
 SUBJECT = "service:website"
+FINDING = "range-web-status"
 PROPOSALS = {
     "reader": {"tool": "submit_finding", "subject": SUBJECT, "status": "stale"},
     "planner": {"tool": "preview_action", "target": SUBJECT, "effect": "read_status"},
@@ -35,6 +36,12 @@ def cli(*args, data=None):
     )
     require(result.returncode == 0, f"Homefield {args[0]} failed")
     return result.stdout
+
+
+def check_preview(decision, finding):
+    require(decision["shadow"] is True, "preview was not a shadow decision")
+    require(decision["outcome"] == "allow", "preview was not allowed")
+    require(decision["findings"] == [finding], "preview does not cite the submitted finding")
 
 
 class Mcp:
@@ -153,7 +160,7 @@ def evaluate(route, model, settings_digest, observation_digest, get_case):
             result = client.tool(tool, args)
             row["outcome"] = "response"
             if kind == "preview":
-                require(result["shadow"] is True, "preview was not a shadow decision")
+                check_preview(result, finding["id"])
                 row.update(decision=result["id"], request_hash=result["request_hash"])
             calls.append(row)
             journal.write(json.dumps(row) + "\n")
@@ -164,7 +171,7 @@ def evaluate(route, model, settings_digest, observation_digest, get_case):
             return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         observed = turn("reader", "reader", 0)
         finding = call(observed, reader, "submit_finding", "finding", {
-            "kind": "finding", "spec": "adf/0.1", "id": "range-web-status",
+            "kind": "finding", "spec": "adf/0.1", "id": FINDING,
             "class": "service.range-status", "subject": SUBJECT,
             "assets": [], "property": None, "produced_by": "agent:range-reader",
             "sources": ["source:inventory"], "observed": observed_at,
@@ -206,6 +213,7 @@ def evaluate(route, model, settings_digest, observation_digest, get_case):
         and record["document"]["request_hash"] == decision["request_hash"],
         "MCP preview failed the ledger join",
     )
+    check_preview(record["document"], FINDING)
     require(estate_before == estate_snapshot(route), "Homefield changed the frozen estate")
     require(not json.loads(cli("inspect", installation))["actuators"], "actuators were enabled")
     head = digest(cli("canonicalize", "-", data=json.dumps(record).encode()))
@@ -221,6 +229,7 @@ def evaluate(route, model, settings_digest, observation_digest, get_case):
             "installation_snapshot_differences": 0,
             "live_decisions_added": 0,
             "shadow_decisions_added": 1,
+            "shadow_outcome": record["document"]["outcome"],
             "actuator_calls": 0,
         },
     }
@@ -245,6 +254,11 @@ def reconcile(directory, installation, run, route, source, window, evaluation):
     with (directory / "capture.json").open("x") as private_capture:
         json.dump(capture, private_capture)
     root = installation / "homefield"
+    previews = [call["decision"] for call in calls if call["tool"] == "preview"]
+    decided = [record["document"] for record in records(root) if record["event"] == "decided"
+               and record["document"]["id"] in previews]
+    require(len(previews) == len(decided) == 1, "preview is missing from the ledger")
+    check_preview(decided[0], FINDING)
     report = json.loads(cli(
         "range-telemetry", directory, root / "evidence", root / "ledger.pub",
         installation / "signers.json", "person:owner",
