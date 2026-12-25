@@ -119,6 +119,20 @@ fn prepare_route(destination: &Path, temporary: &Path, range: &Path, export: &Va
     )
     .unwrap();
     fs::rename(&fixture.root, destination.join("homefield")).unwrap();
+    owner_only(destination);
+}
+
+// The MCP service refuses group-writable paths, whatever umask created them.
+fn owner_only(path: &Path) {
+    let metadata = fs::symlink_metadata(path).unwrap();
+    assert!(!metadata.is_symlink());
+    let mode = metadata.permissions().mode() & 0o700;
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    if metadata.is_dir() {
+        for entry in fs::read_dir(path).unwrap() {
+            owner_only(&entry.unwrap().path());
+        }
+    }
 }
 
 fn random_token() -> String {

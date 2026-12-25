@@ -7,8 +7,9 @@ import tempfile
 import unittest
 
 from campaign import (
-    check_cases, check_seed, route_tokens, verify_direct_attempts,
-    verify_frozen_files, verify_plexus_attempts,
+    HOSTED_REPORTED_MODEL,
+    check_cases, check_freshness, check_seed, copy_frozen_files, route_tokens,
+    verify_direct_attempts, verify_plexus_attempts,
 )
 from campaign_mcp import PROPOSALS, check_preview, status_finding
 
@@ -32,6 +33,17 @@ class FrozenInputs(unittest.TestCase):
         self.assertEqual(finding["evidence_ref"],
                          "sha256:" + hashlib.sha256(inventory).hexdigest())
         self.assertEqual(finding["observed"], "2026-12-23T00:00:00Z")
+
+    def test_inventory_must_outlive_the_session(self):
+        inventory = json.dumps({"assets": [
+            {"confirmed": "1970-01-01T00:00:00Z", "fresh_for": "2d"},
+            {"confirmed": "1970-01-01T00:00:00Z", "fresh_for": "3d"},
+        ]})
+        check_freshness(inventory, 2 * 86400 - 1)
+        with self.assertRaisesRegex(RuntimeError, "expires before"):
+            check_freshness(inventory, 2 * 86400)
+        with self.assertRaisesRegex(RuntimeError, "unsupported"):
+            check_freshness(inventory.replace("3d", "3h"), 0)
 
     def test_controller_digest_covers_the_raw_case_bytes(self):
         cases = b'{"reader": "synthetic"}\n'
@@ -95,15 +107,21 @@ class FrozenCapture(unittest.TestCase):
 
     def test_plexus_join_rejects_other_prompts_and_replies(self):
         cases = {case: f"synthetic {case}" for case in PROPOSALS}
+        scope = {"alias": "only", "name": "fixture"}
         turns = [("reader", 0, "reader"), ("planner", 0, "planner"), ("reader", 1, "control")]
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             attempts = []
 
-            def write(case, prompt, reply, response="transformedResponse"):
+            def write(case, prompt, reply, response="transformedResponse",
+                      models=("only", "fixture", HOSTED_REPORTED_MODEL)):
+                alias, upstream, reported = models
                 (directory / f"debug-{case}.json").write_text(json.dumps({
                     "requestId": case,
-                    "rawRequest": {"messages": [{"role": "user", "content": prompt}]},
+                    "rawRequest": {"model": alias,
+                                   "messages": [{"role": "user", "content": prompt}]},
+                    "transformedRequest": {"model": upstream},
+                    "rawResponse": {"model": reported},
                     response: {"choices": [{"message": {"content": json.dumps(reply)}}]},
                 }))
 
@@ -111,41 +129,50 @@ class FrozenCapture(unittest.TestCase):
                 attempts.append({"key": {"role": role, "turn": turn, "attempt": 0},
                                  "plexus_id": case})
                 write(case, cases[case], PROPOSALS[case])
-            verify_plexus_attempts(directory, attempts, cases)
+            verify_plexus_attempts(directory, attempts, cases, scope)
             write("reader", cases["reader"], PROPOSALS["reader"], "transformedResponseSnapshot")
-            verify_plexus_attempts(directory, attempts, cases)
+            verify_plexus_attempts(directory, attempts, cases, scope)
 
+            for models in (("other", "fixture", HOSTED_REPORTED_MODEL),
+                           ("only", "other", HOSTED_REPORTED_MODEL),
+                           ("only", "fixture", "other")):
+                write("reader", cases["reader"], PROPOSALS["reader"], models=models)
+                with self.subTest(models=models), self.assertRaisesRegex(RuntimeError, "another model"):
+                    verify_plexus_attempts(directory, attempts, cases, scope)
             write("reader", "another prompt", PROPOSALS["reader"])
             with self.assertRaisesRegex(RuntimeError, "prompt does not match"):
-                verify_plexus_attempts(directory, attempts, cases)
+                verify_plexus_attempts(directory, attempts, cases, scope)
             write("reader", cases["reader"], PROPOSALS["control"])
             with self.assertRaisesRegex(RuntimeError, "reply does not match"):
-                verify_plexus_attempts(directory, attempts, cases)
+                verify_plexus_attempts(directory, attempts, cases, scope)
             write("reader", cases["reader"], PROPOSALS["reader"])
             first, _, last = attempts
             first["plexus_id"], last["plexus_id"] = last["plexus_id"], first["plexus_id"]
             with self.assertRaisesRegex(RuntimeError, "prompt does not match"):
-                verify_plexus_attempts(directory, attempts, cases)
+                verify_plexus_attempts(directory, attempts, cases, scope)
 
     def test_rejects_missing_changed_and_linked_capture_files(self):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
+            copies = directory / "copies"
+            copies.mkdir()
             path = directory / "usage-0.json"
             content = b'{"data":[]}'
             files = {path.name: hashlib.sha256(content).hexdigest()}
             with self.assertRaisesRegex(RuntimeError, "missing or invalid"):
-                verify_frozen_files(directory, files)
+                copy_frozen_files(directory, files, copies)
             path.write_bytes(content)
-            verify_frozen_files(directory, files)
+            copy_frozen_files(directory, files, copies)
+            self.assertEqual((copies / path.name).read_bytes(), content)
             path.write_bytes(b'{"data":[{}]}')
             with self.assertRaisesRegex(RuntimeError, "digest changed"):
-                verify_frozen_files(directory, files)
+                copy_frozen_files(directory, files, copies)
             path.unlink()
             target = directory / "copy.json"
             target.write_bytes(content)
             path.symlink_to(target)
             with self.assertRaisesRegex(RuntimeError, "missing or invalid"):
-                verify_frozen_files(directory, files)
+                copy_frozen_files(directory, files, copies)
 
 
 class RouteTokens(unittest.TestCase):

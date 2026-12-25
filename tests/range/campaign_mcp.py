@@ -33,6 +33,7 @@ def digest(data):
 def cli(*args, data=None):
     result = subprocess.run(
         [HOMEFIELD, *args], input=data, capture_output=True, check=False, timeout=45,
+        env={"PATH": os.defpath},
     )
     require(result.returncode == 0, f"Homefield {args[0]} failed")
     return result.stdout
@@ -145,7 +146,6 @@ def evaluate(route, model, settings_digest, get_case):
     calls = []
     journal = None
     try:
-        journal = (route / "mcp-events.jsonl").open("x", buffering=1)
         for _ in range(100):
             if (route / "mcp.sock").is_socket():
                 break
@@ -155,6 +155,8 @@ def evaluate(route, model, settings_digest, get_case):
         clients.append(reader)
         planner = Mcp(route, "planner")
         clients.append(planner)
+        # A failed start leaves the prepared route ready for another attempt.
+        journal = (route / "mcp-events.jsonl").open("x", buffering=1)
 
         def turn(case, role, index):
             proposal, attempt = get_case(case)

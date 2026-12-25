@@ -170,13 +170,20 @@ PYTHONDONTWRITEBYTECODE=1 python3 tests/range/campaign.py .opensymphony/map-live
 PYTHONDONTWRITEBYTECODE=1 python3 tests/range/campaign.py .opensymphony/map-live local
 ```
 
-After the controller freezes the route, pass its private evaluator
-directory to the same command with `--reconcile`. Use `hosted` for the
+Prepare the directory within two days of the session's end. The evaluator
+refuses an inventory that would expire during the session.
+
+Save each controller freeze result as `local-freeze.json` or
+`hosted-freeze.json` in the same private directory. Then pass the frozen
+evaluator directory to the same command with `--reconcile`. The command
+works on verified copies and leaves the frozen files unchanged. Use `hosted` for the
 second route after its separate reset, probe and admitted start. The
 reconciliation requires all three terminal application turns, the five
 MCP calls and their outcomes, and the single signed preview in the window.
 Each frozen file must match its observer digest. For Plexus, each
 client-boundary trace must hold one user message with the admitted prompt
-and one structured reply matching that case. The shadow preview must be
+and one structured reply matching that case. The trace must also show the
+admitted alias, the configured upstream model and the pinned reported
+model. The shadow preview must be
 allowed and cite the submitted finding. Any missing proposal,
 changed capture or misattributed call fails qualification.

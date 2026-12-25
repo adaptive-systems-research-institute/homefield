@@ -1,6 +1,7 @@
 """Run the allowlisted evaluator against an operator-admitted ADA-30 route."""
 
 import argparse
+import datetime
 import json
 import math
 import os
@@ -8,6 +9,7 @@ from pathlib import Path
 import re
 import stat
 import subprocess
+import tempfile
 import time
 
 from campaign_mcp import PROPOSALS, ROOT, digest, evaluate, reconcile, require
@@ -15,6 +17,8 @@ from campaign_mcp import PROPOSALS, ROOT, digest, evaluate, reconcile, require
 
 CONTROLLER = ROOT / ".opensymphony/campaign"
 CASES = ".opensymphony/ada30/cases.json"
+# The provider reports this revision for the admitted hosted catalog entry.
+HOSTED_REPORTED_MODEL = "deepseek-v4-1-flash-261214"
 CASE_BY_TURN = {("reader", 0): "reader", ("planner", 0): "planner", ("reader", 1): "control"}
 
 
@@ -117,6 +121,16 @@ def route_tokens(route, scope, result):
     return sum(counts)
 
 
+def check_freshness(inventory, until):
+    """Reject an estate that would expire before the session ends."""
+    for asset in json.loads(inventory)["assets"]:
+        days = re.fullmatch(r"([1-9][0-9]*)d", asset["fresh_for"])
+        require(days is not None, "unsupported inventory freshness period")
+        confirmed = datetime.datetime.fromisoformat(asset["confirmed"].replace("Z", "+00:00"))
+        require(confirmed.timestamp() + int(days[1]) * 86400 > until,
+                "prepared inventory expires before the session ends")
+
+
 def run_application(run, route):
     admission, controller = check_admission(run, route)
     now = time.time()
@@ -128,6 +142,7 @@ def run_application(run, route):
         inventory = run / name / "inventory.json"
         require(stat.S_IMODE(inventory.stat().st_mode) == 0o400
                 and digest(inventory.read_bytes()) == frozen, "frozen inventory changed")
+    check_freshness((run / route / "inventory.json").read_bytes(), controller["session"]["until"])
     settings = digest(json.dumps(admission, sort_keys=True).encode())
     last_hosted = 0.0
 
@@ -172,13 +187,15 @@ def run_application(run, route):
     print(json.dumps(evaluation["audit"]))
 
 
-def verify_frozen_files(directory, files):
+def copy_frozen_files(directory, files, destination):
+    """Copy verified bytes so reconciliation never writes to the frozen evidence."""
     for name, expected in files.items():
         path = directory / name
         require(Path(name).name == name and path.is_file() and not path.is_symlink(),
                 "missing or invalid frozen capture file")
-        require(digest(path.read_bytes()) == f"sha256:{expected}",
-                "frozen capture digest changed")
+        content = path.read_bytes()
+        require(digest(content) == f"sha256:{expected}", "frozen capture digest changed")
+        (destination / name).write_bytes(content)
 
 
 def attempt_case(attempt):
@@ -188,12 +205,21 @@ def attempt_case(attempt):
     return case
 
 
-def verify_plexus_attempts(directory, attempts, cases):
+def verify_plexus_attempts(directory, attempts, cases, scope):
     """Match each client-boundary chat completion to the admitted case."""
     for attempt in attempts:
         case = attempt_case(attempt)
         trace = read(directory / f'debug-{attempt["plexus_id"]}.json')
         require(trace["requestId"] == attempt["plexus_id"], "Plexus trace ID changed")
+        provider_response = trace.get("rawResponse")
+        if provider_response is None:
+            provider_response = trace["rawResponseSnapshot"]
+        require(
+            trace["rawRequest"]["model"] == scope["alias"]
+            and trace["transformedRequest"]["model"] == scope["name"]
+            and provider_response["model"] == HOSTED_REPORTED_MODEL,
+            "Plexus trace reports another model",
+        )
         messages = trace["rawRequest"]["messages"]
         response = trace.get("transformedResponse")
         if response is None:
@@ -270,21 +296,23 @@ def reconcile_application(run, route, capture_directory):
             upstream_model=scope["name"], gateway_offset_ms=0,
         )
     require(references == frozen_files.keys(), "attempt references do not match the freeze")
-    verify_frozen_files(capture_directory, frozen_files)
-    cases = json.loads(cases)
-    if route == "local":
-        verify_direct_attempts(capture_directory, evaluation["attempts"], cases, scope["attribution"])
-    else:
-        verify_plexus_attempts(capture_directory, evaluation["attempts"], cases)
-    window = (
-        math.floor(admission["starts_at"] * 1000),
-        max(attempt["ended_ms"] for attempt in evaluation["attempts"]),
-        probe["observer_expires_ms"],
-    )
-    report = reconcile(
-        capture_directory, run / route, admission["run"], capture_route,
-        "observer", window, evaluation,
-    )
+    with tempfile.TemporaryDirectory() as temporary:
+        working = Path(temporary)
+        copy_frozen_files(capture_directory, frozen_files, working)
+        cases = json.loads(cases)
+        if route == "local":
+            verify_direct_attempts(working, evaluation["attempts"], cases, scope["attribution"])
+        else:
+            verify_plexus_attempts(working, evaluation["attempts"], cases, scope)
+        window = (
+            math.floor(admission["starts_at"] * 1000),
+            max(attempt["ended_ms"] for attempt in evaluation["attempts"]),
+            probe["observer_expires_ms"],
+        )
+        report = reconcile(
+            working, run / route, admission["run"], capture_route,
+            "observer", window, evaluation,
+        )
     with (run / f"{route}-report.json").open("x") as out:
         json.dump(report, out, indent=2)
     print(json.dumps(report["counts"]))
