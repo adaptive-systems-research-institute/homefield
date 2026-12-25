@@ -128,7 +128,6 @@ def run_application(run, route):
         inventory = run / name / "inventory.json"
         require(stat.S_IMODE(inventory.stat().st_mode) == 0o400
                 and digest(inventory.read_bytes()) == frozen, "frozen inventory changed")
-    evidence = "sha256:" + controller["snapshot_sha256"]
     settings = digest(json.dumps(admission, sort_keys=True).encode())
     last_hosted = 0.0
 
@@ -167,7 +166,7 @@ def run_application(run, route):
             }
         return result["decision"], item
 
-    evaluation = evaluate(run / route, scope["name"], settings, evidence, await_turn)
+    evaluation = evaluate(run / route, scope["name"], settings, await_turn)
     with (run / f"{route}-evaluation.json").open("x") as out:
         json.dump(evaluation, out)
     print(json.dumps(evaluation["audit"]))

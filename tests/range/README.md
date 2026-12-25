@@ -153,6 +153,9 @@ directory and each successful probe result as `local-probe.json` or
 `local-manifest.json` or `hosted-manifest.json`. Check admission before
 running the application phase.
 
+The reader's finding cites the digest of the frozen `inventory.json`
+as its evidence.
+
 Admission and reconciliation make two separate input checks. The
 controller's `snapshot_sha256` must match the raw bytes of the frozen
 `.opensymphony/ada30/cases.json`. The manifest must match its admitted

@@ -10,7 +10,7 @@ from campaign import (
     check_cases, check_seed, route_tokens, verify_direct_attempts,
     verify_frozen_files, verify_plexus_attempts,
 )
-from campaign_mcp import PROPOSALS, check_preview
+from campaign_mcp import PROPOSALS, check_preview, status_finding
 
 
 class Preview(unittest.TestCase):
@@ -26,6 +26,13 @@ class Preview(unittest.TestCase):
 
 
 class FrozenInputs(unittest.TestCase):
+    def test_finding_cites_the_raw_inventory_bytes(self):
+        inventory = b'{"observed": "2026-12-23T00:00:00Z"}\n'
+        finding = status_finding(inventory)
+        self.assertEqual(finding["evidence_ref"],
+                         "sha256:" + hashlib.sha256(inventory).hexdigest())
+        self.assertEqual(finding["observed"], "2026-12-23T00:00:00Z")
+
     def test_controller_digest_covers_the_raw_case_bytes(self):
         cases = b'{"reader": "synthetic"}\n'
         snapshot = hashlib.sha256(cases).hexdigest()

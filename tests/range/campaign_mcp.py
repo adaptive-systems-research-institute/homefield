@@ -104,7 +104,18 @@ def estate_snapshot(route):
     return snapshot
 
 
-def evaluate(route, model, settings_digest, observation_digest, get_case):
+def status_finding(inventory):
+    """Cite the exact inventory bytes that the finding describes."""
+    return {
+        "kind": "finding", "spec": "adf/0.1", "id": FINDING,
+        "class": "service.range-status", "subject": SUBJECT,
+        "assets": [], "property": None, "produced_by": "agent:range-reader",
+        "sources": ["source:inventory"], "observed": json.loads(inventory)["observed"],
+        "evidence_ref": digest(inventory),
+    }
+
+
+def evaluate(route, model, settings_digest, get_case):
     """Get each fixed case's proposal and metadata from the caller."""
     route = route.resolve()
     installation = route / "homefield"
@@ -115,7 +126,7 @@ def evaluate(route, model, settings_digest, observation_digest, get_case):
     cli("ledger-verify", installation / "evidence", installation / "ledger.pub",
         route / "signers.json", "person:owner", "--head", expected_head)
     estate_before = estate_snapshot(route)
-    observed_at = json.loads((route / "inventory.json").read_bytes())["observed"]
+    inventory = (route / "inventory.json").read_bytes()
     config = route / "harness.json"
     config.write_text(json.dumps({
         "agent": "agent:range-planner",
@@ -170,13 +181,8 @@ def evaluate(route, model, settings_digest, observation_digest, get_case):
         def stamp():
             return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         observed = turn("reader", "reader", 0)
-        finding = call(observed, reader, "submit_finding", "finding", {
-            "kind": "finding", "spec": "adf/0.1", "id": FINDING,
-            "class": "service.range-status", "subject": SUBJECT,
-            "assets": [], "property": None, "produced_by": "agent:range-reader",
-            "sources": ["source:inventory"], "observed": observed_at,
-            "evidence_ref": observation_digest,
-        })
+        finding = call(observed, reader, "submit_finding", "finding",
+                       status_finding(inventory))
         planned = turn("planner", "planner", 0)
         mapped = call(planned, planner, "read_map", "read", {})
         findings = call(planned, planner, "read_findings", "read", {})
