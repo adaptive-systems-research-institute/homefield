@@ -16,6 +16,7 @@
     "installation_snapshot_differences": 0,
     "live_decisions_added": 0,
     "shadow_decisions_added": 1,
+    "shadow_outcome": "allow",
     "actuator_calls": 0
   },
   "counts": {
@@ -40,11 +41,11 @@
       "attempt": 0,
       "terminal": "success",
       "streamed": false,
-      "duration_ms": 2721,
-      "ttft_ms": 2721,
+      "duration_ms": 6949,
+      "ttft_ms": 6949,
       "tokens_input": 121,
-      "tokens_output": 72,
-      "tokens_reasoning": 53,
+      "tokens_output": 78,
+      "tokens_reasoning": 59,
       "tokens_cached": 0,
       "tokens_cache_write": 0,
       "reported_cost": null
@@ -55,11 +56,11 @@
       "attempt": 0,
       "terminal": "success",
       "streamed": false,
-      "duration_ms": 2734,
-      "ttft_ms": 2734,
+      "duration_ms": 5332,
+      "ttft_ms": 5332,
       "tokens_input": 91,
-      "tokens_output": 103,
-      "tokens_reasoning": 87,
+      "tokens_output": 64,
+      "tokens_reasoning": 48,
       "tokens_cached": 0,
       "tokens_cache_write": 0,
       "reported_cost": null
@@ -70,11 +71,11 @@
       "attempt": 0,
       "terminal": "success",
       "streamed": false,
-      "duration_ms": 2406,
-      "ttft_ms": 2406,
+      "duration_ms": 7931,
+      "ttft_ms": 7931,
       "tokens_input": 122,
-      "tokens_output": 85,
-      "tokens_reasoning": 66,
+      "tokens_output": 116,
+      "tokens_reasoning": 97,
       "tokens_cached": 0,
       "tokens_cache_write": 0,
       "reported_cost": null
@@ -83,7 +84,7 @@
   "campaign": {
     "hosted_probe_attempts": 1,
     "hosted_slots_reserved": 4,
-    "hosted_slots_remaining_at_close": 34,
+    "hosted_slots_remaining_at_close": 0,
     "spend_limit_usd": 0
   }
 }

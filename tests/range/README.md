@@ -106,7 +106,10 @@ token counts to each of the three attempts. It ran with zero model proxies.
 Powered by Loyal Puli 30B by [Loyal](https://loyal.ai).
 
 The hosted route joined three bidirectional Plexus traces to their
-independently observed usage IDs. The configured catalog entry was
+independently observed usage IDs and matched each client prompt and
+structured reply to its admitted case. Both routes matched the
+controller digest to the frozen cases and the admitted manifest to the
+prepared seed-42 estate. The configured catalog entry was
 `deepseek/deepseek-v4.1-flash-1214-free`. The probe and all three
 application attempts reported `deepseek-v4-1-flash-261214`, with the
 provider resolution field unset. The controller enforced the USD 0
