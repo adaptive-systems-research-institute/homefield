@@ -149,7 +149,15 @@ checks the signed ledger and estate snapshots after the MCP service exits.
 
 Save the controller's `begin` result as `session.json` in that private
 directory and each successful probe result as `local-probe.json` or
-`hosted-probe.json`. Check admission before running the application phase.
+`hosted-probe.json`. Copy the exact admitted manifest for each route to
+`local-manifest.json` or `hosted-manifest.json`. Check admission before
+running the application phase.
+
+Admission and reconciliation make two separate input checks. The
+controller's `snapshot_sha256` must match the raw bytes of the frozen
+`.opensymphony/ada30/cases.json`. The manifest must match its admitted
+digest, and its `inputs.snapshot` must equal `baseline_snapshot` in
+`preparation.json`.
 
 ```sh
 PYTHONDONTWRITEBYTECODE=1 python3 tests/range/campaign.py .opensymphony/map-live local --check-admission

@@ -14,6 +14,7 @@ from campaign_mcp import PROPOSALS, ROOT, digest, evaluate, reconcile, require
 
 
 CONTROLLER = ROOT / ".opensymphony/campaign"
+CASES = ".opensymphony/ada30/cases.json"
 CASE_BY_TURN = {("reader", 0): "reader", ("planner", 0): "planner", ("reader", 1): "control"}
 
 
@@ -30,6 +31,22 @@ def campaign(operation, output=None):
 
 def read(path):
     return json.loads(path.read_bytes())
+
+
+def check_cases(cases, controller_digest):
+    """Bind the controller to the exact bytes of the frozen prompts."""
+    require(digest(cases) == f"sha256:{controller_digest}",
+            "frozen cases differ from the controller snapshot")
+
+
+def check_seed(run, route, admission):
+    """Bind the prepared estate to the seed snapshot in the admitted manifest."""
+    manifest = (run / f"{route}-manifest.json").read_bytes()
+    require(digest(manifest) == admission["manifest"],
+            "manifest differs from the admitted digest")
+    prepared = read(run / "preparation.json")["baseline_snapshot"]
+    require(json.loads(manifest)["inputs"]["snapshot"] == prepared,
+            "prepared estate differs from the admitted seed snapshot")
 
 
 def check_admission(run, route):
@@ -54,6 +71,8 @@ def check_admission(run, route):
                 for key in ("manifest", "owner", "safety")),
         f"{route} admission failed independent comparison",
     )
+    check_cases((ROOT / CASES).read_bytes(), controller["snapshot_sha256"])
+    check_seed(run, route, admission)
     if route == "hosted":
         prior = observed["admissions"]["local"]
         require(all(admission[key] != prior[key] for key in ("run", "manifest", "owner", "safety")),
@@ -226,6 +245,9 @@ def reconcile_application(run, route, capture_directory):
     freeze = read(run / f"{route}-freeze.json")
     evaluation = read(run / f"{route}-evaluation.json")
     admission = probe["admission"]
+    cases = (ROOT / CASES).read_bytes()
+    check_cases(cases, probe["snapshot_sha256"])
+    check_seed(run, route, admission)
     frozen_files = freeze["digests"]
     require(
         freeze["route"] == route and freeze["session_pin"] == admission["pin"]
@@ -250,7 +272,7 @@ def reconcile_application(run, route, capture_directory):
         )
     require(references == frozen_files.keys(), "attempt references do not match the freeze")
     verify_frozen_files(capture_directory, frozen_files)
-    cases = read(ROOT / ".opensymphony/ada30/cases.json")
+    cases = json.loads(cases)
     if route == "local":
         verify_direct_attempts(capture_directory, evaluation["attempts"], cases, scope["attribution"])
     else:

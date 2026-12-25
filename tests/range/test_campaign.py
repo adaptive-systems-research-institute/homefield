@@ -7,8 +7,8 @@ import tempfile
 import unittest
 
 from campaign import (
-    route_tokens, verify_direct_attempts, verify_frozen_files,
-    verify_plexus_attempts,
+    check_cases, check_seed, route_tokens, verify_direct_attempts,
+    verify_frozen_files, verify_plexus_attempts,
 )
 from campaign_mcp import PROPOSALS, check_preview
 
@@ -23,6 +23,34 @@ class Preview(unittest.TestCase):
         ]:
             with self.subTest(field=field, value=value), self.assertRaises(RuntimeError):
                 check_preview(decision | {field: value}, "finding")
+
+
+class FrozenInputs(unittest.TestCase):
+    def test_controller_digest_covers_the_raw_case_bytes(self):
+        cases = b'{"reader": "synthetic"}\n'
+        snapshot = hashlib.sha256(cases).hexdigest()
+        check_cases(cases, snapshot)
+        for changed in (cases.rstrip(), cases.replace(b"synthetic", b"other")):
+            with self.subTest(changed=changed), self.assertRaisesRegex(RuntimeError, "frozen cases"):
+                check_cases(changed, snapshot)
+
+    def test_prepared_estate_matches_the_admitted_manifest(self):
+        seed, other = ("sha256:" + char * 64 for char in "ab")
+        with tempfile.TemporaryDirectory() as temporary:
+            run = Path(temporary)
+
+            def admit(snapshot):
+                manifest = json.dumps({"inputs": {"snapshot": snapshot}}).encode()
+                (run / "hosted-manifest.json").write_bytes(manifest)
+                return {"manifest": "sha256:" + hashlib.sha256(manifest).hexdigest()}
+
+            (run / "preparation.json").write_text(json.dumps({"baseline_snapshot": seed}))
+            admission = admit(seed)
+            check_seed(run, "hosted", admission)
+            with self.assertRaisesRegex(RuntimeError, "admitted seed snapshot"):
+                check_seed(run, "hosted", admit(other))
+            with self.assertRaisesRegex(RuntimeError, "admitted digest"):
+                check_seed(run, "hosted", admission)
 
 
 class FrozenCapture(unittest.TestCase):
