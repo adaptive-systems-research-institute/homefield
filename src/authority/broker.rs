@@ -22,6 +22,12 @@ use ActuationError::{
 /// arguments, without access to Homefield's ledger or policy storage.
 pub trait LocalEstate {
     fn accepts(&self, operation: Operation<'_>) -> bool;
+    /// True only for a target-side release that survives withdrawal of issuer
+    /// access or loss of the Homefield process.
+    fn releases_without_homefield(&self, _operation: Operation<'_>) -> bool {
+        false
+    }
+
     fn apply(&mut self, attempt: Attempt<'_>) -> io::Result<Effect>;
 
     /// Recover an authoritative result correlated with this decision. A
@@ -129,13 +135,20 @@ impl<E: LocalEstate> LocalIssuer<E> {
         self.time(&mut state)
     }
 
-    pub(crate) fn check_scope(&self, operation: Operation<'_>) -> Result<(), ActuationError> {
+    pub(crate) fn check_scope(
+        &self,
+        operation: Operation<'_>,
+        requires_release: bool,
+    ) -> Result<(), ActuationError> {
         let state = self.state.lock().map_err(|_| Unavailable)?;
         if !state.available {
             return Err(Unavailable);
         }
         if !state.estate.accepts(operation) {
             return Err(ScopeMismatch);
+        }
+        if requires_release && !state.estate.releases_without_homefield(operation) {
+            return Err(Unavailable);
         }
         Ok(())
     }
@@ -146,6 +159,7 @@ impl<E: LocalEstate> LocalIssuer<E> {
         &self,
         attempt: Attempt<'_>,
         window: (DateTime<Utc>, Option<DateTime<Utc>>),
+        requires_release: bool,
         adapter: &mut A,
         mut start: impl FnMut(DateTime<Utc>) -> Result<Option<DateTime<Utc>>, ActuationError>,
         effect: &mut Option<Effect>,
@@ -196,6 +210,9 @@ impl<E: LocalEstate> LocalIssuer<E> {
             claim.pending = false;
             let next_change = start(now)?;
             let at = self.confirm_window(&mut state, expires_at, next_change)?;
+            if requires_release && !state.estate.releases_without_homefield(operation) {
+                return Err(Unavailable);
+            }
             *effect = Some(
                 state
                     .estate

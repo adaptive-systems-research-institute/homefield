@@ -161,7 +161,8 @@ impl Dispatch<'_> {
         {
             return Err(Unauthorized);
         }
-        issuer.check_scope(operation)?;
+        let requires_release = authority.action["on_adf_failure"] == "release";
+        issuer.check_scope(operation, requires_release)?;
         if let Some(original) = undo_of {
             store
                 .ledger()
@@ -185,6 +186,7 @@ impl Dispatch<'_> {
                 at: now,
             },
             (expires, deadline),
+            requires_release,
             adapter,
             |starts| {
                 let change = self.recheck(store, &authority, starts)?;

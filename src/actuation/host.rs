@@ -44,6 +44,10 @@ impl<const RELEASE: bool> Adapter for HostChange<RELEASE> {
 /// to that control and reports the value observed before the operation.
 pub trait HostTarget {
     fn subject(&self) -> &str;
+    /// An owner-side release must be armed before isolation is allowed.
+    fn releases_without_homefield(&self) -> bool {
+        false
+    }
     fn workload_access(&mut self) -> io::Result<bool>;
     fn compare_and_set_workload(&mut self, expected: bool, replacement: bool) -> io::Result<bool>;
     fn observe(&mut self, now: DateTime<Utc>) -> io::Result<Snapshot>;
@@ -67,6 +71,10 @@ impl<T: HostTarget> LocalEstate for HostEstate<T> {
                 (operation.action_type, operation.verb),
                 (Isolate::ACTION_TYPE, "contain") | (Release::ACTION_TYPE, "allow")
             )
+    }
+
+    fn releases_without_homefield(&self, operation: Operation<'_>) -> bool {
+        operation.action_type == Isolate::ACTION_TYPE && self.0.releases_without_homefield()
     }
 
     fn apply(&mut self, attempt: Attempt<'_>) -> io::Result<Effect> {
