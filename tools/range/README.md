@@ -14,6 +14,11 @@ Preflight validates both receipts and asks the controller and observer for fresh
 
 For a [disconnected defensive VM](inference-vm.md), declare the direct or Plexus path in `inference_vm`. The controller must supply separate live evidence for the selected model during the drill.
 
+For a [disposable integration test](disposable-tests.md), use the
+provisioned worker runner. It selects `disposable_test`, requires an
+explicit null model and enforces the disconnected proof with no proxies.
+The guest can modify its own synthetic scratch fixtures only.
+
 For a [disconnected policy comparison](disconnected.md) set `workload` to `policy_comparison` and
 include `"model": null` in both the manifest inputs and the independently
 observed inputs. Every other workload requires a pinned model. Comparisons

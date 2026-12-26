@@ -331,6 +331,8 @@ fn policy_comparison_route_is_distinct_from_inference_at_drill_entry() {
     assert!(check_controller_route(&manifest).is_err());
     manifest.inputs.model = None;
     assert!(check_controller_route(&manifest).is_ok());
+    manifest.workload = Workload::DisposableTest;
+    assert!(check_controller_route(&manifest).is_ok());
     manifest.workload = Workload::LocalOnly;
     assert!(check_controller_route(&manifest).is_err());
 }
