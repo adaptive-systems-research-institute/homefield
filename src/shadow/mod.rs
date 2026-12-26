@@ -79,10 +79,14 @@ impl Evaluation {
             }
             RequestInput::Decoded(request) => request,
         };
-        let action = request["action_type"].as_str();
-        let count = action
-            .and_then(|id| self.allows.get_mut(id))
-            .map_or(0, |allows| {
+        let action = request["action_type"].as_str().filter(|id| {
+            input
+                .policy
+                .as_ref()
+                .is_ok_and(|policy| policy.has_rate_limit(id))
+        });
+        input.runtime.hourly_count = action.and_then(|id| {
+            let count = self.allows.get_mut(id).map_or(0, |allows| {
                 while allows.front().is_some_and(|instant| {
                     now.signed_duration_since(*instant) >= Duration::hours(1)
                 }) {
@@ -90,10 +94,11 @@ impl Evaluation {
                 }
                 allows.len()
             });
-        input.runtime.hourly_count = u64::try_from(count).ok();
+            u64::try_from(count).ok()
+        });
         let record =
             authority.record_shadow(input, attribution, read_snapshot, read_finding, provenance)?;
-        if let Some(action) = record.value()["document"]["action_type"].as_str()
+        if let Some(action) = action
             && record.value()["document"]["outcome"] == "allow"
         {
             self.allows

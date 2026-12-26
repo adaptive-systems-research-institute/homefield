@@ -395,7 +395,7 @@ impl State {
         let runtime = RuntimeSnapshot {
             // Owner pause and lift are committed authority records.
             pause: Some(false),
-            // The rate counter and deterministic verifier own these inputs.
+            // The live ledger or shadow evaluation supplies the count.
             hourly_count: None,
             ledger_writable: true,
             rechecks: &BTreeMap::new(),

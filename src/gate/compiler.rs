@@ -236,7 +236,7 @@ impl<const SHADOW: bool> CompiledPolicy<'_, SHADOW> {
         Authorizer::new().is_authorized(request, &self.policies, &target.entities)
     }
 
-    pub(super) fn has_rate_limit(&self, action_type: &str) -> bool {
+    pub(crate) fn has_rate_limit(&self, action_type: &str) -> bool {
         self.limits
             .values()
             .any(|limit| limit.action_type == action_type)
