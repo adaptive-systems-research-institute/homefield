@@ -9,3 +9,5 @@ Apply [the allowlists](config/allowlists.json) in the harness. Keep only the `ho
 Run the deterministic property verifier in the sensing plane. The owner CLI can check signed properties with `homefield check INSTALLATION --active`. Route routine checks there before invoking a reader. Pass a reader's accepted findings to the planner only via `read_findings`. Both roles use the same knowledge plane with separate credentials and context.
 
 The [synthetic replay](replays/README.md) exercises each role and captures the gate's decisions over the local socket.
+
+For a known configuration defect, load the [Harden prompt](harden/prompt.md) and [skill](harden/SKILL.md) in the planner's read-only harness. The local staging code produces the owner review bundle. Its test uses the signed catalog, a disposable configuration copy and an external OpenSSH signer.

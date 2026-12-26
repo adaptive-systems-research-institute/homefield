@@ -33,17 +33,21 @@ impl Snapshot {
     pub fn new(documents: impl IntoIterator<Item = Document>) -> Result<Self, FormatError> {
         let mut snapshot = Self::default();
         for document in documents {
-            if document.kind() != Kind::Asset {
-                return Err(FormatError::new(
-                    Some(Kind::Asset),
-                    "/kind",
-                    Problem::Invalid,
-                    "expected an asset in the snapshot",
-                ));
-            }
-            snapshot.insert(document.into_value(), None)?;
+            snapshot.register_asset(document)?;
         }
         Ok(snapshot)
+    }
+
+    pub(crate) fn register_asset(&mut self, document: Document) -> Result<(), FormatError> {
+        if document.kind() != Kind::Asset {
+            return Err(FormatError::new(
+                Some(Kind::Asset),
+                "/kind",
+                Problem::Invalid,
+                "expected an asset in the snapshot",
+            ));
+        }
+        self.insert(document.into_value(), None)
     }
 
     pub(super) fn from_observation(
