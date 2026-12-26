@@ -20,6 +20,7 @@ use crate::{
 
 use super::{storage::Fault, *};
 
+mod approvals;
 mod verification;
 
 const NOW: &str = "2026-12-12T14:31:09Z";
@@ -148,6 +149,19 @@ impl Fixture {
         if ask {
             defaults["matrix"]["low"]["mechanical"] = "A1".into();
         }
+        self.policy_with::<SHADOW>(signers, defaults, None, at)
+    }
+
+    fn policy_with<const SHADOW: bool>(
+        &self,
+        signers: &SignerList,
+        defaults: Value,
+        grant: Option<Value>,
+        at: DateTime<Utc>,
+    ) -> CompiledPolicy<'_, SHADOW>
+    where
+        PolicyCompiler: Compile<SHADOW>,
+    {
         let owner = key(1);
         let defaults = sign(&owner, defaults);
         let authorized_defaults = signers.authenticate_rules(&defaults, None).unwrap();
@@ -170,11 +184,21 @@ impl Fixture {
                 current: true,
             })
             .collect();
+        let grant = grant.map(|value| sign(&owner, value));
+        let grants: Vec<_> = grant
+            .iter()
+            .map(|grant| crate::gate::compiler::Grant {
+                document: signers
+                    .authenticate_rules(grant, Some(authorized_defaults))
+                    .unwrap(),
+                status: crate::authority::policy_digest::GrantStatus::Active,
+            })
+            .collect();
         PolicyCompiler::run(
             &self.schema,
             &PolicyInputs {
                 versions: &versions,
-                grants: &[],
+                grants: &grants,
                 restrictions: &[],
             },
             at,
@@ -682,6 +706,11 @@ fn all_transitions_round_trip_and_link_to_durable_authority() {
 
     let asked = fixture.decide(&mut ledger, fixture.input(&ask, request));
     assert_eq!(asked.value()["document"]["outcome"], "require_approval");
+    let review = ledger
+        .review_approval(decision_hash(&asked), now())
+        .unwrap();
+    assert_eq!(review["undo"], "unblock_ip");
+    assert_eq!(review["decision"]["findings"], json!(["f-3001"]));
     let approval = answer(&asked, "approve");
     let approved = ledger
         .transition(Transition::Answer(&approval), now())
@@ -700,8 +729,17 @@ fn all_transitions_round_trip_and_link_to_durable_authority() {
         json!([approval_hash])
     );
     assert_ne!(decision_hash(&allowed), decision_hash(&asked));
-    let consumed = fixture.decide(&mut ledger, second_pass());
-    assert_eq!(consumed.value()["document"]["outcome"], "require_approval");
+    assert!(
+        ledger
+            .decide(
+                second_pass(),
+                &ATTRIBUTION,
+                || Ok(Some(&fixture.estate)),
+                |id| fixture.find(id)
+            )
+            .is_err()
+    );
+    let consumed = fixture.decide(&mut ledger, fixture.input(&ask, request));
 
     let rejected = answer(&consumed, "reject");
     let rejected_record = ledger
@@ -739,6 +777,11 @@ fn all_transitions_round_trip_and_link_to_durable_authority() {
     let carried = ledger
         .record_execution(allow, &ATTRIBUTION, execution(effect_at), effect_at)
         .unwrap();
+    assert!(
+        ledger
+            .record_execution(allow, &ATTRIBUTION, execution(effect_at), effect_at)
+            .is_err()
+    );
     assert_eq!(carried.value()["decision"], allow);
     assert_eq!(carried.value()["state_before"], json!({"blocked": false}));
     assert_eq!(

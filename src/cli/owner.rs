@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, ffi::OsStr, fs, path::Path, time::SystemTime};
+use std::{collections::BTreeMap, ffi::OsStr, fs, io, path::Path, time::SystemTime};
 
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
@@ -17,6 +17,7 @@ use crate::{
         decide::{PolicyUnavailable, RequestInput, RuntimeSnapshot},
     },
     ledger::{Attribution, GateRequest},
+    mcp::findings::Findings,
     properties::{self, Gap, PropertyStatus, first_estate},
     shadow::StageReport,
 };
@@ -53,6 +54,11 @@ pub(super) fn dispatch(command: &OsStr, args: &[std::ffi::OsString]) -> Option<C
         ("map", [root, export @ ..]) if export.len() <= 1 => map(root, export.first().copied()),
         ("check", [root, flags @ ..]) => check(root, active(flags)?),
         ("decide", [root, request, flags @ ..]) => decide(root, request, active(flags)?),
+        ("review", [root, asking]) => review(root, asking.as_os_str()),
+        ("answer", [root, asking, answer]) => {
+            answer_approval(root, asking.as_os_str(), Some(answer))
+        }
+        ("resume-approval", [root, asking]) => answer_approval(root, asking.as_os_str(), None),
         ("grant", [root, signed, options @ ..]) => {
             let (statement, witness) = file_option(options, "--witnesses");
             match statement {
@@ -270,7 +276,16 @@ fn decide(root: &Path, request: &Path, active: bool) -> CliResult<()> {
     let estate = installation.estate()?;
     let evidence = if active {
         let policy = authority.compile(&schema, now);
-        record_decision(&mut authority, policy, &estate, request, now)?
+        let request = request_source(request, policy.is_err())?;
+        record_decision(
+            &mut authority,
+            policy,
+            Some(&estate),
+            RequestInput::Yaml(&request),
+            None,
+            now,
+            None,
+        )?
     } else {
         let policy = installation
             .proposals(&authority)
@@ -279,29 +294,101 @@ fn decide(root: &Path, request: &Path, active: bool) -> CliResult<()> {
                 let proposals: Vec<_> = proposals.iter().collect();
                 authority.compile_shadow(&schema, now, &proposals)
             });
-        record_decision(&mut authority, policy, &estate, request, now)?
+        let request = request_source(request, policy.is_err())?;
+        record_decision(
+            &mut authority,
+            policy,
+            Some(&estate),
+            RequestInput::Yaml(&request),
+            None,
+            now,
+            None,
+        )?
     };
     print_json(evidence.value());
+    Ok(())
+}
+
+fn request_source(path: &Path, unreadable_policy: bool) -> io::Result<String> {
+    match read_input(path) {
+        Err(_) if unreadable_policy => Ok(String::new()),
+        result => result,
+    }
+}
+
+fn review(root: &Path, asking: &OsStr) -> CliResult<()> {
+    let asking = asking
+        .to_str()
+        .ok_or_else(|| invalid("expected a decision hash"))?;
+    let authority = Installation::read(root)?.open_store()?;
+    let mut review = authority.review_approval(asking, now())?;
+    let citations = Findings::view(root, false).cited(&review["decision"]);
+    review["evidence"] = json!(
+        citations
+            .into_values()
+            .map(|entry| entry.document.value().clone())
+            .collect::<Vec<_>>()
+    );
+    print_json(&review);
+    Ok(())
+}
+
+fn answer_approval(root: &Path, asking: &OsStr, path: Option<&Path>) -> CliResult<()> {
+    let asking = asking
+        .to_str()
+        .ok_or_else(|| invalid("expected a decision hash"))?;
+    let installation = Installation::read(root)?;
+    let mut authority = installation.open_store()?;
+    let recorded = if let Some(path) = path {
+        let signed = parse_document_as(&read_input(path)?, Kind::Approval)?;
+        Some(authority.answer_for(asking, &signed, now())?)
+    } else {
+        None
+    };
+    let now = now();
+    let replay = if recorded
+        .as_ref()
+        .is_some_and(|record| record.value()["event"] == "rejected")
+    {
+        None
+    } else if let Some(request) = authority.replay_request(asking, now)? {
+        let schema = first_estate::fact_schema()?;
+        let policy = authority.compile(&schema, now);
+        let estate = installation.estate().ok();
+        let findings = Findings::view(root, false);
+        Some(record_decision(
+            &mut authority,
+            policy,
+            estate.as_ref(),
+            RequestInput::Decoded(&request),
+            Some(asking),
+            now,
+            Some(&findings),
+        )?)
+    } else {
+        None
+    };
+    print_json(&json!({
+        "answer": recorded.as_ref().map(Document::value),
+        "replay": replay.as_ref().map(Document::value),
+    }));
     Ok(())
 }
 
 fn record_decision<const SHADOW: bool>(
     authority: &mut AuthorityStore,
     compiled: Result<CompiledPolicy<'_, SHADOW>, PolicyUnavailable>,
-    estate: &EstateStore,
-    request: &Path,
+    estate: Option<&EstateStore>,
+    request: RequestInput<'_>,
+    asking: Option<&str>,
     now: DateTime<Utc>,
+    findings: Option<&Findings>,
 ) -> CliResult<Document> {
-    let request_text = match read_input(request) {
-        Ok(input) => input,
-        Err(_) if compiled.is_err() => String::new(),
-        Err(error) => return Err(error.into()),
-    };
     let snapshot = std::cell::OnceCell::new();
     let read_snapshot = || {
         Ok(snapshot
             .get_or_init(|| {
-                estate
+                estate?
                     .snapshot_at(now)
                     .ok()
                     .flatten()
@@ -318,10 +405,16 @@ fn record_decision<const SHADOW: bool>(
         tokens: 0,
         seconds: 0,
     };
-    let action = decode_signing_draft(&request_text).ok();
-    let action = action
-        .as_ref()
-        .and_then(|value| value["action_type"].as_str());
+    let decoded;
+    let action = match request {
+        RequestInput::Yaml(source) => {
+            decoded = decode_signing_draft(source).ok();
+            decoded
+                .as_ref()
+                .and_then(|value| value["action_type"].as_str())
+        }
+        RequestInput::Decoded(value) => value["action_type"].as_str(),
+    };
     // Map has no execution route. A standalone shadow preview starts a
     // fresh evaluation. The active count includes only unexpired live allows.
     let count = authority
@@ -346,6 +439,17 @@ fn record_decision<const SHADOW: bool>(
         ledger_writable: true,
         rechecks: &BTreeMap::new(),
     };
+    let citations = std::cell::OnceCell::new();
+    let finding_request = match &request {
+        RequestInput::Decoded(value) => Some(*value),
+        RequestInput::Yaml(_) => None,
+    };
+    let read_finding = |id: &str| {
+        let findings = findings?;
+        let request = finding_request?;
+        let entry = citations.get_or_init(|| findings.cited(request)).get(id)?;
+        Some((&entry.document, entry.producer.as_str()))
+    };
     let policy = match compiled {
         Ok(ref policy) => Ok(policy),
         Err(error) => Err(error),
@@ -354,13 +458,13 @@ fn record_decision<const SHADOW: bool>(
         GateRequest {
             now,
             policy,
-            request: RequestInput::Yaml(&request_text),
+            request,
             runtime,
-            asking: None,
+            asking,
         },
         &attribution,
         read_snapshot,
-        |_| None,
+        read_finding,
     )?)
 }
 
@@ -455,7 +559,17 @@ fn attach_signature(draft: &Path, signer: &OsStr, signature: &Path) -> CliResult
     let signer = signer
         .to_str()
         .ok_or_else(|| invalid("signer ID must be UTF-8"))?;
-    let draft = parse_document(&read_input(draft)?)?;
+    let source = read_input(draft)?;
+    let mut value = decode_signing_draft(&source)?;
+    if value["kind"] == "approval" {
+        if value["approver"] != signer {
+            return Err(invalid("signer does not match the approval's approver").into());
+        }
+        value["signature"] = fs::read_to_string(signature)?.into();
+        print_json(Document::from_value(value, Kind::Approval)?.value());
+        return Ok(());
+    }
+    let draft = parse_document(&source)?;
     if !matches!(
         draft.kind(),
         Kind::Signers
@@ -466,9 +580,8 @@ fn attach_signature(draft: &Path, signer: &OsStr, signature: &Path) -> CliResult
             | Kind::Grant
             | Kind::Lift
     ) {
-        return Err(invalid("expected a rules document").into());
+        return Err(invalid("expected a rules document or approval").into());
     }
-    let mut value = draft.value().clone();
     let signatures = value["signatures"]
         .as_array_mut()
         .expect("rules signatures");

@@ -66,7 +66,7 @@ impl Findings {
         (entry.document.value()["id"] == id).then_some(entry)
     }
 
-    pub(super) fn cited(&self, request: &Value) -> BTreeMap<String, Entry> {
+    pub(crate) fn cited(&self, request: &Value) -> BTreeMap<String, Entry> {
         request["findings"]
             .as_array()
             .into_iter()

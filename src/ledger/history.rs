@@ -3,23 +3,28 @@ use std::{
     io,
 };
 
+use chrono::{DateTime, Utc};
 use serde_json::Value;
 
 use crate::{
-    authority::canonical::{document_hash, request_hash},
+    authority::{
+        approvals::quorum,
+        canonical::{document_hash, request_hash},
+    },
     formats::Document,
 };
 
 use super::{invalid, is_action_preview, string, time};
 
-pub(super) const ENDED_PASS: &str = "Approval pass ended the request from decision ";
+pub(super) const REPLAYED_PASS: &str = "Approval pass answered decision ";
+const ENDED_PASS: &str = "Approval pass ended the request from decision ";
 
-fn ended_pass(document: &Value) -> Option<&str> {
-    document["reasons"]
-        .as_array()?
-        .last()?
-        .as_str()?
-        .strip_prefix(ENDED_PASS)
+fn replayed_pass(document: &Value) -> Option<(&str, bool)> {
+    let reason = document["reasons"].as_array()?.last()?.as_str()?;
+    reason
+        .strip_prefix(REPLAYED_PASS)
+        .map(|asking| (asking, false))
+        .or_else(|| reason.strip_prefix(ENDED_PASS).map(|asking| (asking, true)))
 }
 
 #[derive(Default)]
@@ -55,6 +60,10 @@ impl History {
     }
 
     pub(super) fn action_function(&self, decision: &str) -> Option<&str> {
+        self.action_at(decision)?["function"].as_str()
+    }
+
+    pub(super) fn action_at(&self, decision: &str) -> Option<&Value> {
         let &index = self.decisions.get(decision)?;
         let action = &self.records[index].value()["document"]["action_type"];
         self.records[..index].iter().rev().find_map(|record| {
@@ -64,7 +73,7 @@ impl History {
                 && document["kind"] == "action_type"
                 && document["id"] == *action
             {
-                document["function"].as_str()
+                Some(document)
             } else {
                 None
             }
@@ -85,6 +94,26 @@ impl History {
             return Err(invalid("event needs an open asking decision"));
         }
         Ok(decision)
+    }
+
+    pub(super) fn contains_approval(&self, hash: &str) -> bool {
+        self.approvals.contains_key(hash)
+    }
+
+    pub(super) fn approval_answers<'a>(&'a self, asking: &str) -> impl Iterator<Item = &'a Value> {
+        self.records
+            .iter()
+            .map(Document::value)
+            .filter(move |record| record["event"] == "approved" && record["decision"] == asking)
+    }
+
+    pub(super) fn ready_to_replay(&self, hash: &str, asked: &Value, now: DateTime<Utc>) -> bool {
+        let consumed = self.used_approvals.iter().any(|answer| {
+            self.approvals
+                .get(answer)
+                .is_some_and(|&index| self.records[index].value()["decision"] == hash)
+        });
+        !consumed && quorum(asked, self.approval_answers(hash), now)
     }
 
     pub(super) fn allowed(&self, hash: &str) -> io::Result<&Value> {
@@ -143,13 +172,35 @@ impl History {
                     return Err(invalid("embedded request does not match its hash"));
                 }
                 self.check_counted_approvals(document)?;
-                if let Some(asking_hash) = ended_pass(document) {
+                if let Some((asking_hash, legacy)) = replayed_pass(document) {
                     let asked = self.asking(asking_hash)?;
-                    if !matches!(string(&document["outcome"]), "advise" | "refuse")
-                        || document["shadow"] != asked["shadow"]
+                    if document["shadow"] != asked["shadow"]
                         || document["request_hash"] != asked["request_hash"]
+                        || (legacy && !matches!(string(&document["outcome"]), "advise" | "refuse"))
+                        || (!legacy
+                            && (document["requested_by"] != asked["requested_by"]
+                                || !self.ready_to_replay(
+                                    asking_hash,
+                                    asked,
+                                    time(&document["decided"])?,
+                                )))
                     {
-                        return Err(invalid("terminal pass does not match the asking decision"));
+                        return Err(invalid(
+                            "approval pass does not match a ready asking decision",
+                        ));
+                    }
+                    if document["approvals"]
+                        .as_array()
+                        .expect("validated approvals")
+                        .iter()
+                        .any(|hash| {
+                            let index = self.approvals[string(hash)];
+                            self.records[index].value()["decision"] != asking_hash
+                        })
+                    {
+                        return Err(invalid(
+                            "counted approvals name a different asking decision",
+                        ));
                     }
                 }
             }
@@ -268,7 +319,7 @@ impl History {
                 let decision = &value["document"];
                 self.decisions.insert(hash.to_owned(), index);
                 self.ids.insert(string(&decision["id"]).to_owned());
-                if let Some(hash) = ended_pass(decision) {
+                if let Some((hash, _)) = replayed_pass(decision) {
                     self.closed_questions.insert(hash.to_owned());
                 }
                 for approval in decision["approvals"]

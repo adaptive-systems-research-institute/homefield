@@ -983,3 +983,97 @@ fn shadow_rates_follow_each_run_and_leave_the_live_history_unchanged() {
             .all(|record| record["event"] != "carried_out")
     );
 }
+
+#[test]
+fn owner_reviews_and_submits_an_externally_signed_answer_for_one_decision() {
+    let fixture = Fixture::new();
+    success(fixture.install(&fixture.owner));
+    let action = fixture.draft("action_type-inspect_service");
+    let mut draft = documents(&action);
+    draft["lock"] = "A1".into();
+    fs::write(&action, draft.to_string()).unwrap();
+
+    let first = fixture.sign_draft("signers");
+    success(fixture.use_install("bootstrap", &[first.as_os_str()]));
+    let defaults = fixture.sign_draft("defaults");
+    success(fixture.use_install("activate", &[defaults.as_os_str()]));
+    let action = fixture.sign_draft("action_type-inspect_service");
+    let witnesses = fixture.draft_file(
+        "approval-witnesses.json",
+        json!([documents(&fixture.request)]),
+    );
+    success(fixture.use_install(
+        "activate",
+        &[
+            action.as_os_str(),
+            OsStr::new("--witnesses"),
+            witnesses.as_os_str(),
+        ],
+    ));
+
+    let stage = || {
+        value(fixture.use_install(
+            "decide",
+            &[fixture.request.as_os_str(), OsStr::new("--active")],
+        ))
+    };
+    let asked = stage();
+    let other = stage();
+    let hash = OsStr::new(asked["decision"].as_str().unwrap());
+    let review = value(fixture.use_install("review", &[hash]));
+    assert_eq!(review["decision_hash"], asked["decision"]);
+    assert_eq!(review["decision"], asked["document"]);
+    assert!(review["undo"].is_null());
+    assert_eq!(review["evidence"], json!([]));
+    assert_eq!(
+        review["decision"]["approval"]["approvers"],
+        json!(["person:owner"])
+    );
+
+    let draft = fixture.draft_file("approval.json", json!({
+        "kind": "approval", "spec": "adf/0.1", "decision": review["decision_hash"],
+        "request_hash": review["decision"]["request_hash"],
+        "approver": "person:owner", "answer": "approve", "decided": asked["document"]["decided"],
+    }));
+    let signed = fixture.sign(&fixture.owner, "person:owner", &draft);
+    rejected(
+        fixture.use_install(
+            "answer",
+            &[
+                OsStr::new(other["decision"].as_str().unwrap()),
+                signed.as_os_str(),
+            ],
+        ),
+        "different asking decision",
+    );
+    let result = value(fixture.use_install("answer", &[hash, signed.as_os_str()]));
+    assert_eq!(result["answer"]["event"], "approved");
+    assert_eq!(result["answer"]["decision"], asked["decision"]);
+    assert_eq!(result["replay"]["document"]["autonomy"], "A1");
+    assert_eq!(result["replay"]["document"]["outcome"], "allow");
+    assert_eq!(result["replay"]["document"]["requested_by"], "person:owner");
+    assert_eq!(
+        result["replay"]["document"]["approvals"],
+        json!([document_hash(&documents(&signed)).unwrap()])
+    );
+    assert_eq!(fixture.records().last().unwrap(), &result["replay"]);
+    rejected(
+        fixture.use_install("resume-approval", &[hash]),
+        "open asking decision",
+    );
+    rejected(
+        fixture.use_install("answer", &[hash, signed.as_os_str()]),
+        "open asking decision",
+    );
+    assert!(
+        fixture
+            .records()
+            .iter()
+            .all(|record| record["event"] != "carried_out")
+    );
+    assert!(
+        fixture
+            .verify(&first, &result["replay"])
+            .contains("Verified")
+    );
+}

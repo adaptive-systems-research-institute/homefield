@@ -6,13 +6,14 @@ use serde_json::Value;
 
 use crate::{
     authority::{
+        approvals::approvers,
         canonical::document_hash,
         signatures::{LedgerKey, SignerList},
     },
     formats::{Document, Kind, parse_document_as},
 };
 
-use super::{History, approvers, invalid, storage, string};
+use super::{History, invalid, storage, string};
 
 /// Supply evidence from storage independent of the local ledger.
 #[derive(Clone, Copy, Debug)]
