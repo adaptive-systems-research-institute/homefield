@@ -153,7 +153,8 @@ impl<E: LocalEstate> LocalIssuer<E> {
         let Attempt {
             decision,
             operation: scope,
-            ..
+            undo_of,
+            at: _,
         } = attempt;
         let (expires_at, policy_deadline) = window;
         let mut state = self.state.lock().map_err(|_| Unavailable)?;
@@ -200,6 +201,7 @@ impl<E: LocalEstate> LocalIssuer<E> {
                     .estate
                     .apply(Attempt {
                         decision,
+                        undo_of,
                         operation,
                         at,
                     })
