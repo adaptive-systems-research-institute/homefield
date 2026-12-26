@@ -352,12 +352,6 @@ fn disposable_issuer_binds_and_tears_down_one_effect_per_signed_allow() {
     assert_eq!(*estate.effects.lock().unwrap(), [PRIMARY]);
 
     let previous_policy = decisions.allow(&mut store, OTHER, ends);
-    let active = store.version(Kind::Defaults, "").unwrap();
-    let mut shorter = active.value().clone();
-    shorter["replaces"] = json!(document_hash(active.value()).unwrap());
-    shorter["decision_valid_for"] = json!("7s");
-    let draft = fixture.draft_file("broker-defaults.json", shorter);
-    let signed = fixture.sign(&fixture.owner, "person:owner", &draft);
     let repair = parsed(&decisions.request(PRIMARY));
     let mut undo = decisions.request(PRIMARY);
     undo["action_type"] = json!("restore_configuration");
@@ -369,14 +363,7 @@ fn disposable_issuer_binds_and_tears_down_one_effect_per_signed_allow() {
         findings: &[],
         rechecks: &decisions.rechecks,
     });
-    store
-        .activate_version(
-            &decisions.schema,
-            &parsed(&documents(&signed)),
-            ends,
-            &witnesses,
-        )
-        .unwrap();
+    shorten_window(&fixture, &decisions, &mut store, ends, &witnesses);
     assert_eq!(
         issuer.dispatch(&store, hash(&previous_policy), &mut adapter),
         Err(ActuationError::Unauthorized)
@@ -644,4 +631,144 @@ fn pending_capability_checks_authority_at_grant_expiry() {
         Err(ActuationError::Unauthorized)
     );
     assert_eq!(*estate.effects.lock().unwrap(), [PRIMARY]);
+}
+
+fn shorten_window(
+    fixture: &Fixture,
+    decisions: &Decisions<'_>,
+    store: &mut AuthorityStore,
+    at: DateTime<Utc>,
+    witnesses: &[WitnessSeed<'_>],
+) {
+    let active = store.version(Kind::Defaults, "").unwrap();
+    let mut shorter = active.value().clone();
+    shorter["replaces"] = json!(document_hash(active.value()).unwrap());
+    shorter["decision_valid_for"] = json!("7s");
+    let draft = fixture.draft_file("broker-defaults.json", shorter);
+    let signed = fixture.sign(&fixture.owner, "person:owner", &draft);
+    store
+        .activate_version(
+            &decisions.schema,
+            &parsed(&documents(&signed)),
+            at,
+            witnesses,
+        )
+        .unwrap();
+}
+
+fn wall_time() -> DateTime<Utc> {
+    SystemTime::now().into()
+}
+
+fn wait_until(when: DateTime<Utc>) {
+    while let Ok(left) = (when - wall_time()).to_std() {
+        std::thread::sleep(left.min(std::time::Duration::from_millis(250)));
+    }
+}
+
+// Run only through the disconnected controller. The normal suite tests the
+// exact nanosecond boundary with a controlled clock. Here the issuer and
+// adapter must cross the original deadline using the guest's own clock.
+fn measure_expiry(seconds: i64) {
+    use std::cell::Cell;
+
+    let fixture = Fixture::new();
+    success(fixture.install(&fixture.owner));
+    let initial = fs::read(&fixture.export).unwrap();
+    harden_preparation::activate(&fixture);
+    let mut store = open_store(&fixture);
+    let now = DateTime::from_timestamp(wall_time().timestamp(), 0).unwrap();
+    let mut request = documents(&fixture.request);
+    request["action_type"] = json!(ACTION);
+    let decisions = Decisions {
+        fixture: &fixture,
+        schema: fact_schema().unwrap(),
+        snapshot: EstateStore::open(fixture.root.join("estate"))
+            .unwrap()
+            .snapshot_at(now)
+            .unwrap()
+            .unwrap()
+            .1,
+        request,
+        rechecks: BTreeMap::new(),
+    };
+    if seconds == 7 {
+        let repair = parsed(&decisions.request(PRIMARY));
+        let mut undo = decisions.request(PRIMARY);
+        undo["action_type"] = json!("restore_configuration");
+        let undo = parsed(&undo);
+        let witnesses =
+            [("repair", &repair), ("restore", &undo)].map(|(id, request)| WitnessSeed {
+                id,
+                request,
+                estate: Some(&decisions.snapshot),
+                findings: &[],
+                rechecks: &decisions.rechecks,
+            });
+        shorten_window(&fixture, &decisions, &mut store, now, &witnesses);
+    }
+    let estate = Arc::new(Estate::default());
+    let issuer = LocalIssuer::new(
+        ledger_key(&fixture),
+        Backend(Arc::clone(&estate)),
+        wall_time,
+    );
+    let start = DateTime::from_timestamp(wall_time().timestamp(), 0).unwrap();
+    let held = decisions.allow(&mut store, PRIMARY, start);
+    let late = decisions.allow(&mut store, OTHER, start);
+    let until = deadline(&held);
+    assert_eq!(until - start, Duration::seconds(seconds));
+    assert_eq!(deadline(&late), until);
+    assert_ne!(hash(&held), hash(&late));
+
+    wait_until(until - Duration::seconds(2));
+    let admitted = Cell::new(None);
+    let attempted = Cell::new(None);
+    let hold = || {
+        let issued = wall_time();
+        assert!(issued < until);
+        admitted.set(Some(issued));
+        wait_until(until);
+        attempted.set(Some(wall_time()));
+    };
+    let mut adapter = Probe::<false> {
+        before_effect: Some(&hold),
+        ..Default::default()
+    };
+    assert_eq!(
+        issuer.dispatch(&store, hash(&held), &mut adapter),
+        Err(ActuationError::Expired)
+    );
+    assert_eq!(adapter.calls, 1);
+    let use_at = attempted.get().unwrap();
+    let issue_at = wall_time();
+    assert!(use_at >= until && issue_at >= use_at);
+    assert_eq!(
+        issuer.dispatch(&store, hash(&late), &mut adapter),
+        Err(ActuationError::Expired)
+    );
+    assert_eq!(adapter.calls, 1);
+    assert!(estate.effects.lock().unwrap().is_empty());
+    assert_eq!(fs::read(&fixture.export).unwrap(), initial);
+    println!(
+        "HF_TIMING {}",
+        json!({
+            "seconds":seconds, "held":hash(&held), "late":hash(&late),
+            "decided":start, "valid_until":until, "received":admitted.get().unwrap(),
+            "use_attempt":use_at, "issue_attempt":issue_at, "use":"expired",
+            "issue":"expired", "effects":0
+        })
+    );
+}
+
+#[test]
+#[ignore = "requires a fresh disconnected range admission"]
+fn range_broker_short() {
+    measure_expiry(7);
+}
+
+#[test]
+#[ignore = "requires a fresh disconnected range admission"]
+fn range_broker_default() {
+    measure_expiry(300);
 }

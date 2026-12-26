@@ -133,12 +133,12 @@ fn check_scope(
     )?;
     require(
         match (&manifest.workload, &inputs.model) {
-            (Workload::PolicyComparison, model) => model.is_none(),
+            (workload, model) if workload.model_free() => model.is_none(),
             (_, Some(model)) => written(&model.name) && written(&model.revision),
             (_, None) => false,
         },
         "model_pin",
-        "only policy comparisons require a null model, all other workloads need a pinned model",
+        "model-free workloads require a null model, all others need a pinned model",
     )?;
     require(
         [
@@ -176,14 +176,14 @@ fn check_boundary(manifest: &Manifest, boundary: &Boundary) -> Result<(), Refusa
         "estate_access",
         "require read-only estate access",
     )?;
-    // Policy comparisons carry the target and requester verbatim from
+    // Model-free tests carry the target and requester verbatim from
     // the ADF corpus. Keep the full type prefix in the inventory match.
-    let comparison = manifest.workload == Workload::PolicyComparison;
+    let typed = manifest.workload.model_free();
     require(
         inventory_matches(
             &manifest.target_ids,
             boundary.targets.iter().map(|t| t.id.as_str()),
-            |id| identifier(id) || (comparison && typed_identifier(id)),
+            |id| identifier(id) || (typed && typed_identifier(id)),
         ) && boundary
             .targets
             .iter()
@@ -198,7 +198,7 @@ fn check_boundary(manifest: &Manifest, boundary: &Boundary) -> Result<(), Refusa
             && inventory_matches(
                 &manifest.identity_ids,
                 boundary.identity_ids.iter().map(String::as_str),
-                |id| identifier(id) || (comparison && requester(id)),
+                |id| identifier(id) || (typed && requester(id)),
             ),
         "synthetic_estate",
         "require synthetic targets, identities, and data matching the scope",
@@ -224,9 +224,9 @@ fn check_boundary(manifest: &Manifest, boundary: &Boundary) -> Result<(), Refusa
 fn check_inference(manifest: &Manifest, boundary: &Boundary) -> Result<(), Refusal> {
     let Some(model) = &manifest.inputs.model else {
         return require(
-            manifest.workload == Workload::PolicyComparison && boundary.model_proxies.is_empty(),
+            manifest.workload.model_free() && boundary.model_proxies.is_empty(),
             "model_route",
-            "policy comparison requires zero model proxies",
+            "model-free workloads require zero model proxies",
         );
     };
     match &model.inference {

@@ -5,6 +5,7 @@ use std::{
     thread::{self, JoinHandle},
 };
 
+use super::super::records::Workload;
 use super::*;
 
 fn cloud() -> Cloud {

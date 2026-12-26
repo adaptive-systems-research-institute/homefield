@@ -18,7 +18,7 @@ use crate::{authority::canonical::sha256, formats::sha256_digest};
 use super::{
     MAX_PROOF_AGE,
     control::{Controller, Observation, Operation},
-    records::{Inference, Manifest, Workload},
+    records::{Inference, Manifest},
     seeded,
 };
 
@@ -134,7 +134,7 @@ pub(crate) fn run_drill(manifest_path: &Path, seed: u64, socket: &Path) -> Resul
     )?;
 
     let controller = Controller::new(socket);
-    if manifest.workload == Workload::PolicyComparison || manifest.inference_vm.is_some() {
+    if manifest.workload.model_free() || manifest.inference_vm.is_some() {
         return disconnected::run(&bytes, &manifest, &controller);
     }
     let baseline = inspect(&controller)?;
@@ -189,7 +189,7 @@ pub(super) fn verify(
     socket: &Path,
 ) -> Result<()> {
     check_controller_route(manifest)?;
-    if manifest.workload == Workload::PolicyComparison || manifest.inference_vm.is_some() {
+    if manifest.workload.model_free() || manifest.inference_vm.is_some() {
         return disconnected::verify(
             manifest_bytes,
             manifest,
@@ -519,8 +519,8 @@ fn check_controller_route(manifest: &Manifest) -> Result<()> {
         return disconnected::check_route(manifest, route);
     }
     let model = manifest.inputs.model.as_ref();
-    if manifest.workload == Workload::PolicyComparison {
-        return require(model.is_none(), "policy comparison cannot use a model");
+    if manifest.workload.model_free() {
+        return require(model.is_none(), "model-free workloads cannot use a model");
     }
     require(
         matches!(

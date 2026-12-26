@@ -571,3 +571,24 @@ fn policy_inventory_matches_exact_typed_corpus_only_in_comparison() {
         refusal(evaluate(&m, r), "synthetic_estate");
     }
 }
+
+#[test]
+fn disposable_tests_require_isolated_synthetic_inputs_and_no_model() {
+    let (mut manifest, mut receipt) = fixture(false);
+    manifest["workload"] = json!("disposable_test");
+    refusal(evaluate(&manifest, receipt.clone()), "model_pin");
+    manifest["inputs"]["model"] = Value::Null;
+    receipt["observed_inputs"]["model"] = Value::Null;
+    assert!(evaluate(&manifest, receipt.clone()).is_ok());
+    for (field, value, check) in [
+        ("estate_read_only", json!(false), "estate_access"),
+        ("synthetic_data", json!(false), "synthetic_estate"),
+        ("credential_mounts", json!(["mount"]), "credential_mounts"),
+        ("external_routes", json!(["out"]), "external_routes"),
+        ("monitor_healthy", json!(false), "boundary_monitor"),
+    ] {
+        let mut changed = receipt.clone();
+        changed["boundary"][field] = value;
+        refusal(evaluate(&manifest, changed), check);
+    }
+}
