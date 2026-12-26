@@ -26,12 +26,14 @@ use homefield::{
 
 use super::*;
 
+mod service;
+use service::Service;
+
 const TARGET: &str = "service:management";
 const WEBSITE: &str = "service:website";
 const REPAIR: &str = "repair_configuration";
 const UNDO: &str = "restore_configuration";
 const ORIGINAL: &str = "{\"remote_management\":true,\"port\":8443}\n";
-const HEALTH_TEST: &str = "harden_range::fixture_service_probe";
 const ATTRIBUTION: Attribution<'static> = Attribution {
     agent: "agent:harden-range",
     model: "none",
@@ -75,8 +77,7 @@ fn as_fact_error(error: io::Error) -> FormatError {
 }
 
 struct Facts<'a> {
-    config: &'a Path,
-    observe: &'a dyn Fn(&str) -> io::Result<Snapshot>,
+    observe: &'a dyn Fn() -> io::Result<Snapshot>,
     prepared: &'a Prepared,
     finding: &'a Document,
     paused: bool,
@@ -89,7 +90,7 @@ impl ExecutionFacts for Facts<'_> {
 
     fn snapshot(&self, now: DateTime<Utc>) -> Result<Option<Snapshot>, FormatError> {
         (|| {
-            let mut snapshot = (self.observe)(&fs::read_to_string(self.config)?)?;
+            let mut snapshot = (self.observe)()?;
             self.prepared.register_asset(&mut snapshot, now)?;
             Ok(Some(snapshot))
         })()
@@ -161,48 +162,14 @@ fn signed_answer(
     parsed(&documents(&fixture.sign(key, "person:owner", &draft)))
 }
 
-#[test]
-fn fixture_service_probe() {
-    if let Some(config) = std::env::var_os("HOMEFIELD_HARDEN_PROBE_CONFIG") {
-        let config = documents(Path::new(&config));
-        assert_eq!(
-            config["port"], 8443,
-            "website must serve on its provisioned port"
-        );
-        println!(
-            "HF_SERVICE {}",
-            json!({"website_status":200,
-            "management_status":if config["remote_management"].as_bool().unwrap() { 200 } else { 403 }})
-        );
-    }
+fn configured_access(config: &str) -> io::Result<bool> {
+    let config: Value = serde_json::from_str(config)?;
+    config["remote_management"]
+        .as_bool()
+        .ok_or_else(|| io::Error::other("configuration must declare management access"))
 }
 
-fn probe(config: &Path, management: u16) {
-    let executable = PathBuf::from(std::env::args_os().next().unwrap());
-    assert!(executable.is_absolute());
-    let output = success(
-        Command::new(executable)
-            .args(["--exact", HEALTH_TEST, "--nocapture"])
-            .env("HOMEFIELD_HARDEN_PROBE_CONFIG", config)
-            .output()
-            .unwrap(),
-    );
-    let output = String::from_utf8(output).unwrap();
-    let response: Value = serde_json::from_str(
-        output
-            .lines()
-            .find_map(|line| line.strip_prefix("HF_SERVICE "))
-            .expect("service probe response"),
-    )
-    .unwrap();
-    assert_eq!(
-        response,
-        json!({"website_status":200, "management_status":management})
-    );
-}
-
-fn observation(mut inventory: Value, config: &str, now: DateTime<Utc>) -> Value {
-    let config: Value = serde_json::from_str(config).unwrap();
+fn observation(mut inventory: Value, reachable: bool, now: DateTime<Utc>) -> Value {
     inventory["observed"] = json!(now);
     let target = inventory["assets"]
         .as_array_mut()
@@ -215,7 +182,7 @@ fn observation(mut inventory: Value, config: &str, now: DateTime<Utc>) -> Value 
         .unwrap()
         .iter_mut()
         .find(|fact| fact["name"] == "management_internet_reachable")
-        .unwrap()["value"] = config["remote_management"].clone();
+        .unwrap()["value"] = json!(reachable);
     inventory
 }
 
@@ -272,9 +239,9 @@ fn run_case(case: Case) {
     let estate = EstateStore::open(fixture.root.join("estate")).unwrap();
     let export = fs::read_to_string(&fixture.export).unwrap();
     let inventory: Value = serde_yaml_ng::from_str(&export).unwrap();
-    let observe = |config: &str| {
+    let snapshot = |reachable| {
         Snapshot::new(
-            observation(inventory.clone(), config, now)["assets"]
+            observation(inventory.clone(), reachable, now)["assets"]
                 .as_array()
                 .unwrap()
                 .iter()
@@ -282,10 +249,22 @@ fn run_case(case: Case) {
         )
         .map_err(io::Error::other)
     };
-    let check = |store: &AuthorityStore, bytes: &str, offset, status| {
+    let observe = |config: &str| snapshot(configured_access(config)?);
+    let directory = fixture.directory.path();
+    let config = directory.join("service.json");
+    fs::write(&config, ORIGINAL).unwrap();
+    let service = (case == Case::Approved).then(|| Service::start(directory));
+    let observe_live = || {
+        let reachable = match &service {
+            Some(service) => service.management_reachable()?,
+            None => configured_access(&fs::read_to_string(&config)?)?,
+        };
+        snapshot(reachable)
+    };
+    let check = |store: &AuthorityStore, reachable, offset, status| {
         let at = now + Duration::seconds(offset);
         estate
-            .import(&observation(inventory.clone(), bytes, at).to_string())
+            .import(&observation(inventory.clone(), reachable, at).to_string())
             .unwrap();
         let mut scheduler = Scheduler::open(
             &fixture.directory.path().join(format!("check-{offset}")),
@@ -303,17 +282,17 @@ fn run_case(case: Case) {
         );
         scheduler
     };
-    let baseline = check(&store, ORIGINAL, 1, PropertyStatus::Violated);
+    let reachable = service.as_ref().map_or_else(
+        || configured_access(ORIGINAL).unwrap(),
+        |service| service.check(true),
+    );
+    let baseline = check(&store, reachable, 1, PropertyStatus::Violated);
     let task = baseline.work().next().unwrap();
     let finding = task.finding.document().unwrap();
     let property = store
         .version(Kind::Property, "no-public-management")
         .unwrap()
         .clone();
-    let directory = fixture.directory.path();
-    let config = directory.join("service.json");
-    fs::write(&config, ORIGINAL).unwrap();
-    probe(&config, 200);
     let registry_path = directory.join("harden");
     let registry = Registry::open(&registry_path).unwrap();
     let PreparationOutcome::Tested(prepared) = registry
@@ -375,8 +354,7 @@ fn run_case(case: Case) {
     );
     assert_eq!(fs::read_to_string(&config).unwrap(), ORIGINAL);
     let facts = Facts {
-        config: &config,
-        observe: &observe,
+        observe: &observe_live,
         prepared: &prepared,
         finding: &finding,
         paused: case == Case::Paused,
@@ -554,8 +532,8 @@ fn run_case(case: Case) {
                 assert_eq!(writes.get(), 1);
                 let fixed = fs::read_to_string(&config).unwrap();
                 assert_eq!(fixed, artifact["after"]);
-                probe(&config, 403);
-                check(&store, &fixed, 5, PropertyStatus::True);
+                let service = service.as_ref().unwrap();
+                check(&store, service.check(false), 5, PropertyStatus::True);
                 assert_eq!(
                     dispatch
                         .execute(&mut store, &issuer, operation(), &mut adapter)
@@ -577,8 +555,7 @@ fn run_case(case: Case) {
                 expected_undos += 1;
                 assert_eq!(writes.get(), 2);
                 assert_eq!(fs::read_to_string(&config).unwrap(), ORIGINAL);
-                probe(&config, 200);
-                check(&store, ORIGINAL, 7, PropertyStatus::Violated);
+                check(&store, service.check(true), 7, PropertyStatus::Violated);
                 expected_effects = 1;
                 outcome = "applied_and_undone";
             } else {
@@ -603,6 +580,9 @@ fn run_case(case: Case) {
                 }
             }
         }
+    }
+    if let Some(service) = service {
+        service.finish();
     }
     verify(
         &fixture,
