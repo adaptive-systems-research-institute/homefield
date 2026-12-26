@@ -95,7 +95,7 @@
   statement: The selected workload serves requests with its management setting enabled.
   scope: resource.id == "host:restore-canary"
   check: resource.managed && resource.service_healthy
-  verify_every: 0s
+  verify_every: 1s
   severity: high
   finding_class: property.restore-violated
   replaces: null

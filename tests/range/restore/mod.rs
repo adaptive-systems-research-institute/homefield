@@ -181,7 +181,7 @@ impl Facts<'_> {
             (self.intended.digest, self.intended),
             (RETAINED.digest, &RETAINED),
         ]);
-        assets.extend(images.keys().map(|id| asset(id, "file", json!([]))));
+        assets.extend(images.keys().map(|id| asset(id, "data", json!([]))));
         Ok(assets)
     }
 
@@ -331,7 +331,7 @@ fn check_matrix(
     check(&baseline, "A1", "require_approval");
     let now = clock();
     let snapshot = facts.snapshot(now).unwrap();
-    let request = facts.request(REBUILD, now);
+    let requests = [REBUILD, UNDO].map(|action| facts.request(action, now));
     let witnesses: Vec<_> = facts
         .findings
         .iter()
@@ -340,13 +340,13 @@ fn check_matrix(
             authenticated_producer: doc.value()["produced_by"].as_str().unwrap(),
         })
         .collect();
-    let seeds = [WitnessSeed {
-        id: REBUILD,
-        request: &request,
+    let seeds = requests.each_ref().map(|request| WitnessSeed {
+        id: request.value()["action_type"].as_str().unwrap(),
+        request,
         estate: snapshot.as_ref(),
         findings: &witnesses,
         rechecks: &EMPTY_RECHECKS,
-    }];
+    });
     for (id, high, level, outcome) in [
         ("omitted-high", false, "A1", "require_approval"),
         ("explicit-high", true, "A3", "allow"),
@@ -387,8 +387,17 @@ fn check_matrix(
 }
 
 #[test]
+fn restore_authority_matrix() {
+    rehearse(false);
+}
+
+#[test]
 #[ignore = "requires admission by the disconnected disposable range runner"]
 fn range_restore_rehearsal() {
+    rehearse(true);
+}
+
+fn rehearse(disposable_effects: bool) {
     let f = Fixture::new();
     let tmp = f.directory.path();
     let (disk, follower, image, forensic, stage) = (
@@ -444,18 +453,18 @@ fn range_restore_rehearsal() {
     };
     let now = clock();
     let snapshot = baseline.snapshot(now).unwrap();
-    let request = baseline.request(REBUILD, now);
+    let requests = [REBUILD, UNDO].map(|action| baseline.request(action, now));
     let evidence = findings.each_ref().map(|doc| WitnessFinding {
         document: doc,
         authenticated_producer: doc.value()["produced_by"].as_str().unwrap(),
     });
-    let seeds = [WitnessSeed {
-        id: REBUILD,
-        request: &request,
+    let seeds = requests.each_ref().map(|request| WitnessSeed {
+        id: request.value()["action_type"].as_str().unwrap(),
+        request,
         estate: snapshot.as_ref(),
         findings: &evidence,
         rechecks: &EMPTY_RECHECKS,
-    }];
+    });
     let catalog: Vec<Value> = serde_yaml_ng::from_str(include_str!("catalog.yaml")).unwrap();
     for entry in catalog {
         let doc = signed(&f, entry);
@@ -486,6 +495,9 @@ fn range_restore_rehearsal() {
         report.version.clone()
     };
     let original_property = check_property(&store, &baseline, CheckResult::Passed);
+    if !disposable_effects {
+        return;
+    }
     let writes = Cell::new(0);
     let writer = |path| Host {
         subject: CANARY,
