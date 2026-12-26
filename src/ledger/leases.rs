@@ -186,7 +186,7 @@ impl Ledger<'_> {
         original: &str,
         undo: &str,
         executed_at: DateTime<Utc>,
-    ) -> io::Result<()> {
+    ) -> io::Result<Option<DateTime<Utc>>> {
         let lifecycle = self.lifecycle(original)?;
         let original = self.history.allowed(original)?;
         let decision = self.history.check_execution(undo)?;
@@ -203,7 +203,14 @@ impl Ledger<'_> {
         {
             return Err(invalid("undo is outside the allow's execution window"));
         }
-        Ok(())
+        let window = lifecycle.execution["undo"]["window_until"]
+            .as_str()
+            .map(|value| value.parse::<DateTime<Utc>>().map_err(invalid))
+            .transpose()?;
+        if window.is_some_and(|end| executed_at >= end) {
+            return Err(invalid("the original action's undo window expired"));
+        }
+        Ok(window)
     }
 
     pub(crate) fn record_requested_end(

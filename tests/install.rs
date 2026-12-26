@@ -40,6 +40,8 @@ mod live_limits;
 mod range_map;
 #[path = "range/respond/mod.rs"]
 mod respond_range;
+#[path = "range/restore/mod.rs"]
+mod restore_range;
 
 /// The pinned controller verifies fresh stop, revocation, reset and monitor
 /// receipts before launching /case. Check the payload boundary again here
