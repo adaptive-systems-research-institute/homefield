@@ -10,6 +10,18 @@ cargo test --locked --no-default-features --test install shadow_rates_follow_eac
 cargo test --locked --no-default-features --test mcp shadow_socket_records_the_configured_harness_and_cost
 ```
 
+## Unattended qualification
+
+Use [disposable external test signers](../../docs/implementation/implementation-brief.md#autonomous-development-and-qualification) for all person roles. No personal key or interactive sign-off is required.
+
+For the read-only exit, the collector records `completed_at` in UTC after the last check and comparison. Supply the authenticated checklist digest separately from the evidence directory. Never derive the trusted digest from an unverified bundle. The verifier also accepts archived checklists with `signed_off_at` and optional owner metadata. The six checks, all five comparisons, capture and receipt hashes, timing and zero-effect controls remain mandatory.
+
+```sh
+cargo test --offline --locked --no-default-features --test read_only qualified_read_only_exit -- --ignored --exact
+```
+
+Set `HOMEFIELD_READ_ONLY_EVIDENCE` to the private bundle directory and `HOMEFIELD_READ_ONLY_CHECKLIST_DIGEST` to the independent `sha256:` digest. Reuse verified completed evidence across development tasks without restarting the campaign.
+
 ## One-owner control
 
 The control starts in a fresh directory. The marker exercise restores the

@@ -32,7 +32,7 @@ Prepare a reviewable Harden change with a repeatable test and a one-step approva
 ## Acceptance Criteria
 
 - [ ] The original check fails on the initial fixture, passes after the fix and returns to its prior result after undo. A failed test or stale diff blocks submission for execution.
-- [ ] No unapproved merge or apply path exists. One external owner key approves the exact tested artifact. Changed bytes require a fresh request.
+- [ ] The harness uses a disposable external signer for the exact decision and tested artifact. Changed bytes require a fresh request. A1 authorization governs application to the target. The code PR follows repository checks.
 - [ ] The original estate stays unchanged throughout preparation. Approval alone never executes an unverified artifact. Evidence records successes, failed tests and rejection.
 
 ## Test Plan

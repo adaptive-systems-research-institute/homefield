@@ -33,7 +33,7 @@ Establish the mandatory reference build for all twelve additions and rehearse on
 
 - [ ] A fresh build reports 49/49 published decisions including the two unreadable-defaults cases and five approval passes, 11/11 core byte and hash matches and 27/27 local case groups with no skips. Reconcile each case with its owner and record all separate controls. Unsupported fields have their B.6 outcomes. No proof tool, model provider or Later package is needed to decide.
 - [ ] One person with one external key completes install, first change, activation, self-approval, stop/lift, Map, Harden, Hold, Respond, undo and audit. No second person, system, evidence destination or rota is required.
-- [ ] Range evidence covers all five core action cases, rollback and return checks. Map executes nothing for Model and Detect. Harden includes TASK-070's human-approved A1 change. Hold adds Isolate including A2 and A3. Respond adds Evict and Restore at gate levels. Report Deceive separately only with L11.
+- [ ] Range evidence covers all five core action cases, rollback and return checks. Map executes nothing for Model and Detect. Harden includes TASK-070's A1 change signed by the disposable owner fixture. Hold adds Isolate including A2 and A3. Respond adds Evict and Restore at gate levels. Report Deceive separately only with L11.
 - [ ] An L10-free build qualifies without the tool definition case. TASK-059 and TASK-063 check the additional `tool-definition` answer wherever L10 is enabled. No optional implementation is linked into the core-only test path.
 
 ## Test Plan
