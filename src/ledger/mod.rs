@@ -587,7 +587,7 @@ fn time(value: &Value) -> io::Result<DateTime<Utc>> {
     string(value).parse().map_err(invalid)
 }
 
-fn timestamp(time: DateTime<Utc>) -> String {
+pub(crate) fn timestamp(time: DateTime<Utc>) -> String {
     time.to_rfc3339_opts(SecondsFormat::Secs, true)
 }
 

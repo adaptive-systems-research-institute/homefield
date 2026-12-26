@@ -30,6 +30,7 @@ use evaluate::Check;
 use storage::{State, Storage};
 
 pub const PRODUCER: &str = "check:property-verifier";
+pub(crate) use recheck::check_task;
 pub use recheck::checks;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

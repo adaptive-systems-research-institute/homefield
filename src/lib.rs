@@ -5,6 +5,7 @@ pub mod cli;
 pub mod estate;
 pub mod formats;
 pub mod gate;
+pub mod harden;
 
 pub mod ledger;
 #[cfg(unix)]

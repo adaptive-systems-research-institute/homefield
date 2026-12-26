@@ -6,10 +6,37 @@ use crate::{
     authority::canonical::document_hash,
     catalog::{Catalog, Recheck, SensingChecks},
     estate::snapshot::Snapshot,
+    formats::Document,
     gate::facts::FactSchema,
 };
 
-use super::{Finding, FindingOutcome, PRODUCER, evaluate::Check};
+use super::{AssetResult, CheckResult, Finding, FindingOutcome, PRODUCER, evaluate::Check};
+
+/// Run the original scoped check on one staged observation of the task's subject.
+pub(crate) fn check_task(
+    schema: &FactSchema,
+    property: &Document,
+    task: &Finding,
+    snapshot: &Snapshot,
+    now: DateTime<Utc>,
+) -> std::io::Result<CheckResult> {
+    let check = Check::compile(schema, property)?;
+    let (mut report, _) = check.evaluate(
+        &task.version,
+        Ok(snapshot),
+        "source:harden-copy",
+        now,
+        &Default::default(),
+        Some(&task.subject),
+    );
+    match report.assets.remove(&task.subject) {
+        Some(AssetResult::Checked(result)) => Ok(result),
+        Some(AssetResult::ScopeUnverified(gap)) => Ok(CheckResult::Unverified(gap)),
+        _ => Err(super::invalid(
+            "task subject is absent or outside the property's scope",
+        )),
+    }
+}
 
 /// Register property rechecks for one gate pass. Supply the verifier evidence
 /// for the cited findings, and the authenticated catalog, readable estate

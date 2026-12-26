@@ -24,6 +24,8 @@ use homefield::{
 };
 use serde_json::{Value, json};
 
+#[path = "harden/preparation.rs"]
+mod harden_preparation;
 #[path = "range/map.rs"]
 mod range_map;
 
