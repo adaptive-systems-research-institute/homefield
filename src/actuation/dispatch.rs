@@ -17,7 +17,7 @@ use crate::{
     ledger::{Attribution, Execution, ExecutionRecheck, Outcome, ResultKind, UndoHandle},
 };
 
-use super::{ActuationError, Adapter, Operation, leases};
+use super::{ActuationError, Adapter, Operation, adapters::eviction, leases};
 use ActuationError::{
     AlreadyIssued, EffectFailed, Expired, ScopeMismatch, Unauthorized, Unavailable,
 };
@@ -122,6 +122,67 @@ pub(crate) enum ClaimState {
 }
 
 impl Dispatch<'_> {
+    /// Record a separately allowed Respond observation without issuing a
+    /// write capability. An unreadable target leaves explicit evidence.
+    pub fn check_eviction(
+        &self,
+        store: &mut AuthorityStore,
+        allow: &str,
+        target: &str,
+        now: DateTime<Utc>,
+    ) -> Result<Document, ActuationError> {
+        let authority = Authorization::read(store, allow)?;
+        if !matches!(self.profile, Profile::Respond)
+            || !target.starts_with("identity:")
+            || authority.decision["target"] != target
+            || authority.decision["computed"]["target"] != target
+            || authority.decision["action_type"] != eviction::CHECK
+            || authority.decision["arguments"] != serde_json::json!({})
+            || authority.action["function"] != "detect"
+            || authority.action["verb"] != "query"
+            || authority.action["changes_state"] != false
+            || authority.action["verification"] != eviction::CLEAR
+        {
+            return Err(Unauthorized);
+        }
+        if now >= authority.expiry()? {
+            return Err(Expired);
+        }
+        if store.ledger().dispatch_outcome(allow).is_some() {
+            return Err(AlreadyIssued);
+        }
+        self.recheck(store, &authority, now)?;
+        let snapshot = self
+            .facts
+            .effect_snapshot(target, &authority.decision["arguments"], now)
+            .ok()
+            .flatten();
+        let verification = leases::verify(
+            self.schema,
+            Some(&authority.action),
+            snapshot.as_ref(),
+            target,
+            now,
+        );
+        store
+            .record_execution(
+                allow,
+                self.attribution,
+                Execution {
+                    before: Map::new(),
+                    after: Map::new(),
+                    undo: None,
+                    outcome: Outcome {
+                        result: ResultKind::Applied,
+                        verification,
+                    },
+                    carried_out_at: now,
+                },
+                now,
+            )
+            .map_err(storage_error)
+    }
+
     /// Recheck and spend one durable allow before invoking a typed adapter.
     /// The mutable authority store orders policy, claim and rate transitions.
     pub fn execute<E: LocalEstate, A: Adapter>(

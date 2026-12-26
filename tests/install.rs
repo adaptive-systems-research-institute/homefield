@@ -38,8 +38,33 @@ mod hold_range;
 mod live_limits;
 #[path = "range/map.rs"]
 mod range_map;
+#[path = "range/respond/mod.rs"]
+mod respond_range;
 #[path = "range/restore/mod.rs"]
 mod restore_range;
+
+/// The pinned controller verifies fresh stop, revocation, reset and monitor
+/// receipts before launching /case. Check the payload boundary again here
+/// so an ignored test invoked directly on the host fails before any setup.
+fn in_qualification_payload() -> bool {
+    use std::{env, os::unix::fs::MetadataExt};
+
+    cfg!(all(
+        target_os = "linux",
+        target_arch = "aarch64",
+        target_env = "musl"
+    )) && env::args_os().next().as_deref() == Some(OsStr::new("/case"))
+        && rustix::process::geteuid().as_raw() == 1201
+        && rustix::process::getegid().as_raw() == 1201
+        && env::current_dir().is_ok_and(|cwd| cwd == Path::new("/"))
+        && env::temp_dir() == Path::new("/tmp")
+        && matches!(Path::new("/proc").try_exists(), Ok(false))
+        && ["/case", "/bin/ssh-keygen"].into_iter().all(|path| {
+            fs::symlink_metadata(path).is_ok_and(|metadata| {
+                metadata.is_file() && metadata.uid() == 0 && metadata.mode() & 0o777 == 0o555
+            })
+        })
+}
 
 struct Fixture {
     directory: tempfile::TempDir,
