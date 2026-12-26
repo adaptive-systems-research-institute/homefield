@@ -189,7 +189,15 @@ impl Dispatch<'_> {
             requires_release,
             adapter,
             |starts| {
-                let change = self.recheck(store, &authority, starts)?;
+                let mut change = self.recheck(store, &authority, starts)?;
+                if let Some(original) = undo_of
+                    && let Some(window) = store
+                        .ledger()
+                        .check_requested_undo(original, allow, starts)
+                        .map_err(|_| Unauthorized)?
+                {
+                    change = Some(change.map_or(window, |deadline| deadline.min(window)));
+                }
                 claim.state = ClaimState::Started(starts);
                 store
                     .ledger()

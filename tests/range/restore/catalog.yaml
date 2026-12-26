@@ -1,0 +1,102 @@
+- kind: finding_class
+  spec: adf/0.1
+  id: host.intrusion
+  subject: [host]
+  producers:
+    - {id: "rule:edr", deterministic: false}
+    - {id: "agent:proxy-reader", deterministic: false}
+  replaces: null
+  signatures: []
+
+- kind: action_type
+  spec: adf/0.1
+  id: reapply_host_snapshot
+  verb: restore
+  target: host
+  arguments: {snapshot_digest: asset, image_digest: asset}
+  function: restore
+  technique: Restore Software
+  preconditions: []
+  effect: Replace the rebuilt image with its retained recovery snapshot.
+  changes_state: true
+  reversibility:
+    restore: none
+    persistence: until_undone
+    undo: null
+    undo_effort: procedure
+    undo_window: none
+    tested_on: []
+  preparation: []
+  disruption: service
+  destroys_value: true
+  no_value_for: []
+  loss_while_in_force: Workload unavailable during snapshot recovery.
+  residue: [evidence]
+  reach: dependents
+  reach_count: null
+  verification: resource.image_verified && resource.service_healthy
+  unverifiable: null
+  lease: none
+  rate_limit: 4
+  fallback: null
+  on_adf_failure: hold
+  replaces: null
+  signatures: []
+
+- kind: action_type
+  spec: adf/0.1
+  id: rebuild_host
+  verb: remediate
+  target: host
+  arguments: {snapshot_digest: asset, image_digest: asset}
+  function: restore
+  technique: Restore Software
+  preconditions: []
+  effect: Reinstall the host from the selected image.
+  changes_state: true
+  reversibility:
+    restore: none
+    persistence: until_undone
+    undo: reapply_host_snapshot
+    undo_effort: procedure
+    undo_window: 2m
+    tested_on: [server]
+  preparation:
+    - {confirmed_by: forensic_image_verified, restore: partial}
+  disruption: service
+  destroys_value: true
+  no_value_for: []
+  loss_while_in_force: Workload unavailable during rebuild.
+  residue: [evidence]
+  reach: dependents
+  reach_count: null
+  verification: resource.image_verified && resource.service_healthy
+  unverifiable: null
+  lease: none
+  rate_limit: 20
+  fallback: null
+  on_adf_failure: hold
+  replaces: null
+  signatures: []
+
+- kind: finding_class
+  spec: adf/0.1
+  id: property.restore-violated
+  subject: [host, property]
+  producers:
+    - {id: "check:property-verifier", deterministic: true}
+  replaces: null
+  signatures: []
+
+- kind: property
+  spec: adf/0.1
+  id: managed-workload
+  owner: person:owner
+  statement: The selected workload serves requests with its management setting enabled.
+  scope: resource.id == "host:restore-canary"
+  check: resource.managed && resource.service_healthy
+  verify_every: 0s
+  severity: high
+  finding_class: property.restore-violated
+  replaces: null
+  signatures: []
