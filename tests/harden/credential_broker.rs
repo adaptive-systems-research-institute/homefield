@@ -467,3 +467,98 @@ fn disposable_issuer_binds_and_tears_down_one_effect_per_signed_allow() {
         assert!(!text.contains("carried_out"));
     }
 }
+
+#[test]
+fn pending_capability_checks_authority_at_grant_expiry() {
+    let fixture = Fixture::new();
+    success(fixture.install(&fixture.owner));
+    harden_preparation::activate(&fixture);
+    let mut store = open_store(&fixture);
+    let now =
+        DateTime::<Utc>::from_timestamp(DateTime::<Utc>::from(SystemTime::now()).timestamp(), 0)
+            .unwrap();
+    let expires = now + Duration::seconds(3);
+    let mut request = documents(&fixture.request);
+    request["action_type"] = json!(ACTION);
+    let decisions = Decisions {
+        fixture: &fixture,
+        schema: fact_schema().unwrap(),
+        snapshot: EstateStore::open(fixture.root.join("estate"))
+            .unwrap()
+            .snapshot_at(now)
+            .unwrap()
+            .unwrap()
+            .1,
+        request,
+        rechecks: BTreeMap::new(),
+    };
+    let repair = parsed(&decisions.request(PRIMARY));
+    let mut undo = decisions.request(PRIMARY);
+    undo["action_type"] = json!("restore_configuration");
+    let undo = parsed(&undo);
+    let witnesses = [("repair", &repair), ("restore", &undo)].map(|(id, request)| WitnessSeed {
+        id,
+        request,
+        estate: Some(&decisions.snapshot),
+        findings: &[],
+        rechecks: &decisions.rechecks,
+    });
+    let draft = fixture.draft_file(
+        "broker-expiring-grant.json",
+        json!({
+            "kind": "grant", "spec": "adf/0.1", "id": "broker-expiring-grant",
+            "state": "proposed", "signers": ["person:owner"], "signatures": [],
+            "expires": expires.to_rfc3339_opts(SecondsFormat::Secs, true),
+            "scope": "true", "action_types": [ACTION], "level": "A1"
+        }),
+    );
+    let signed = parsed(&documents(&fixture.sign(
+        &fixture.owner,
+        "person:owner",
+        &draft,
+    )));
+    let submission = store
+        .submit_grant(&decisions.schema, &signed, None, now, &witnesses)
+        .unwrap();
+    assert!(matches!(
+        submission,
+        homefield::authority::store::GrantSubmission::Activated(_)
+    ));
+
+    let timely = decisions.allow(&mut store, PRIMARY, now);
+    let delayed = decisions.allow(&mut store, OTHER, now);
+    assert!(expires < deadline(&delayed));
+    assert_ne!(
+        store
+            .compile(&decisions.schema, now)
+            .unwrap()
+            .policy_digest(),
+        store
+            .compile(&decisions.schema, expires)
+            .unwrap()
+            .policy_digest()
+    );
+    let time = Arc::new(Mutex::new(expires - Duration::nanoseconds(1)));
+    let issuer_clock = Arc::clone(&time);
+    let estate = Arc::new(Estate::default());
+    let issuer = LocalIssuer::new(
+        ledger_key(&fixture),
+        Backend(Arc::clone(&estate)),
+        move || *issuer_clock.lock().unwrap(),
+    );
+    issuer
+        .dispatch(&store, hash(&timely), &mut Probe::<false>::default())
+        .unwrap();
+    assert_eq!(
+        issuer.dispatch(
+            &store,
+            hash(&delayed),
+            &mut Probe::<false> {
+                before_effect: Some(&|| *time.lock().unwrap() = expires),
+                ..Default::default()
+            },
+        ),
+        Err(ActuationError::Unauthorized)
+    );
+    assert_eq!(*estate.effects.lock().unwrap(), [PRIMARY]);
+}

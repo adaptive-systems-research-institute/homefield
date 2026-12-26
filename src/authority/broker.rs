@@ -35,8 +35,9 @@ struct State<E> {
 }
 
 /// An owner-controlled issuer for a local estate. A single lock orders effects
-/// against revocation and issuer loss. Revocation prevents an effect that has
-/// yet to start. An operation already committed is governed by its lifecycle.
+/// against revocation and issuer loss. Before applying an effect, it checks
+/// that the allow still matches effective signed policy. Revocation prevents
+/// an effect that has yet to start. An operation already committed is governed by its lifecycle.
 pub struct LocalIssuer<E> {
     estate_ledger: LedgerKey,
     state: Mutex<State<E>>,
@@ -160,7 +161,7 @@ impl<E: LocalEstate> LocalIssuer<E> {
             if operation != scope {
                 return Err(ScopeMismatch);
             }
-            self.apply(decision, scope, expires_at)
+            self.apply(store, decision, scope, expires_at)
         };
         let mut capability = Capability::new(&mut invoke);
         let result = adapter.execute(scope, &mut capability);
@@ -171,12 +172,14 @@ impl<E: LocalEstate> LocalIssuer<E> {
 
     fn apply(
         &self,
+        store: &AuthorityStore,
         decision: &str,
         scope: Operation<'_>,
         expires_at: DateTime<Utc>,
     ) -> Result<(), ActuationError> {
         let mut state = self.state.lock().map_err(|_| Unavailable)?;
-        if self.time(&mut state)? >= expires_at {
+        let now = self.time(&mut state)?;
+        if now >= expires_at {
             return Err(Expired);
         }
         if !state.available {
@@ -187,6 +190,11 @@ impl<E: LocalEstate> LocalIssuer<E> {
             return Err(Inactive);
         }
         claim.pending = false;
+        // The adapter may have waited while a grant expired. Holding the
+        // issuer lock orders this check and the effect with revocation.
+        store
+            .execution_allow(&self.estate_ledger, decision, now)
+            .ok_or(Unauthorized)?;
         state.estate.apply(scope).map_err(|_| EffectFailed)
     }
 }
