@@ -326,10 +326,12 @@ fn cost(run: &Run, records: &[Value], properties_held: usize) -> CliResult<Cost>
     let mut seconds = 0_u128;
     let mut cost_records = 0;
     let mut missing_cost_records = 0;
-    for record in records
-        .iter()
-        .filter(|record| matches!(record["event"].as_str(), Some("decided" | "carried_out")))
-    {
+    for record in records {
+        if !matches!(record["event"].as_str(), Some("decided" | "carried_out")) {
+            // A.9 records the outcome of a requested undo without its execution cost.
+            missing_cost_records += usize::from(actions::requested_undo_decision(record).is_some());
+            continue;
+        }
         let agent = &record["agent"];
         if agent["model"] != run.model
             || agent["harness"] != run.harness

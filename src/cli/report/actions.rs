@@ -145,7 +145,7 @@ impl<'a> Index<'a> {
                 Some("ended" | "undone") => {
                     let id = decision_link(record, "decision")?;
                     index.transitions.entry(id).or_default().push(record);
-                    if let Some(undo) = record["undo_decision"].as_str() {
+                    if let Some(undo) = requested_undo_decision(record) {
                         index.add_attempt(undo, record)?;
                     }
                 }
@@ -176,6 +176,13 @@ impl<'a> Index<'a> {
                     .is_some_and(|hash| self.approvals.contains(hash))
             })
             .then_some(!approvals.is_empty())
+    }
+}
+
+pub(super) fn requested_undo_decision(record: &Value) -> Option<&str> {
+    match record["event"].as_str() {
+        Some("undone") => record["undo_decision"].as_str(),
+        _ => None,
     }
 }
 

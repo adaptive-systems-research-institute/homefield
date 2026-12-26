@@ -220,3 +220,40 @@ fn scheduled_undo_cannot_substantiate_a_mistake_label() {
     assert_eq!(counts["reversal_unconfirmed"], 1);
     assert_rate(&counts["reversal"], 1, 3, Some(1.0 / 3.0));
 }
+
+#[test]
+fn requested_undo_without_execution_cost_leaves_per_property_cost_unavailable() {
+    let mut input: Value = serde_json::from_str(HISTORIES).unwrap();
+    let records = input["runs"][1]["evidence"]["records"]
+        .as_array_mut()
+        .unwrap();
+    records[0]["document"]["computed"]["reversibility"]["restore"] = json!("exact");
+    records[1]["undo"] = json!({"action_type": "release", "window_until": null});
+    let mut decision = records[0].clone();
+    decision["document"]["action_type"] = json!("release");
+    decision["sequence"] = json!(3);
+    decision["decision"] = json!("undo-candidate");
+    decision["recorded"] = json!("2026-12-20T00:00:08Z");
+    decision["cost"] = json!({"tokens": 3, "seconds": 1});
+    records.push(decision);
+    records.push(json!({
+        "sequence": 4, "event": "undone", "decision": "e-candidate",
+        "undo_decision": "undo-candidate", "by": null, "recorded": "2026-12-20T00:00:09Z",
+        "result": "applied", "verified": true
+    }));
+
+    let replay = report(&input.to_string());
+    assert_eq!(
+        replay["runs"][1]["cost"],
+        json!({
+            "tokens": 43, "seconds": 5, "cost_records": 3, "missing_cost_records": 1,
+            "properties_held": 1, "tokens_per_property_held": null, "seconds_per_property_held": null
+        })
+    );
+    let metrics = &replay["settings_sensitivity"][0]["metrics"];
+    for measure in ["tokens_per_property_held", "seconds_per_property_held"] {
+        assert_eq!(metrics[measure]["baseline"]["available_runs"], 1);
+        assert_eq!(metrics[measure]["candidate"]["available_runs"], 0);
+        assert!(metrics[measure]["delta"].is_null());
+    }
+}
