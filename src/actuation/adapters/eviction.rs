@@ -60,13 +60,33 @@ impl Removal {
     }
 }
 
+pub struct RemovalReceipt {
+    pub at: DateTime<Utc>,
+    pub before: Vec<bool>,
+}
+
 /// The owner binds a backend to the exact identity and its disposable
-/// resources. Removal is atomic for the named attributes and returns their
-/// previous values in attribute order. Independent observations go through
-/// the sensing plane, never through this write receipt.
+/// resources. Independent verification goes through the sensing plane.
 pub trait Target {
     fn identity(&self) -> &str;
-    fn remove(&mut self, removal: Removal) -> io::Result<Vec<bool>>;
+
+    /// Commit the removal and receipt atomically for this decision. Return
+    /// the prior values in attribute order. A repeated decision must not
+    /// remove anything again.
+    fn remove(
+        &mut self,
+        removal: Removal,
+        decision: &str,
+        at: DateTime<Utc>,
+    ) -> io::Result<Vec<bool>>;
+
+    /// Read the original receipt for this identity, operation and decision.
+    /// Keep it even when a later change alters the affected attributes.
+    fn removal_receipt(
+        &mut self,
+        removal: Removal,
+        decision: &str,
+    ) -> io::Result<Option<RemovalReceipt>>;
 }
 
 pub struct Estate<T>(pub T);
@@ -99,25 +119,45 @@ impl<T: Target> LocalEstate for Estate<T> {
         let removal = self
             .removal(attempt.operation)
             .ok_or_else(|| io::Error::other("operation outside eviction scope"))?;
-        let attributes = removal.attributes();
-        let values = self.0.remove(removal)?;
-        if values.len() != attributes.len() {
-            return Err(io::Error::other("incomplete eviction receipt"));
-        }
-        Ok(Effect {
-            at: attempt.at,
-            result: ResultKind::Applied,
-            before: attributes
-                .iter()
-                .zip(values)
-                .map(|(name, value)| ((*name).into(), Value::Bool(value)))
-                .collect(),
-            after: attributes
-                .iter()
-                .map(|name| ((*name).into(), Value::Bool(false)))
-                .collect(),
-        })
+        let before = self.0.remove(removal, attempt.decision, attempt.at)?;
+        removal_effect(
+            removal,
+            RemovalReceipt {
+                at: attempt.at,
+                before,
+            },
+        )
     }
+
+    fn recover(&mut self, attempt: Attempt<'_>) -> io::Result<Option<Effect>> {
+        let removal = self
+            .removal(attempt.operation)
+            .ok_or_else(|| io::Error::other("operation outside eviction scope"))?;
+        self.0
+            .removal_receipt(removal, attempt.decision)?
+            .map(|receipt| removal_effect(removal, receipt))
+            .transpose()
+    }
+}
+
+fn removal_effect(removal: Removal, receipt: RemovalReceipt) -> io::Result<Effect> {
+    let attributes = removal.attributes();
+    if receipt.before.len() != attributes.len() {
+        return Err(io::Error::other("incomplete eviction receipt"));
+    }
+    Ok(Effect {
+        at: receipt.at,
+        result: ResultKind::Applied,
+        before: attributes
+            .iter()
+            .zip(receipt.before)
+            .map(|(name, value)| ((*name).into(), Value::Bool(value)))
+            .collect(),
+        after: attributes
+            .iter()
+            .map(|name| ((*name).into(), Value::Bool(false)))
+            .collect(),
+    })
 }
 
 #[derive(Debug, serde::Serialize)]

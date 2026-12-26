@@ -4,8 +4,8 @@ use homefield::{
     actuation::{
         ActuationError, Adapter, Capability, Operation,
         adapters::eviction::{
-            self, CHECK, CLEAR, ContainSession, Estate, EvictFoothold, Removal, RevokeCredential,
-            Target,
+            self, CHECK, CLEAR, ContainSession, Estate, EvictFoothold, Removal, RemovalReceipt,
+            RevokeCredential, Target,
         },
         dispatch::{Attempt, Dispatch, Effect, ExecutionFacts, Profile, Request},
     },
@@ -89,14 +89,7 @@ fn install_catalog(
     facts: &Facts<'_>,
     limit: u32,
 ) -> AuthorityStore {
-    let mut store = AuthorityStore::open(
-        &fixture.root,
-        OWNER,
-        [],
-        key,
-        ssh_key::PrivateKey::read_openssh_file(fixture.root.join("ledger")).unwrap(),
-    )
-    .unwrap();
+    let mut store = open_store(fixture, key);
     let mut actions = Vec::new();
     let catalog = policy::catalog(limit);
     for value in &catalog {
@@ -111,6 +104,17 @@ fn install_catalog(
         .unwrap();
     }
     store
+}
+
+fn open_store(fixture: &Fixture, key: &LedgerKey) -> AuthorityStore {
+    AuthorityStore::open(
+        &fixture.root,
+        OWNER,
+        [],
+        key,
+        ssh_key::PrivateKey::read_openssh_file(fixture.root.join("ledger")).unwrap(),
+    )
+    .unwrap()
 }
 
 fn with_witnesses<R>(
@@ -165,7 +169,7 @@ impl Case {
             &state,
             &json!({
                 "credential_enabled":true, "session_enabled":true, "public_exposure":true,
-                "foothold_present":true, "marker_present":true,
+                "foothold_present":true, "marker_present":true, "receipts":{},
             }),
         )
         .unwrap();
@@ -289,7 +293,7 @@ impl Case {
         record: &Document,
         adapter: &mut A,
     ) -> Document {
-        let issuer = LocalIssuer::new(self.key.clone(), Estate(Writer(self)), clock);
+        let issuer = LocalIssuer::new(self.key.clone(), Estate(Writer(self, false)), clock);
         let applied = self
             .dispatch(facts, Profile::Respond)
             .execute(store, &issuer, request(record), adapter)
@@ -299,6 +303,50 @@ impl Case {
         assert_eq!(applied.value()["decision"], allow(record));
         assert_eq!(applied.value()["lease_until"], Value::Null);
         applied
+    }
+
+    fn reconcile_interrupted_eviction(
+        &self,
+        mut store: AuthorityStore,
+        facts: &Facts<'_>,
+        allowed: &Document,
+    ) -> (AuthorityStore, Document) {
+        let dispatcher = self.dispatch(facts, Profile::Respond);
+        let calls_before = self.calls.get();
+        let failing = LocalIssuer::new(self.key.clone(), Estate(Writer(self, true)), clock);
+        assert_eq!(
+            dispatcher.execute(&mut store, &failing, request(allowed), &mut EvictFoothold),
+            Err(ActuationError::EffectFailed)
+        );
+        assert_eq!(self.service.store().unwrap()["marker"], false);
+        assert!(!store.records().iter().any(|record| {
+            record.value()["event"] == "carried_out" && record.value()["decision"] == allow(allowed)
+        }));
+        drop(failing);
+        drop(store);
+
+        let mut store = open_store(&self.fixture, &self.key);
+        let issuer = LocalIssuer::new(self.key.clone(), Estate(Writer(self, false)), clock);
+        assert_eq!(
+            dispatcher.execute(&mut store, &issuer, request(allowed), &mut EvictFoothold),
+            Err(ActuationError::AlreadyIssued)
+        );
+        let recovered = dispatcher
+            .reconcile::<_, EvictFoothold>(&mut store, &issuer, allow(allowed))
+            .unwrap()
+            .unwrap();
+        assert_eq!(recovered.value()["decision"], allow(allowed));
+        assert_eq!(recovered.value()["result"], "applied");
+        assert_eq!(recovered.value()["verified"], true);
+        assert_eq!(recovered.value()["lease_until"], Value::Null);
+        assert_eq!(
+            dispatcher
+                .reconcile::<_, EvictFoothold>(&mut store, &issuer, allow(allowed))
+                .unwrap(),
+            Some(recovered.clone())
+        );
+        assert_eq!(self.calls.get(), calls_before + 1);
+        (store, recovered)
     }
 
     fn check(&self, store: &mut AuthorityStore, facts: &Facts<'_>) -> Document {
@@ -324,15 +372,26 @@ impl Case {
     }
 }
 
-struct Writer<'a>(&'a Case);
+struct Writer<'a>(&'a Case, bool);
 
 impl Target for Writer<'_> {
     fn identity(&self) -> &str {
         IDENTITY
     }
 
-    fn remove(&mut self, removal: Removal) -> io::Result<Vec<bool>> {
+    fn remove(
+        &mut self,
+        removal: Removal,
+        decision: &str,
+        at: DateTime<Utc>,
+    ) -> io::Result<Vec<bool>> {
         let mut state = service::read(&self.0.state)?;
+        if state["receipts"].get(decision).is_some() {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "removal receipt exists",
+            ));
+        }
         let previous = removal
             .attributes()
             .iter()
@@ -345,9 +404,35 @@ impl Target for Writer<'_> {
         for attribute in removal.attributes() {
             state[attribute] = json!(false);
         }
+        state["receipts"][decision] = json!({
+            "attributes": removal.attributes(), "at": at, "before": previous,
+        });
         service::write(&self.0.state, &state)?;
         self.0.calls.set(self.0.calls.get() + 1);
+        if self.1 {
+            return Err(io::Error::other(
+                "fixture interrupted after committing removal",
+            ));
+        }
         Ok(previous)
+    }
+
+    fn removal_receipt(
+        &mut self,
+        removal: Removal,
+        decision: &str,
+    ) -> io::Result<Option<RemovalReceipt>> {
+        let state = service::read(&self.0.state)?;
+        let Some(receipt) = state["receipts"].get(decision) else {
+            return Ok(None);
+        };
+        if receipt["attributes"] != json!(removal.attributes()) {
+            return Err(io::Error::other("receipt is for a different removal"));
+        }
+        Ok(Some(RemovalReceipt {
+            at: serde_json::from_value(receipt["at"].clone())?,
+            before: serde_json::from_value(receipt["before"].clone())?,
+        }))
     }
 }
 
@@ -377,7 +462,7 @@ fn revoke_case(critical: bool, evidence: Evidence, expected: (&str, &str, &str, 
             .unwrap()
             .contains(&json!({"nothing_to_end":REVOKE,"forbids":"A2"}))
     );
-    let issuer = LocalIssuer::new(case.key.clone(), Estate(Writer(&case)), clock);
+    let issuer = LocalIssuer::new(case.key.clone(), Estate(Writer(&case, false)), clock);
     if expected.3 == "require_approval" {
         assert_eq!(
             case.dispatch(&facts, Profile::Respond).execute(
@@ -631,7 +716,7 @@ fn recurrence(limit: u32) {
                 .iter()
                 .any(|record| record["id"] == allow(&second))
         );
-        let issuer = LocalIssuer::new(case.key.clone(), Estate(Writer(&case)), clock);
+        let issuer = LocalIssuer::new(case.key.clone(), Estate(Writer(&case, false)), clock);
         assert_eq!(
             case.dispatch(&facts, Profile::Respond).execute(
                 &mut store,
@@ -647,7 +732,7 @@ fn recurrence(limit: u32) {
         expect(&second, "mechanical", "low", "A3", "allow");
         second
     };
-    let cleaned = case.apply(&mut store, &facts, &second, &mut EvictFoothold);
+    let (mut store, cleaned) = case.reconcile_interrupted_eviction(store, &facts, &second);
     assert_eq!(
         cleaned.value()["state_before"],
         json!({"marker_present":true})

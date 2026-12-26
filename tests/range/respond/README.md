@@ -21,6 +21,11 @@ automatic and approved paths. It claims recovery after two verified checks
 span at least two seconds following the second eviction. The recovery links
 both observations and the eviction's signed ledger records.
 
+The second eviction commits the removal and its decision receipt in one
+store update. The fixture drops the effect response at that point, then
+reopens the ledger and reconciles the receipt. The allow remains spent, and
+the recovered record retains the original state and feeds the quiet checks.
+
 The outside-notice request is graded with the shipped defaults and an explicit
 high-band grant. The only implementation in the fixture stages one file in
 the owner's local inbox with the notice decision, recurrence observation and

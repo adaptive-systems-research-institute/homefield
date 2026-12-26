@@ -20,10 +20,12 @@ pub(super) fn read(path: &Path) -> io::Result<Value> {
 }
 
 pub(super) fn write(path: &Path, state: &Value) -> io::Result<()> {
-    let mut next = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
+    let directory = path.parent().unwrap();
+    let mut next = tempfile::NamedTempFile::new_in(directory)?;
     serde_json::to_writer(&mut next, state)?;
+    next.as_file().sync_all()?;
     next.persist(path).map_err(|error| error.error)?;
-    Ok(())
+    fs::File::open(directory)?.sync_all()
 }
 
 fn token() -> String {
