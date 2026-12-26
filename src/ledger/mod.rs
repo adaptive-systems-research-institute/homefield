@@ -15,6 +15,7 @@ use ssh_key::PrivateKey;
 
 use crate::{
     authority::{
+        approvals::{approvers, replay_request},
         canonical::{document_hash, null_unrepresentable_numbers, request_hash},
         signatures::{AuthenticatedDocument, LedgerKey, SignerList},
     },
@@ -40,7 +41,7 @@ pub(crate) use verify::telemetry_records;
 pub use verify::{Checkpoint, HeadComparison, VerifiedLedger, verify_ledger};
 
 use copy::RecordCopy;
-use history::{ENDED_PASS, History};
+use history::{History, REPLAYED_PASS};
 use storage::Storage;
 
 pub(crate) const ACTION_PREVIEW_HARNESS: &str = "local-mcp-preview";
@@ -215,14 +216,29 @@ impl<'a> Ledger<'a> {
             || -> Result<Option<&'inputs Snapshot>, FormatError> { read_snapshot() };
         let read_finding =
             |id: &str| -> Option<(&'inputs Document, &'inputs str)> { read_finding(id) };
-        let mut document = if let Some(hash) = asking
-            && gate_input.checked_policy().is_ok()
-        {
-            let asked = self.history.asking(hash)?;
-            if asked["shadow"] != SHADOW {
-                return Err(invalid("asking decision has a different shadow mode"));
+        let policy_readable = gate_input.checked_policy().is_ok();
+        let ready = if let Some(hash) = asking {
+            match self.history.asking(hash) {
+                Ok(asked)
+                    if asked["shadow"] == SHADOW
+                        && self.history.ready_to_replay(hash, asked, now) =>
+                {
+                    Some((hash, asked))
+                }
+                _ if !policy_readable => None,
+                _ => {
+                    return Err(invalid(
+                        "approval pass needs an open asking decision with quorum",
+                    ));
+                }
             }
-            let approvals = self.approvals(hash, asked)?;
+        } else {
+            None
+        };
+        let mut document = if let Some((hash, asked)) = ready
+            && policy_readable
+        {
+            let approvals = self.approvals(hash, asked, now)?;
             let pass = ApprovalPass {
                 asking_decision: hash,
                 approvals: &approvals,
@@ -261,25 +277,19 @@ impl<'a> Ledger<'a> {
             }
         }
         document["request_hash"] = request_hash(&document).map_err(invalid)?.into();
-        // An advice or refusal ends a matching approval pass. Put the
-        // reference in the signed decision's reasons so restart can close the
-        // same question without adding fields to the A.9 envelope.
-        if let Some(asking) = asking
-            && matches!(string(&document["outcome"]), "advise" | "refuse")
-            && self.history.asking(asking).is_ok_and(|asked| {
-                asked["shadow"] == SHADOW && asked["request_hash"] == document["request_hash"]
-            })
-        {
-            document["reasons"]
-                .as_array_mut()
-                .expect("decision reasons")
-                .push(json!(format!("{ENDED_PASS}{asking}")));
-        }
         if let Some(provenance) = provenance {
             document["reasons"]
                 .as_array_mut()
                 .expect("decision reasons")
                 .push(json!(provenance));
+        }
+        // The signed result closes the old question in the same durable append,
+        // including when a new ask or an independent allow uses none of its votes.
+        if let Some((asking, _)) = ready {
+            document["reasons"]
+                .as_array_mut()
+                .expect("decision reasons")
+                .push(json!(format!("{REPLAYED_PASS}{asking}")));
         }
         let hash = document_hash(&document).map_err(invalid)?;
         let mut fields = json!({"document": document});
@@ -380,6 +390,10 @@ impl<'a> Ledger<'a> {
             }
             Transition::Answer(answer) => {
                 let asking = self.history.asking(string(&answer.value()["decision"]))?;
+                let answer_hash = document_hash(answer.value()).map_err(invalid)?;
+                if self.history.contains_approval(&answer_hash) {
+                    return Err(invalid("approval answer has already been recorded"));
+                }
                 self.signers()?
                     .verify_approval(answer, approvers(asking))
                     .map_err(invalid)?;
@@ -409,30 +423,57 @@ impl<'a> Ledger<'a> {
         Ok(record)
     }
 
-    fn approvals(&self, asking: &str, asked: &Value) -> io::Result<Vec<ApprovalEvidence<'_>>> {
+    pub(crate) fn review_approval(&self, asking: &str, now: DateTime<Utc>) -> io::Result<Value> {
+        let asked = self.live_asking(asking)?;
+        if now >= time(&asked["approval"]["expires"])? {
+            return Err(invalid("approval deadline has passed"));
+        }
+        Ok(json!({
+            "decision_hash": asking,
+            "decision": asked,
+            "undo": self.history.action_at(asking).map(|action| &action["reversibility"]["undo"]),
+        }))
+    }
+
+    pub(crate) fn live_asking(&self, asking: &str) -> io::Result<&Value> {
+        let asked = self.history.asking(asking)?;
+        if asked["shadow"] == true {
+            return Err(invalid("owner approval requires a live asking decision"));
+        }
+        Ok(asked)
+    }
+
+    pub(crate) fn replay_request(
+        &self,
+        asking: &str,
+        now: DateTime<Utc>,
+    ) -> io::Result<Option<Value>> {
+        let asked = self.live_asking(asking)?;
+        Ok(self
+            .history
+            .ready_to_replay(asking, asked, now)
+            .then(|| replay_request(asked)))
+    }
+
+    fn approvals(
+        &self,
+        asking: &str,
+        asked: &Value,
+        now: DateTime<Utc>,
+    ) -> io::Result<Vec<ApprovalEvidence<'_>>> {
         let mut answers = Vec::new();
-        for record in &self.history.records {
-            let value = record.value();
-            if value["event"] != "approved" || value["decision"] != asking {
-                continue;
-            }
-            let document = &value["document"];
-            if self
-                .history
-                .used_approvals
-                .contains(&document_hash(document).map_err(invalid)?)
-            {
-                continue;
-            }
+        let expires = time(&asked["approval"]["expires"])?;
+        for record in self.history.approval_answers(asking) {
+            let document = &record["document"];
             let signed = Document::from_value(document.clone(), Kind::Approval).map_err(invalid)?;
+            let recorded = time(&record["recorded"])?;
             answers.push(ApprovalEvidence {
                 document,
                 signature_verified: self
                     .signers()?
                     .verify_approval(&signed, approvers(asked))
                     .is_ok(),
-                before_asking_deadline: time(&value["recorded"])?
-                    < time(&asked["approval"]["expires"])?,
+                before_asking_deadline: recorded < expires && recorded <= now,
             });
         }
         Ok(answers)
@@ -482,14 +523,6 @@ impl<'a> Ledger<'a> {
         self.retry_record_copies();
         Ok(record)
     }
-}
-
-fn approvers(decision: &Value) -> impl Iterator<Item = &str> {
-    decision["approval"]["approvers"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
 }
 
 fn lease(decision: &Value) -> io::Result<Option<TimeDelta>> {

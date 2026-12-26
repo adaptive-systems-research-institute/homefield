@@ -168,6 +168,9 @@ fn usage() -> ExitCode {
          homefield map <dir> [inventory-export]\n       \
          homefield check <dir> [--active]\n       \
          homefield decide <dir> <request|-> [--active]\n       \
+         homefield review <dir> <decision-hash>\n       \
+         homefield answer <dir> <decision-hash> <signed-approval|->\n       \
+         homefield resume-approval <dir> <decision-hash>\n       \
          homefield activate <dir> <signed-policy> [--stage <report>] [--witnesses <request-list>]\n       \
          homefield shadow-stage <dir> <plan>\n       \
          homefield shadow-compare <dir> <report>\n       \

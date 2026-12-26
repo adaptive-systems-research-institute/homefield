@@ -571,6 +571,33 @@ impl AuthorityStore {
         Ok(self.ledger.transition(Transition::Answer(answer), now)?)
     }
 
+    pub(crate) fn review_approval(&self, asking: &str, now: DateTime<Utc>) -> io::Result<Value> {
+        self.ledger.review_approval(asking, now)
+    }
+
+    pub(crate) fn answer_for(
+        &mut self,
+        asking: &str,
+        answer: &Document,
+        now: DateTime<Utc>,
+    ) -> Result<Document, StoreError> {
+        self.ledger.live_asking(asking)?;
+        if answer.value()["decision"] != asking {
+            return Err(StoreError::Rejected(
+                "answer names a different asking decision",
+            ));
+        }
+        self.answer(answer, now)
+    }
+
+    pub(crate) fn replay_request(
+        &self,
+        asking: &str,
+        now: DateTime<Utc>,
+    ) -> io::Result<Option<Value>> {
+        self.ledger.replay_request(asking, now)
+    }
+
     fn current_signers(&self) -> Result<&SignerList, StoreError> {
         let document = self
             .state

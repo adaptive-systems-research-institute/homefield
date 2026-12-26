@@ -115,6 +115,39 @@ or YAML list of A.8 requests whose targets and facts match those controls in
 the latest imported inventory. Homefield uses the requests to check the
 candidate policy. It never submits them for execution.
 
+## Review an approval request
+
+When an active decision returns `require_approval`, use the top-level
+`decision` hash from its evidence record. Review shows the action and its
+arguments, the cited findings available locally, the declared undo action,
+and the asking band's approvers, quorum and deadline.
+
+```sh
+homefield review "$state" "$asking" > "$demo/review.json"
+```
+
+After reviewing those details, use the review's hashes in an A.8 answer.
+Set `answer` to `approve` or `reject` and `decided` to the time of the
+answer in UTC. The one-owner installation uses `person:owner`.
+
+```sh
+jq --arg time "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '{
+    kind: "approval", spec: "adf/0.1",
+    decision: .decision_hash, request_hash: .decision.request_hash,
+    approver: "person:owner", answer: "approve", decided: $time
+}' "$demo/review.json" > "$demo/answer.json"
+sign_adf "$demo/answer.json" > "$demo/signed-answer.json"
+homefield answer "$state" "$asking" "$demo/signed-answer.json"
+```
+
+The result includes the stored answer. When the asking quorum arrives,
+`replay` holds the new decision under current policy and facts. An A1
+allow lists the approvals it counted and its execution window. A rejection
+closes the request. If the process stops after recording the quorum,
+`homefield resume-approval "$state" "$asking"` records the replay from
+the existing answers. Both commands return ledger evidence and perform
+no estate actions.
+
 ## Stage a change
 
 Choose one mapped asset and prepare a JSON or YAML plan. Supply the exact
