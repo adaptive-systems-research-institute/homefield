@@ -6,7 +6,10 @@ use chrono::{DateTime, Utc};
 
 use crate::{
     actuation::{ActuationError, Adapter, Capability, Operation},
-    authority::{signatures::LedgerKey, store::AuthorityStore},
+    authority::{
+        signatures::LedgerKey,
+        store::{AuthorityStore, ExecutionAllow},
+    },
 };
 
 use ActuationError::{
@@ -37,7 +40,8 @@ struct State<E> {
 /// An owner-controlled issuer for a local estate. A single lock orders effects
 /// against revocation and issuer loss. Before applying an effect, it checks
 /// that the allow still matches effective signed policy. Revocation prevents
-/// an effect that has yet to start. An operation already committed is governed by its lifecycle.
+/// an effect that has yet to start. An operation already committed is governed
+/// by its lifecycle.
 pub struct LocalIssuer<E> {
     estate_ledger: LedgerKey,
     state: Mutex<State<E>>,
@@ -91,10 +95,23 @@ impl<E: LocalEstate> LocalIssuer<E> {
             return Err(Unavailable);
         }
         state.last_time = Some(now);
-        // Retire spent entries only when an expired allow can never be
-        // admitted again by this issuer, even after clock rollback.
-        state.claims.retain(|_, claim| now < claim.expires_at);
         Ok(now)
+    }
+
+    fn confirm_window(
+        &self,
+        state: &mut State<E>,
+        expires_at: DateTime<Utc>,
+        next_policy_change: Option<DateTime<Utc>>,
+    ) -> Result<(), ActuationError> {
+        let now = self.time(state)?;
+        if now >= expires_at {
+            return Err(Expired);
+        }
+        if next_policy_change.is_some_and(|change| now >= change) {
+            return Err(Unauthorized);
+        }
+        Ok(())
     }
 
     /// Issue just in time and keep the capability in one adapter invocation.
@@ -108,7 +125,14 @@ impl<E: LocalEstate> LocalIssuer<E> {
     ) -> Result<(), ActuationError> {
         let mut state = self.state.lock().map_err(|_| Unavailable)?;
         let now = self.time(&mut state)?;
-        let (allow, action) = store
+        // Retire spent entries only when an expired allow can never be
+        // admitted again by this issuer, even after clock rollback.
+        state.claims.retain(|_, claim| now < claim.expires_at);
+        let ExecutionAllow {
+            decision: allow,
+            action,
+            next_policy_change,
+        } = store
             .execution_allow(&self.estate_ledger, decision, now)
             .ok_or(Unauthorized)?;
         let decided: DateTime<Utc> = allow["decided"]
@@ -138,9 +162,7 @@ impl<E: LocalEstate> LocalIssuer<E> {
         if scope.action_type != A::ACTION_TYPE || !state.estate.accepts(scope) {
             return Err(ScopeMismatch);
         }
-        if self.time(&mut state)? >= expires_at {
-            return Err(Expired);
-        }
+        self.confirm_window(&mut state, expires_at, next_policy_change)?;
         if state.claims.contains_key(decision) {
             return Err(AlreadyIssued);
         }
@@ -192,9 +214,10 @@ impl<E: LocalEstate> LocalIssuer<E> {
         claim.pending = false;
         // The adapter may have waited while a grant expired. Holding the
         // issuer lock orders this check and the effect with revocation.
-        store
+        let allow = store
             .execution_allow(&self.estate_ledger, decision, now)
             .ok_or(Unauthorized)?;
+        self.confirm_window(&mut state, expires_at, allow.next_policy_change)?;
         state.estate.apply(scope).map_err(|_| EffectFailed)
     }
 }

@@ -32,6 +32,28 @@ const ATTRIBUTION: Attribution<'static> = Attribution {
     seconds: 0,
 };
 
+struct TestClock {
+    at: DateTime<Utc>,
+    advance_after_read: Option<DateTime<Utc>>,
+}
+
+impl TestClock {
+    fn new(at: DateTime<Utc>) -> Self {
+        Self {
+            at,
+            advance_after_read: None,
+        }
+    }
+
+    fn read(&mut self) -> DateTime<Utc> {
+        let at = self.at;
+        if let Some(next) = self.advance_after_read.take() {
+            self.at = next;
+        }
+        at
+    }
+}
+
 #[derive(Default)]
 struct Estate {
     effects: Mutex<Vec<String>>,
@@ -250,14 +272,14 @@ fn disposable_issuer_binds_and_tears_down_one_effect_per_signed_allow() {
         request,
         rechecks: BTreeMap::new(),
     };
-    let time = Arc::new(Mutex::new(start));
-    let set_time = |at| *time.lock().unwrap() = at;
+    let time = Arc::new(Mutex::new(TestClock::new(start)));
+    let set_time = |at| time.lock().unwrap().at = at;
     let issuer_clock = Arc::clone(&time);
     let estate = Arc::new(Estate::default());
     let issuer = LocalIssuer::new(
         ledger_key(&fixture),
         Backend(Arc::clone(&estate)),
-        move || *issuer_clock.lock().unwrap(),
+        move || issuer_clock.lock().unwrap().read(),
     );
     let mut adapter = Probe::<false>::default();
     let mut alternate = Probe::<true>::default();
@@ -434,7 +456,7 @@ fn disposable_issuer_binds_and_tears_down_one_effect_per_signed_allow() {
             &store,
             hash(&late),
             &mut Probe::<false> {
-                before_effect: Some(&|| set_time(limit)),
+                before_effect: Some(&|| time.lock().unwrap().advance_after_read = Some(limit)),
                 ..Default::default()
             }
         ),
@@ -538,13 +560,31 @@ fn pending_capability_checks_authority_at_grant_expiry() {
             .unwrap()
             .policy_digest()
     );
-    let time = Arc::new(Mutex::new(expires - Duration::nanoseconds(1)));
+    let time = Arc::new(Mutex::new(TestClock::new(
+        expires - Duration::nanoseconds(1),
+    )));
     let issuer_clock = Arc::clone(&time);
     let estate = Arc::new(Estate::default());
+    let issuance_clock = Mutex::new(TestClock {
+        at: expires - Duration::nanoseconds(1),
+        advance_after_read: Some(expires),
+    });
+    let expiring_issuer = LocalIssuer::new(
+        ledger_key(&fixture),
+        Backend(Arc::clone(&estate)),
+        move || issuance_clock.lock().unwrap().read(),
+    );
+    let mut adapter = Probe::<false>::default();
+    assert_eq!(
+        expiring_issuer.dispatch(&store, hash(&delayed), &mut adapter),
+        Err(ActuationError::Unauthorized)
+    );
+    assert_eq!(adapter.calls, 0);
+
     let issuer = LocalIssuer::new(
         ledger_key(&fixture),
         Backend(Arc::clone(&estate)),
-        move || *issuer_clock.lock().unwrap(),
+        move || issuer_clock.lock().unwrap().read(),
     );
     issuer
         .dispatch(&store, hash(&timely), &mut Probe::<false>::default())
@@ -554,7 +594,7 @@ fn pending_capability_checks_authority_at_grant_expiry() {
             &store,
             hash(&delayed),
             &mut Probe::<false> {
-                before_effect: Some(&|| *time.lock().unwrap() = expires),
+                before_effect: Some(&|| time.lock().unwrap().advance_after_read = Some(expires)),
                 ..Default::default()
             },
         ),

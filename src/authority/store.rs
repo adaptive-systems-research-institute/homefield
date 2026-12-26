@@ -81,6 +81,12 @@ pub enum GrantSubmission {
     Activated(Box<ActivationReceipt>),
 }
 
+pub(crate) struct ExecutionAllow<'a> {
+    pub(crate) decision: &'a Value,
+    pub(crate) action: &'a Value,
+    pub(crate) next_policy_change: Option<DateTime<Utc>>,
+}
+
 pub struct PolicyRequest<'a> {
     pub now: DateTime<Utc>,
     pub request: RequestInput<'a>,
@@ -487,34 +493,45 @@ impl AuthorityStore {
     }
 
     /// Resolve a recorded, outstanding allow against the current signed
-    /// projection. Issuance cannot reuse an allow across a policy change.
+    /// projection and report when that projection can change with time.
     pub(crate) fn execution_allow(
         &self,
         estate_ledger: &LedgerKey,
         decision: &str,
         now: DateTime<Utc>,
-    ) -> Option<(&Value, &Value)> {
+    ) -> Option<ExecutionAllow<'_>> {
         if !self.ledger_key.matches(estate_ledger) {
             return None;
         }
         let allow = self.ledger.execution_allow(decision).ok()?;
-        if allow["policy_digest"] != self.policy_digest(now).ok()? {
+        let (digest, next_policy_change) = self.policy_digest_and_deadline(now).ok()?;
+        if allow["policy_digest"] != digest {
             return None;
         }
         let action = self.version(Kind::ActionType, allow["action_type"].as_str()?)?;
-        (action.value()["changes_state"] == true).then_some((allow, action.value()))
+        (action.value()["changes_state"] == true).then_some(ExecutionAllow {
+            decision: allow,
+            action: action.value(),
+            next_policy_change,
+        })
     }
 
     pub(crate) fn policy_digest(&self, now: DateTime<Utc>) -> Result<String, PolicyUnavailable> {
+        Ok(self.policy_digest_and_deadline(now)?.0)
+    }
+
+    fn policy_digest_and_deadline(
+        &self,
+        now: DateTime<Utc>,
+    ) -> Result<(String, Option<DateTime<Utc>>), PolicyUnavailable> {
         self.current_signers()
             .map_err(|_| PolicyUnavailable::Signers)?;
         let now = policy_time(now);
         let inputs = self.inputs(now, false)?;
-        Ok(
+        let projection =
             compiler::project(&inputs.revision(self.state.generation).inputs, now, &[])
-                .map_err(PolicyUnavailable::Compilation)?
-                .digest,
-        )
+                .map_err(PolicyUnavailable::Compilation)?;
+        Ok((projection.digest, projection.next_change))
     }
 
     pub(crate) fn record_shadow<'inputs, 'estate: 'inputs>(
