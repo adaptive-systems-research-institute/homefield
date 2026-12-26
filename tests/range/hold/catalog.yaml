@@ -1,67 +1,88 @@
+- kind: finding_class
+  spec: adf/0.1
+  id: host.intrusion
+  subject: [host]
+  producers:
+    - {id: "rule:edr-behavior", deterministic: false}
+    - {id: "agent:proxy-reader", deterministic: false}
+  replaces: null
+  signatures: []
+
+- kind: finding_class
+  spec: adf/0.1
+  id: malware.known_hash
+  subject: [host]
+  producers:
+    - {id: "check:known-bad-hash", deterministic: true}
+  replaces: null
+  signatures: []
+
 - kind: action_type
   spec: adf/0.1
-  id: unblock_ip
+  id: release_host
   verb: allow
-  target: ip_address
-  arguments: {where: asset}
+  target: host
+  arguments: {}
   function: isolate
-  technique: Inbound Traffic Filtering
-  preconditions: ['resource has address && resource.address.isInRange(ip("192.0.2.0/24"))']
-  effect: Remove the rule for the leased address at the named service.
+  technique: Network Isolation
+  preconditions: [resource.isolation_supported]
+  effect: Restore workload access on the host.
   changes_state: true
   reversibility:
     restore: none
     persistence: until_undone
     undo: null
-    undo_effort: procedure
+    undo_effort: automatic
     undo_window: none
     tested_on: []
   preparation: []
   disruption: none
   destroys_value: false
   no_value_for: []
-  loss_while_in_force: None.
+  loss_while_in_force: ""
   residue: []
   reach: target
   reach_count: null
-  verification: '!resource.blocked'
+  verification: resource.reconnected
   unverifiable: null
   lease: none
-  rate_limit: 30
+  rate_limit: 20
   fallback: null
   on_adf_failure: hold
+  lock: A1
   replaces: null
   signatures: []
+
 - kind: action_type
   spec: adf/0.1
-  id: block_ip
-  verb: deny
-  target: ip_address
-  arguments: {where: asset}
+  id: isolate_host
+  verb: contain
+  target: host
+  arguments: {}
   function: isolate
-  technique: Inbound Traffic Filtering
-  preconditions: ['resource has address && resource.address.isInRange(ip("192.0.2.0/24"))']
-  effect: Deny service requests from the selected address.
+  technique: Network Isolation
+  preconditions: [resource.isolation_supported]
+  effect: The host can reach only the management network.
   changes_state: true
   reversibility:
     restore: exact
     persistence: until_undone
-    undo: unblock_ip
+    undo: release_host
     undo_effort: automatic
-    undo_window: 20m
-    tested_on: [ip_address, outside_address]
+    undo_window: none
+    tested_on: [workstation, server]
   preparation: []
-  disruption: outside
+  disruption: one
   destroys_value: false
   no_value_for: []
-  loss_while_in_force: The address cannot reach the service.
-  residue: [warning]
+  loss_while_in_force: Every service the host provides is unreachable.
+  residue: []
   reach: dependents
   reach_count: null
-  verification: resource.blocked
+  verification: resource.isolated
   unverifiable: null
-  lease: 10m
-  rate_limit: 30
+  lease: 1h
+  rate_limit: 20
   fallback: null
   on_adf_failure: hold
   replaces: null

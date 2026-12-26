@@ -2,6 +2,7 @@
 
 pub mod adapters;
 pub mod dispatch;
+pub mod host;
 pub mod leases;
 
 use std::fmt;
