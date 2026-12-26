@@ -38,6 +38,8 @@ mod hold_range;
 mod live_limits;
 #[path = "range/map.rs"]
 mod range_map;
+#[path = "range/restore/mod.rs"]
+mod restore_range;
 
 struct Fixture {
     directory: tempfile::TempDir,
