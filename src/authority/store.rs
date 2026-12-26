@@ -751,7 +751,7 @@ fn timestamp(time: DateTime<Utc>) -> String {
     time.to_rfc3339_opts(SecondsFormat::Secs, true)
 }
 
-fn policy_time(time: DateTime<Utc>) -> DateTime<Utc> {
+pub(crate) fn policy_time(time: DateTime<Utc>) -> DateTime<Utc> {
     // B.5 policy instants have second precision, including on replay.
     DateTime::from_timestamp(time.timestamp(), 0).expect("valid UTC instant")
 }

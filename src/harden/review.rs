@@ -7,10 +7,10 @@ use serde_json::{Value, json};
 use crate::{
     authority::{
         canonical::{document_hash, request_hash},
-        store::{AuthorityStore, PolicyRequest},
+        store::{AuthorityStore, PolicyRequest, policy_time},
     },
     estate::snapshot::Snapshot,
-    formats::{Document, Kind},
+    formats::{Document, FormatError, Kind, Problem},
     gate::{
         decide::{RequestInput, RuntimeSnapshot},
         facts::FactSchema,
@@ -90,10 +90,14 @@ impl Registry {
         context: ReviewContext<'_>,
         undo_hourly_count: Option<u64>,
     ) -> io::Result<ReviewBundle<'a>> {
+        let context = ReviewContext {
+            now: policy_time(context.now),
+            ..context
+        };
         self.verify(prepared, context.current)?;
         let (action_version, undo_version) = versions(store, &prepared.artifact)?;
         let undo = request(prepared, true, &context);
-        let after = snapshot(prepared, &prepared.artifact.after, &context)?;
+        let after = OnceCell::new();
         let policy = store.compile_shadow(context.schema, context.now, &[]);
         let undo_preview = store.record_shadow(
             GateRequest {
@@ -110,7 +114,11 @@ impl Registry {
                 asking: None,
             },
             context.attribution,
-            || Ok(Some(&after)),
+            || {
+                read_snapshot(&after, || {
+                    snapshot(prepared, &prepared.artifact.after, &context)
+                })
+            },
             |_| None,
             None,
         )?;
@@ -287,20 +295,6 @@ fn decide(
         .expect("property producer");
     // Use the gate's normal lazy estate access after policy, request and pause.
     let observed = OnceCell::new();
-    let observe = || {
-        observed
-            .get_or_init(|| snapshot(prepared, context.current, &context))
-            .as_ref()
-            .map(Some)
-            .map_err(|error| {
-                crate::formats::FormatError::new(
-                    Some(Kind::Asset),
-                    "",
-                    crate::formats::Problem::Invalid,
-                    error.to_string(),
-                )
-            })
-    };
     store.decide(
         context.schema,
         PolicyRequest {
@@ -310,7 +304,20 @@ fn decide(
             asking,
         },
         context.attribution,
-        observe,
+        || read_snapshot(&observed, || snapshot(prepared, context.current, &context)),
         |id| (finding.value()["id"] == id).then_some((&finding, producer)),
     )
+}
+
+fn read_snapshot(
+    observed: &OnceCell<io::Result<Snapshot>>,
+    observe: impl FnOnce() -> io::Result<Snapshot>,
+) -> Result<Option<&Snapshot>, FormatError> {
+    observed
+        .get_or_init(observe)
+        .as_ref()
+        .map(Some)
+        .map_err(|error| {
+            FormatError::new(Some(Kind::Asset), "", Problem::Invalid, error.to_string())
+        })
 }

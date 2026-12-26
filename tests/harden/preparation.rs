@@ -1,10 +1,12 @@
+use std::{cell::Cell, io};
+
 use super::{
     AuthorityStore, DateTime, Document, Duration, EstateStore, Fixture, LedgerKey, OsStr,
     RuntimeSnapshot, SecondsFormat, SystemTime, Utc, Value, documents, fact_schema, fs, harness,
     json, parsed, sha256, success, value,
 };
 use homefield::{
-    authority::canonical::request_hash,
+    authority::canonical::{document_hash, request_hash},
     estate::snapshot::Snapshot,
     formats::Kind,
     harden::{Preparation, PreparationOutcome, ProposedFix, Registry, ReviewContext, Routing},
@@ -217,15 +219,43 @@ fn harden_stages_repairs_and_undo_then_rechecks_exact_owner_approval() {
             rechecks: &rechecks,
         },
     };
+    let observations = Cell::new(0);
+    let unavailable = |_: &str| {
+        observations.set(observations.get() + 1);
+        Err(io::Error::other("observation unavailable"))
+    };
+    let paused = || ReviewContext {
+        observe: &unavailable,
+        ..context(&original, at(0), true)
+    };
     let advice = registry
-        .review(
-            &prepared,
-            &mut store,
-            context(&original, at(0), true),
-            Some(0),
-        )
+        .review(&prepared, &mut store, paused(), Some(0))
         .unwrap();
     assert_eq!(advice.routing, Routing::Advice);
+    let paused_review = serde_json::to_value(&advice).unwrap();
+    assert_eq!(paused_review["decision"]["outcome"], "advise");
+    assert_eq!(paused_review["undo_preview"]["outcome"], "advise");
+    assert_eq!(observations.get(), 0);
+
+    let defaults = store.version(Kind::Defaults, "").unwrap();
+    let digest = document_hash(defaults.value()).unwrap();
+    let path = fixture
+        .root
+        .join("documents")
+        .join(format!("{}.json", &digest[7..]));
+    let defaults_bytes = fs::read(&path).unwrap();
+    fs::remove_file(&path).unwrap();
+    let refusal = registry.review(&prepared, &mut store, paused(), Some(0));
+    fs::write(path, defaults_bytes).unwrap();
+    let refusal = refusal.unwrap();
+    assert_eq!(refusal.routing, Routing::Withheld);
+    let refused_review = serde_json::to_value(refusal).unwrap();
+    assert_eq!(refused_review["decision"]["refusal"], "policy_unreadable");
+    assert_eq!(
+        refused_review["undo_preview"]["refusal"],
+        "policy_unreadable"
+    );
+    assert_eq!(observations.get(), 0);
     assert!(
         registry
             .finish_review(
@@ -246,7 +276,7 @@ fn harden_stages_repairs_and_undo_then_rechecks_exact_owner_approval() {
         .review(
             &prepared,
             &mut store,
-            context(&original, at(0), false),
+            context(&original, at(0) + Duration::milliseconds(500), false),
             Some(0),
         )
         .unwrap();
@@ -271,6 +301,7 @@ fn harden_stages_repairs_and_undo_then_rechecks_exact_owner_approval() {
     );
     assert_eq!(review["undo_preview"]["action_type"], UNDO);
     assert_eq!(review["undo_preview"]["shadow"], true);
+    assert_eq!(review["undo_preview"]["decided"], ask["decided"]);
     assert_eq!(review["undo_preview"]["computed"]["band"], "high");
     assert_ne!(
         review["undo_preview"]["computed"]["band"],
