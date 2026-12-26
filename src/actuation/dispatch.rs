@@ -55,6 +55,16 @@ impl Profile {
 pub trait ExecutionFacts {
     fn runtime(&self, now: DateTime<Utc>) -> RuntimeSnapshot<'_>;
     fn snapshot(&self, now: DateTime<Utc>) -> Result<Option<Snapshot>, FormatError>;
+    /// Observe this operation independently of the effect receipt. A scoped
+    /// observation can represent an address that has no inventory asset.
+    fn effect_snapshot(
+        &self,
+        _target: &str,
+        _arguments: &Value,
+        now: DateTime<Utc>,
+    ) -> Result<Option<Snapshot>, FormatError> {
+        self.snapshot(now)
+    }
     fn finding(&self, _id: &str) -> Option<(&Document, &str)> {
         None
     }
@@ -305,7 +315,12 @@ impl Dispatch<'_> {
         {
             return Err(Unavailable);
         }
-        let snapshot = self.facts.snapshot(now).ok().flatten();
+        let target = text(&authority.decision["target"]);
+        let snapshot = self
+            .facts
+            .effect_snapshot(target, &authority.decision["arguments"], now)
+            .ok()
+            .flatten();
         claim.state = ClaimState::Observed {
             at: effect.at,
             before: effect.before,
@@ -316,7 +331,7 @@ impl Dispatch<'_> {
                     self.schema,
                     Some(&authority.action),
                     snapshot.as_ref(),
-                    text(&authority.decision["target"]),
+                    target,
                     now,
                 ),
             },
@@ -400,6 +415,7 @@ impl<'a> Authorization<'a> {
             adapter: A::ID,
             action_type: A::ACTION_TYPE,
             verb: text(&self.action["verb"]),
+            requested_target: text(&self.decision["target"]),
             target: self.decision["computed"]["target"]
                 .as_str()
                 .unwrap_or_else(|| text(&self.decision["target"])),

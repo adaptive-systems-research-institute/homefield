@@ -1,5 +1,6 @@
 //! The adapter receives a borrowed capability for one typed operation.
 
+pub mod adapters;
 pub mod dispatch;
 pub mod host;
 pub mod leases;
@@ -15,6 +16,7 @@ pub struct Operation<'a> {
     pub adapter: &'a str,
     pub action_type: &'a str,
     pub verb: &'a str,
+    pub requested_target: &'a str,
     pub target: &'a str,
     pub arguments: &'a Value,
 }

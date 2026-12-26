@@ -53,12 +53,14 @@ pub struct LeaseNotice {
 
 /// The inverse bound to the original activation and allow. The adapter may
 /// restore only the named attributes and must leave all unrelated values alone.
+#[derive(Clone, Copy)]
 pub struct ExpiryUndo<'a> {
     pub decision: &'a str,
     /// The typed request target and the stable target resolved at authorization.
     pub requested_target: &'a str,
     pub target: &'a str,
     pub action_type: &'a str,
+    pub verb: Option<&'a str>,
     pub arguments: &'a Value,
     pub expected: &'a Map<String, Value>,
     pub restore: &'a Map<String, Value>,
@@ -72,18 +74,14 @@ pub enum UndoAttempt {
 pub trait LeaseTarget {
     /// Return the values of the named attributes. Report known absence as
     /// null and return an error when the target cannot be read.
-    fn read(
-        &mut self,
-        target: &str,
-        attributes: &Map<String, Value>,
-    ) -> io::Result<Map<String, Value>>;
+    fn read(&mut self, undo: ExpiryUndo<'_>) -> io::Result<Map<String, Value>>;
 
     /// Compare and restore as one target-side operation. A changed value
     /// wins even if the change occurred after the worker's initial read.
     fn undo_if_unchanged(&mut self, undo: ExpiryUndo<'_>) -> io::Result<UndoAttempt>;
 
     /// Read fresh facts for verification after an attempted undo.
-    fn observe(&mut self, target: &str, now: DateTime<Utc>) -> io::Result<Snapshot>;
+    fn observe(&mut self, undo: ExpiryUndo<'_>, now: DateTime<Utc>) -> io::Result<Snapshot>;
 }
 
 pub struct Reconciliation {
@@ -148,7 +146,7 @@ fn attempt(
     now: DateTime<Utc>,
 ) -> End {
     let undo = expiry.undo;
-    let observed = adapter.read(undo.target, undo.expected).ok();
+    let observed = adapter.read(undo).ok();
     match ExpiryState::compare(undo.expected, observed.as_ref()) {
         ExpiryState::Changed => return End::Left,
         ExpiryState::Unreadable => return End::UNREADABLE,
@@ -172,7 +170,7 @@ fn attempt(
             verification: verify(
                 schema,
                 Some(undo_type),
-                adapter.observe(target, now).ok().as_ref(),
+                adapter.observe(undo, now).ok().as_ref(),
                 target,
                 now,
             ),

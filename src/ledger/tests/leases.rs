@@ -174,7 +174,7 @@ impl Target {
 }
 
 impl LeaseTarget for Target {
-    fn read(&mut self, _: &str, _: &Map<String, Value>) -> io::Result<Map<String, Value>> {
+    fn read(&mut self, _: ExpiryUndo<'_>) -> io::Result<Map<String, Value>> {
         if self.unreadable {
             return Err(io::Error::other("target unavailable"));
         }
@@ -200,7 +200,7 @@ impl LeaseTarget for Target {
         Ok(UndoAttempt::Executed(ResultKind::Applied))
     }
 
-    fn observe(&mut self, _: &str, now: DateTime<Utc>) -> io::Result<Snapshot> {
+    fn observe(&mut self, _: ExpiryUndo<'_>, now: DateTime<Utc>) -> io::Result<Snapshot> {
         Ok(self.snapshot(now))
     }
 }

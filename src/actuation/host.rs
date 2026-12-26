@@ -90,14 +90,10 @@ impl<T: HostTarget> LocalEstate for HostEstate<T> {
 }
 
 impl<T: HostTarget> LeaseTarget for HostEstate<T> {
-    fn read(
-        &mut self,
-        target: &str,
-        attributes: &Map<String, Value>,
-    ) -> io::Result<Map<String, Value>> {
-        if target != self.0.subject()
-            || attributes.len() != 1
-            || !attributes.contains_key(WORKLOAD_ACCESS)
+    fn read(&mut self, undo: ExpiryUndo<'_>) -> io::Result<Map<String, Value>> {
+        if undo.target != self.0.subject()
+            || undo.expected.len() != 1
+            || !undo.expected.contains_key(WORKLOAD_ACCESS)
         {
             return Err(io::Error::other("attributes outside host isolation scope"));
         }
@@ -122,8 +118,8 @@ impl<T: HostTarget> LeaseTarget for HostEstate<T> {
         }
     }
 
-    fn observe(&mut self, target: &str, now: DateTime<Utc>) -> io::Result<Snapshot> {
-        if target != self.0.subject() {
+    fn observe(&mut self, undo: ExpiryUndo<'_>, now: DateTime<Utc>) -> io::Result<Snapshot> {
+        if undo.target != self.0.subject() {
             return Err(io::Error::other("target outside host isolation scope"));
         }
         self.0.observe(now)
