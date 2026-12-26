@@ -50,6 +50,14 @@ impl Lifecycle<'_> {
             .and_then(|end| end.parse().ok())
     }
 
+    fn can_confirm(&self, now: DateTime<Utc>) -> bool {
+        self.in_force
+            && self.end.is_none()
+            && self.lease["event"] != "confirmed"
+            && time(&self.execution["recorded"]).is_ok_and(|start| now >= start)
+            && self.lease_until().is_none_or(|end| now < end)
+    }
+
     fn due(&self, now: DateTime<Utc>) -> bool {
         self.in_force && !self.expiry_recorded && self.lease_until().is_some_and(|end| now >= end)
     }
@@ -139,7 +147,9 @@ impl Ledger<'_> {
         now: DateTime<Utc>,
     ) -> io::Result<Document> {
         self.check_person(by)?;
-        self.open_lease(allow, now)?;
+        if !self.lifecycle(allow)?.can_confirm(now) {
+            return Err(invalid("action cannot be confirmed at this time"));
+        }
         self.transition(Transition::Confirmed { allow, by }, now)
     }
 
@@ -152,7 +162,11 @@ impl Ledger<'_> {
         now: DateTime<Utc>,
     ) -> io::Result<Document> {
         self.check_person(by)?;
-        let prior = self.open_lease(allow, now)?;
+        let action = self.lifecycle(allow)?;
+        let prior = action
+            .lease_until()
+            .filter(|_| action.can_confirm(now))
+            .ok_or_else(|| invalid("action has no open lease"))?;
         let lease_until = add_duration(prior, duration)?;
         if lease_until <= prior {
             return Err(invalid("extension must increase the lease"));
@@ -255,12 +269,11 @@ impl Ledger<'_> {
                 .or_else(|| time(&lifecycle.execution["undo"]["window_until"]).ok());
             let kind = if lifecycle.end.is_some() {
                 NoticeKind::EndNeedsAttention
-            } else if lifecycle.lease["event"] != "confirmed"
+            } else if lifecycle.can_confirm(now)
                 && effect
                     .and_then(|effect| effect.prompt_at)
                     .is_some_and(|prompt| now >= prompt)
                 && window_until.is_some_and(|end| now <= end)
-                && lifecycle.lease_until().is_none_or(|end| now < end)
             {
                 NoticeKind::ConfirmOrUndo
             } else {
@@ -419,15 +432,6 @@ impl Ledger<'_> {
         } else {
             Err(invalid("lease change needs a known person"))
         }
-    }
-
-    fn open_lease(&self, allow: &str, now: DateTime<Utc>) -> io::Result<DateTime<Utc>> {
-        let action = self.lifecycle(allow)?;
-        action
-            .lease_until()
-            .filter(|&end| action.in_force && action.end.is_none() && now < end)
-            .filter(|_| time(&action.execution["recorded"]).is_ok_and(|start| now >= start))
-            .ok_or_else(|| invalid("action has no open lease"))
     }
 }
 

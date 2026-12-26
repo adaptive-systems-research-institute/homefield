@@ -276,6 +276,11 @@ fn confirmed_extended_and_intervening_ends_have_independent_evidence() {
         timestamp(executed + minutes(30))
     );
     assert!(ledger.extend_lease(&extended, OWNER, "", executed).is_err());
+    assert!(
+        ledger
+            .confirm_lease(&extended, OWNER, executed + minutes(30))
+            .is_err()
+    );
 
     let mut adapter = Target::applied();
     assert!(
@@ -303,6 +308,58 @@ fn confirmed_extended_and_intervening_ends_have_independent_evidence() {
     assert_eq!(adapter.calls, 1);
     assert!(ledger.lease_status(&confirmed).unwrap().in_force);
     assert!(!ledger.lease_status(&extended).unwrap().in_force);
+}
+
+#[test]
+fn finite_undo_window_can_be_confirmed_without_a_lease() {
+    let dir = directory();
+    let signers = signers();
+    let fixture = fixture("15m", "none", Some("!resource.blocked"));
+    let mut ledger = ledger(dir.path(), &signers, &fixture);
+    let allowed = allow(&mut ledger, &signers, &fixture, "A3");
+    let executed = apply(&mut ledger, &allowed);
+    let notices = ledger.lease_notices(executed).unwrap();
+    assert_eq!(notices.len(), 1);
+    assert_eq!(notices[0].decision, allowed);
+    assert_eq!(notices[0].kind, NoticeKind::ConfirmOrUndo);
+    assert!(
+        ledger
+            .extend_lease(&allowed, OWNER, "20m", executed)
+            .is_err()
+    );
+    assert!(
+        ledger
+            .confirm_lease(&allowed, OWNER, executed - TimeDelta::seconds(1))
+            .is_err()
+    );
+
+    let event = ledger.confirm_lease(&allowed, OWNER, executed).unwrap();
+    assert_eq!(event.value()["event"], "confirmed");
+    assert_eq!(event.value()["decision"], allowed);
+    assert_eq!(event.value()["by"], OWNER);
+    assert!(event.value()["lease_until"].is_null());
+    drop(ledger);
+
+    let mut ledger = Ledger::open(dir.path(), &signers, key(2)).unwrap();
+    let status = ledger.lease_status(&allowed).unwrap();
+    assert!(status.in_force);
+    assert!(status.lease_until.is_none());
+    assert_eq!(status.undo_window_until, Some(executed + minutes(15)));
+    assert!(ledger.lease_notices(executed).unwrap().is_empty());
+    assert!(ledger.confirm_lease(&allowed, OWNER, executed).is_err());
+    let mut adapter = Target::applied();
+    assert!(
+        leases::reconcile(
+            &mut ledger,
+            &mut adapter,
+            &fixture.schema,
+            executed + minutes(16)
+        )
+        .unwrap()
+        .ends
+        .is_empty()
+    );
+    assert_eq!(adapter.calls, 0);
 }
 
 #[test]
