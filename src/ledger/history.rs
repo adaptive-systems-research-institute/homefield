@@ -11,6 +11,7 @@ use crate::{
         approvals::{approvers, quorum},
         canonical::{document_hash, request_hash},
         deadlines::{fallback_of, fallback_request, notice},
+        limits,
     },
     formats::Document,
 };
@@ -40,6 +41,8 @@ pub(super) struct History {
     expirations: BTreeMap<String, usize>,
     fallbacks: BTreeMap<String, usize>,
     fallback_questions: BTreeSet<String>,
+    invalidated: BTreeSet<String>,
+    last_pause: Option<usize>,
     pub used_approvals: BTreeSet<String>,
 }
 
@@ -157,6 +160,39 @@ impl History {
             .collect()
     }
 
+    pub(super) fn rate_notices(&self, person: &str) -> Vec<Value> {
+        let mut approvals = &Value::Null;
+        let mut rate_restrictions = BTreeSet::new();
+        self.records
+            .iter()
+            .map(Document::value)
+            .filter_map(|record| {
+                let document = &record["document"];
+                match string(&record["event"]) {
+                    "activated" if document["kind"] == "defaults" => {
+                        approvals = &document["approval"];
+                    }
+                    "restricted" if document["restricts"]["rate_limit"].is_object() => {
+                        rate_restrictions.insert(string(&document["id"]));
+                    }
+                    "decided" => {
+                        let notice =
+                            limits::notice(record, approvals, |id| rate_restrictions.contains(id))?;
+                        if notice["approvers"]
+                            .as_array()?
+                            .iter()
+                            .any(|id| id == person)
+                        {
+                            return Some(notice);
+                        }
+                    }
+                    _ => {}
+                }
+                None
+            })
+            .collect()
+    }
+
     pub(super) fn asking(&self, hash: &str) -> io::Result<&Value> {
         let record = self
             .decisions
@@ -175,6 +211,12 @@ impl History {
 
     pub(super) fn contains_approval(&self, hash: &str) -> bool {
         self.approvals.contains_key(hash)
+    }
+
+    pub(super) fn approval(&self, hash: &str) -> Option<&Value> {
+        self.approvals
+            .get(hash)
+            .map(|&index| self.records[index].value())
     }
 
     pub(super) fn approval_answers<'a>(&'a self, asking: &str) -> impl Iterator<Item = &'a Value> {
@@ -219,6 +261,65 @@ impl History {
         Ok(decision)
     }
 
+    fn invalidated(&self, hash: &str, index: usize) -> bool {
+        self.last_pause.is_some_and(|pause| index < pause) || self.invalidated.contains(hash)
+    }
+
+    pub(super) fn pending_allow(&self, hash: &str, now: DateTime<Utc>) -> io::Result<&Value> {
+        let decision = self.check_execution(hash)?;
+        if self.invalidated(hash, self.decisions[hash]) {
+            return Err(invalid("allow was invalidated"));
+        }
+        if now < time(&decision["decided"])? || now >= time(&decision["valid_until"])? {
+            return Err(invalid("allow is outside its execution window"));
+        }
+        Ok(decision)
+    }
+
+    /// Count each decision hash once. A result takes precedence over the
+    /// reservation, including when an earlier effect is reconciled after pause.
+    pub(super) fn hourly_count(
+        &self,
+        action: &str,
+        now: DateTime<Utc>,
+        excluding: Option<&str>,
+    ) -> Option<u64> {
+        let mut count: u64 = 0;
+        for (hash, &index) in &self.decisions {
+            let decision = &self.records[index].value()["document"];
+            if decision["action_type"] != action
+                || decision["outcome"] != "allow"
+                || decision["shadow"] != false
+                || Some(hash.as_str()) == excluding
+            {
+                continue;
+            }
+            let counted = if let Some(&result) = self.results.get(hash) {
+                let result = self.records[result].value();
+                // For leased executions, the lease end also retains the
+                // occurrence time of records written by older versions.
+                let executed =
+                    if result["event"] == "carried_out" && !result["lease_until"].is_null() {
+                        time(&result["lease_until"])
+                            .ok()?
+                            .checked_sub_signed(super::lease(decision).ok()??)?
+                    } else {
+                        time(&result["recorded"]).ok()?
+                    };
+                limits::in_hour(executed, now)?
+            } else if self.invalidated(hash, index) {
+                false
+            } else {
+                if time(&decision["decided"]).ok()? > now {
+                    return None;
+                }
+                now < time(&decision["valid_until"]).ok()?
+            };
+            count += u64::from(counted);
+        }
+        Some(count)
+    }
+
     pub(super) fn execution(&self, hash: &str) -> io::Result<&Value> {
         self.results
             .get(hash)
@@ -249,6 +350,16 @@ impl History {
                     return Err(invalid("embedded request does not match its hash"));
                 }
                 self.check_counted_approvals(document)?;
+                if let Some(allow) = limits::invalidated_allow(document) {
+                    let original = self.pending_allow(allow, time(&document["decided"])?)?;
+                    if document["shadow"] != false
+                        || !matches!(string(&document["outcome"]), "advise" | "refuse")
+                        || document["request_hash"] != original["request_hash"]
+                        || document["requested_by"] != original["requested_by"]
+                    {
+                        return Err(invalid("invalid recheck evidence for live allow"));
+                    }
+                }
                 if let Some(parent) = fallback_of(document) {
                     let expected = self.pending_fallback(parent).ok_or_else(|| {
                         invalid("fallback needs an expired primary with pending work")
@@ -415,6 +526,9 @@ impl History {
                 let decision = &value["document"];
                 self.decisions.insert(hash.to_owned(), index);
                 self.ids.insert(string(&decision["id"]).to_owned());
+                if let Some(allow) = limits::invalidated_allow(decision) {
+                    self.invalidated.insert(allow.to_owned());
+                }
                 if let Some((hash, _)) = replayed_pass(decision) {
                     self.closed_questions.insert(hash.to_owned());
                 }
@@ -451,6 +565,9 @@ impl History {
             }
             "rejected" => {
                 self.closed_questions.insert(hash.to_owned());
+            }
+            "restricted" if value["document"]["restricts"]["pause_switch"] == true => {
+                self.last_pause = Some(index);
             }
             _ => {}
         }

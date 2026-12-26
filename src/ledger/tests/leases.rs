@@ -80,17 +80,31 @@ fn allow_signed(
     for band in ["low", "moderate"] {
         defaults["matrix"][band]["mechanical"] = level.into();
     }
-    let policy = fixture.policy_signed::<false>(signers, defaults, None, now(), &sign);
+    let at = ledger
+        .records()
+        .last()
+        .map_or_else(now, |record| time(&record.value()["recorded"]).unwrap());
+    let policy = fixture.policy_signed::<false>(signers, defaults, None, at, &sign);
     let request = &fixture.input["request"];
-    let mut input = fixture.input(&policy, request);
-    let first = fixture.decide(ledger, fixture.input(&policy, request));
+    let input = || GateRequest {
+        now: at,
+        ..fixture.input(&policy, request)
+    };
+    let first = fixture.decide(ledger, input());
     let record = if level == "A1" {
-        let approval = sign(approval_fields(&first, "approve"));
+        let mut fields = approval_fields(&first, "approve");
+        fields["decided"] = timestamp(at).into();
+        let approval = sign(fields);
         ledger
-            .transition(Transition::Answer(&approval), now())
+            .transition(Transition::Answer(&approval), at)
             .unwrap();
-        input.asking = Some(decision_hash(&first));
-        fixture.decide(ledger, input)
+        fixture.decide(
+            ledger,
+            GateRequest {
+                asking: Some(decision_hash(&first)),
+                ..input()
+            },
+        )
     } else {
         first
     };
@@ -366,20 +380,6 @@ fn pause(ledger: &mut Ledger<'_>, now: DateTime<Utc>) {
         .unwrap();
 }
 
-fn consumed(ledger: &Ledger<'_>) -> usize {
-    // These are the durable execution inputs to the rolling count. A
-    // separately allowed undo consumes its allow via an undone record.
-    ledger
-        .records()
-        .iter()
-        .map(Document::value)
-        .filter(|record| {
-            record["event"] == "carried_out"
-                || (record["event"] == "undone" && record["undo_decision"].is_string())
-        })
-        .count()
-}
-
 #[test]
 fn expiry_with_pause_and_overdue_restart_uses_original_allow_without_counting() {
     let dir = directory();
@@ -390,8 +390,15 @@ fn expiry_with_pause_and_overdue_restart_uses_original_allow_without_counting() 
     let executed = apply(&mut ledger, &original);
     pause(&mut ledger, executed);
     let prior = ledger.records().len();
-    let count = consumed(&ledger);
     let expiry = executed + minutes(11);
+    assert_eq!(
+        ledger.history.hourly_count("block_ip", expiry, None),
+        Some(1)
+    );
+    assert_eq!(
+        ledger.history.hourly_count("unblock_ip", expiry, None),
+        Some(0)
+    );
     drop(ledger);
     let mut adapter = Target::applied();
     let mut ledger = Ledger::open(dir.path(), &signers, key(2)).unwrap();
@@ -404,7 +411,14 @@ fn expiry_with_pause_and_overdue_restart_uses_original_allow_without_counting() 
     assert!(!ledger.lease_status(&original).unwrap().in_force);
     assert_eq!(adapter.calls, 1);
     assert_eq!(ledger.records().len(), prior + 1);
-    assert_eq!(consumed(&ledger), count);
+    assert_eq!(
+        ledger.history.hourly_count("block_ip", expiry, None),
+        Some(1)
+    );
+    assert_eq!(
+        ledger.history.hourly_count("unblock_ip", expiry, None),
+        Some(0)
+    );
     assert_eq!(ledger.unresolved().count(), 0);
     drop(ledger);
     let mut ledger = Ledger::open(dir.path(), &signers, key(2)).unwrap();
@@ -431,11 +445,12 @@ fn requested_undo_is_a_separately_graded_execution() {
     let mut input = fixture.input(&policy, &request);
     input.now = at;
     let prior = ledger.records().len();
-    let count = consumed(&ledger);
+    assert_eq!(ledger.history.hourly_count("unblock_ip", at, None), Some(0));
     let undo = fixture.decide(&mut ledger, input);
     assert_eq!(undo.value()["document"]["outcome"], "allow");
     assert_eq!(undo.value()["document"]["action_type"], "unblock_ip");
     assert_eq!(ledger.unresolved().count(), 1);
+    assert_eq!(ledger.history.hourly_count("unblock_ip", at, None), Some(1));
     let mut target = Target::applied();
     target.values.insert("blocked".into(), json!(false));
     let end = ledger
@@ -455,7 +470,8 @@ fn requested_undo_is_a_separately_graded_execution() {
     assert!(end.value()["by"].is_null());
     assert_eq!(ledger.unresolved().count(), 0);
     assert_eq!(ledger.records().len(), prior + 2);
-    assert_eq!(consumed(&ledger), count + 1);
+    assert_eq!(ledger.history.hourly_count("block_ip", at, None), Some(1));
+    assert_eq!(ledger.history.hourly_count("unblock_ip", at, None), Some(1));
     assert_eq!(target.calls, 0);
     assert!(
         leases::reconcile(&mut ledger, &mut target, &fixture.schema, at + minutes(10))

@@ -22,6 +22,7 @@ use super::{storage::Fault, *};
 
 mod approvals;
 mod leases;
+mod limits;
 mod verification;
 
 const NOW: &str = "2026-12-12T14:31:09Z";
@@ -788,7 +789,7 @@ fn all_transitions_round_trip_and_link_to_durable_authority() {
     assert_eq!(expired.value()["decision"], decision_hash(&unanswered));
 
     let allow = decision_hash(&allowed);
-    let effect_at = now() + TimeDelta::seconds(1);
+    let effect_at = now();
     let carried = ledger
         .record_execution(allow, &ATTRIBUTION, execution(effect_at), effect_at)
         .unwrap();
@@ -874,6 +875,12 @@ fn all_transitions_round_trip_and_link_to_durable_authority() {
     assert_eq!(by_request.value()["decision"], original);
     assert!(by_request.value()["by"].is_null());
     assert_eq!(by_request.value()["undo_decision"], decision_hash(&undo));
+    assert_eq!(
+        ledger
+            .history
+            .hourly_count("unblock_ip", effect_at + TimeDelta::minutes(5), None),
+        Some(1)
+    );
 
     let values_set = json!({"blocked": true});
     let values_set = values_set.as_object().unwrap();

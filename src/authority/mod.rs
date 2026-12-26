@@ -2,6 +2,7 @@
 
 pub(crate) mod approvals;
 pub(crate) mod deadlines;
+pub(crate) mod limits;
 
 pub mod candidate;
 pub mod canonical;
