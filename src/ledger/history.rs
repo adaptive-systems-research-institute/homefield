@@ -76,6 +76,10 @@ impl History {
         self.catalog_action_at(index, action)
     }
 
+    pub(super) fn related_action_at(&self, decision: &str, action: &str) -> Option<&Value> {
+        self.catalog_action_at(*self.decisions.get(decision)?, action)
+    }
+
     fn catalog_action_at(&self, index: usize, action: &str) -> Option<&Value> {
         self.records[..index].iter().rev().find_map(|record| {
             let value = record.value();

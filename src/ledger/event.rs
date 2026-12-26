@@ -1,6 +1,7 @@
 use std::io;
 
 use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::{authority::signatures::AuthenticatedDocument, formats::Document};
@@ -30,27 +31,27 @@ impl Attribution<'_> {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 pub enum Verification {
     Holds,
     Fails,
     Unverifiable,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 pub enum ResultKind {
     Applied,
     Failed,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 pub struct Outcome {
     pub result: ResultKind,
     pub verification: Verification,
 }
 
 impl Outcome {
-    fn fields(self) -> Value {
+    pub(crate) fn fields(self) -> Value {
         json!({
             "result": match self.result {
                 ResultKind::Applied => "applied",
@@ -122,6 +123,9 @@ impl ExpiryState {
     pub fn compare(values_set: &Map<String, Value>, observed: Option<&Map<String, Value>>) -> Self {
         match observed {
             None => Self::Unreadable,
+            Some(observed) if values_set.keys().any(|key| !observed.contains_key(key)) => {
+                Self::Unreadable
+            }
             Some(observed)
                 if values_set
                     .iter()
@@ -136,6 +140,7 @@ impl ExpiryState {
 
 #[derive(Clone, Copy, Debug)]
 pub enum UndoBy<'a> {
+    Condition,
     Person(&'a str),
     Decision(&'a str),
 }
@@ -229,6 +234,7 @@ impl Transition<'_> {
             Self::Undone { allow, by, outcome } => {
                 let mut fields = outcome.fields();
                 let (person, decision) = match by {
+                    UndoBy::Condition => (Value::Null, Value::Null),
                     UndoBy::Person(person) => (json!(person), Value::Null),
                     UndoBy::Decision(decision) => (Value::Null, json!(decision)),
                 };
