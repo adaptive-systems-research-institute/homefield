@@ -6,7 +6,9 @@ use std::{
 use super::*;
 
 const CRASH_CODE: i32 = 73;
-const CHILD_TEST: &str = "credential_broker::dispatch::dispatch_crash_child";
+const LOCAL_TEST: &str =
+    "credential_broker::dispatch::crash_reconciliation_uses_observed_receipts_without_reissuing";
+const RANGE_TEST: &str = "credential_broker::dispatch::range_dispatch_atomic";
 const PHASES: [&str; 8] = [
     "before_claim",
     "after_claim",
@@ -270,12 +272,8 @@ fn request<'a>(allow: &'a Document, undo_of: Option<&'a str>) -> Request<'a> {
     }
 }
 
-#[test]
-fn dispatch_crash_child() {
-    let Some(state) = std::env::var_os("HOMEFIELD_DISPATCH_CRASH_FIXTURE") else {
-        return;
-    };
-    let state: Value = serde_json::from_slice(&fs::read(state).unwrap()).unwrap();
+fn dispatch_crash_child(fixture: &Path) -> ! {
+    let state: Value = serde_json::from_slice(&fs::read(fixture).unwrap()).unwrap();
     let root = Path::new(state["root"].as_str().unwrap());
     let phase = state["phase"].as_str().unwrap();
     let now = state["now"].as_str().unwrap().parse().unwrap();
@@ -308,6 +306,17 @@ fn dispatch_crash_child() {
 
 #[test]
 fn crash_reconciliation_uses_observed_receipts_without_reissuing() {
+    crash_reconciliation(LOCAL_TEST, false);
+}
+
+fn crash_reconciliation(test: &str, ignored: bool) {
+    if let Some(path) = std::env::var_os("HOMEFIELD_DISPATCH_CRASH_FIXTURE") {
+        dispatch_crash_child(Path::new(&path));
+    }
+    // The disconnected guest launches /case by absolute path and its test
+    // root has no procfs. Use that path for the child as well.
+    let executable = PathBuf::from(std::env::args_os().next().unwrap());
+    assert!(executable.is_absolute());
     let fixture = Fixture::new();
     let (decisions, now) = prepared(&fixture);
     let crash_input = fixture.directory.path().join("crash.json");
@@ -339,8 +348,12 @@ fn crash_reconciliation_uses_observed_receipts_without_reissuing() {
                 .to_string(),
         )
         .unwrap();
-        let output = Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", CHILD_TEST, "--nocapture"])
+        let mut child = Command::new(&executable);
+        child.args(["--exact", test, "--nocapture"]);
+        if ignored {
+            child.arg("--ignored");
+        }
+        let output = child
             .env("HOMEFIELD_DISPATCH_CRASH_FIXTURE", &crash_input)
             .output()
             .unwrap();
@@ -431,7 +444,7 @@ fn crash_reconciliation_uses_observed_receipts_without_reissuing() {
 #[test]
 #[ignore = "requires a fresh disconnected range admission"]
 fn range_dispatch_atomic() {
-    crash_reconciliation_uses_observed_receipts_without_reissuing();
+    crash_reconciliation(RANGE_TEST, true);
 }
 
 #[test]
