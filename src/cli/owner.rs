@@ -59,6 +59,8 @@ pub(super) fn dispatch(command: &OsStr, args: &[std::ffi::OsString]) -> Option<C
             answer_approval(root, asking.as_os_str(), Some(answer))
         }
         ("resume-approval", [root, asking]) => answer_approval(root, asking.as_os_str(), None),
+        ("expire-approvals", [root]) => expire_approvals(root),
+        ("approval-notices", [root, person]) => approval_notices(root, person.as_os_str()),
         ("grant", [root, signed, options @ ..]) => {
             let (statement, witness) = file_option(options, "--witnesses");
             match statement {
@@ -282,7 +284,7 @@ fn decide(root: &Path, request: &Path, active: bool) -> CliResult<()> {
             policy,
             Some(&estate),
             RequestInput::Yaml(&request),
-            None,
+            DecisionPass::First,
             now,
             None,
         )?
@@ -300,7 +302,7 @@ fn decide(root: &Path, request: &Path, active: bool) -> CliResult<()> {
             policy,
             Some(&estate),
             RequestInput::Yaml(&request),
-            None,
+            DecisionPass::First,
             now,
             None,
         )?
@@ -361,7 +363,7 @@ fn answer_approval(root: &Path, asking: &OsStr, path: Option<&Path>) -> CliResul
             policy,
             estate.as_ref(),
             RequestInput::Decoded(&request),
-            Some(asking),
+            DecisionPass::Approval(asking),
             now,
             Some(&findings),
         )?)
@@ -375,12 +377,58 @@ fn answer_approval(root: &Path, asking: &OsStr, path: Option<&Path>) -> CliResul
     Ok(())
 }
 
+fn expire_approvals(root: &Path) -> CliResult<()> {
+    let installation = Installation::read(root)?;
+    let mut authority = installation.open_store()?;
+    let now = now();
+    let work = authority.deadline_work(now);
+    let schema = first_estate::fact_schema()?;
+    let estate = installation.estate().ok();
+    let findings = Findings::view(root, false);
+    let mut fallbacks = Vec::new();
+    for asking in &work {
+        if let Some(request) = authority.expire_approval(asking, now)? {
+            let policy = authority.compile(&schema, now);
+            let decision = record_decision(
+                &mut authority,
+                policy,
+                estate.as_ref(),
+                RequestInput::Decoded(&request),
+                DecisionPass::Fallback(asking),
+                now,
+                Some(&findings),
+            )?;
+            fallbacks.push(decision);
+        }
+    }
+    print_json(&json!({
+        "processed": work,
+        "fallback_decisions": fallbacks.iter().map(Document::value).collect::<Vec<_>>(),
+    }));
+    Ok(())
+}
+
+fn approval_notices(root: &Path, person: &OsStr) -> CliResult<()> {
+    let person = person
+        .to_str()
+        .ok_or_else(|| invalid("expected an approver ID"))?;
+    let authority = Installation::read(root)?.open_store()?;
+    print_json(&json!(authority.deadline_notices(person)));
+    Ok(())
+}
+
+enum DecisionPass<'a> {
+    First,
+    Approval(&'a str),
+    Fallback(&'a str),
+}
+
 fn record_decision<const SHADOW: bool>(
     authority: &mut AuthorityStore,
     compiled: Result<CompiledPolicy<'_, SHADOW>, PolicyUnavailable>,
     estate: Option<&EstateStore>,
     request: RequestInput<'_>,
-    asking: Option<&str>,
+    pass: DecisionPass<'_>,
     now: DateTime<Utc>,
     findings: Option<&Findings>,
 ) -> CliResult<Document> {
@@ -454,6 +502,11 @@ fn record_decision<const SHADOW: bool>(
         Ok(ref policy) => Ok(policy),
         Err(error) => Err(error),
     };
+    let (asking, fallback_of) = match pass {
+        DecisionPass::First => (None, None),
+        DecisionPass::Approval(asking) => (Some(asking), None),
+        DecisionPass::Fallback(parent) => (None, Some(parent)),
+    };
     Ok(authority.record_policy_decision(
         GateRequest {
             now,
@@ -465,6 +518,7 @@ fn record_decision<const SHADOW: bool>(
         &attribution,
         read_snapshot,
         read_finding,
+        fallback_of,
     )?)
 }
 

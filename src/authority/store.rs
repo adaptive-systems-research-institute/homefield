@@ -517,9 +517,15 @@ impl AuthorityStore {
         attribution: &Attribution<'_>,
         read_snapshot: impl FnOnce() -> Result<Option<&'estate Snapshot>, FormatError>,
         read_finding: impl FnMut(&str) -> Option<(&'estate Document, &'estate str)>,
+        fallback_of: Option<&str>,
     ) -> io::Result<Document> {
-        self.ledger
-            .decide(input, attribution, read_snapshot, read_finding)
+        if let Some(parent) = fallback_of {
+            self.ledger
+                .record_fallback(parent, input, attribution, read_snapshot, read_finding)
+        } else {
+            self.ledger
+                .decide(input, attribution, read_snapshot, read_finding)
+        }
     }
 
     /// Evaluate and record either pass using the same policy read and the current
@@ -596,6 +602,22 @@ impl AuthorityStore {
         now: DateTime<Utc>,
     ) -> io::Result<Option<Value>> {
         self.ledger.replay_request(asking, now)
+    }
+
+    pub(crate) fn deadline_work(&self, now: DateTime<Utc>) -> Vec<String> {
+        self.ledger.deadline_work(now)
+    }
+
+    pub(crate) fn expire_approval(
+        &mut self,
+        asking: &str,
+        now: DateTime<Utc>,
+    ) -> io::Result<Option<Value>> {
+        self.ledger.expire_approval(asking, now)
+    }
+
+    pub(crate) fn deadline_notices(&self, person: &str) -> Vec<Value> {
+        self.ledger.deadline_notices(person)
     }
 
     fn current_signers(&self) -> Result<&SignerList, StoreError> {

@@ -1077,3 +1077,87 @@ fn owner_reviews_and_submits_an_externally_signed_answer_for_one_decision() {
             .contains("Verified")
     );
 }
+
+#[test]
+fn owner_sweeps_deadlines_and_reads_one_durable_notice() {
+    let fixture = Fixture::new();
+    success(fixture.install(&fixture.owner));
+    let defaults = fixture.draft("defaults");
+    let mut draft = documents(&defaults);
+    draft["approval"]["low"]["deadline"] = "0s".into();
+    fs::write(defaults, draft.to_string()).unwrap();
+    let path = fixture.draft("action_type-inspect_service");
+    let mut primary = documents(&path);
+    let mut fallback = primary.clone();
+    fallback["id"] = "fallback_read".into();
+    let fallback_path = fixture.draft("action_type-fallback_read");
+    fs::write(&fallback_path, fallback.to_string()).unwrap();
+    primary["lock"] = "A1".into();
+    primary["fallback"] = "fallback_read".into();
+    fs::write(path, primary.to_string()).unwrap();
+    let first = fixture.sign_draft("signers");
+    success(fixture.use_install("bootstrap", &[first.as_os_str()]));
+    let defaults = fixture.sign_draft("defaults");
+    success(fixture.use_install("activate", &[defaults.as_os_str()]));
+
+    let fallback = fixture.sign(&fixture.owner, "person:owner", &fallback_path);
+    let at = fixture.records().last().unwrap()["recorded"]
+        .as_str()
+        .unwrap()
+        .parse::<DateTime<Utc>>()
+        .unwrap();
+    let ledger_key =
+        LedgerKey::from_openssh(&fs::read_to_string(fixture.root.join("ledger.pub")).unwrap())
+            .unwrap();
+    let mut authority = AuthorityStore::open(
+        &fixture.root,
+        "person:owner",
+        ["component:local-owner-cli".to_owned()],
+        &ledger_key,
+        ssh_key::PrivateKey::read_openssh_file(fixture.root.join("ledger")).unwrap(),
+    )
+    .unwrap();
+    authority
+        .activate_version(
+            &fact_schema().unwrap(),
+            &parsed(&documents(&fallback)),
+            at,
+            &[],
+        )
+        .unwrap();
+    drop(authority);
+
+    let primary = fixture.sign_draft("action_type-inspect_service");
+    let witnesses = fixture.draft_file(
+        "expiry-witnesses.json",
+        json!([documents(&fixture.request)]),
+    );
+    success(fixture.use_install(
+        "activate",
+        &[
+            primary.as_os_str(),
+            OsStr::new("--witnesses"),
+            witnesses.as_os_str(),
+        ],
+    ));
+
+    let ask = value(fixture.use_install(
+        "decide",
+        &[fixture.request.as_os_str(), OsStr::new("--active")],
+    ));
+    assert_eq!(ask["document"]["outcome"], "require_approval");
+    let result = value(fixture.use_install("expire-approvals", &[]));
+    assert_eq!(result["processed"], json!([ask["decision"]]));
+    let [fallback] = result["fallback_decisions"].as_array().unwrap().as_slice() else {
+        panic!("expected one fallback decision");
+    };
+    assert_eq!(fallback["document"]["action_type"], "fallback_read");
+    assert_eq!(fallback["document"]["target"], ask["document"]["target"]);
+    let repeat = value(fixture.use_install("expire-approvals", &[]));
+    assert_eq!(repeat, json!({"processed": [], "fallback_decisions": []}));
+    let notices = value(fixture.use_install("approval-notices", &[OsStr::new("person:owner")]));
+    assert_eq!(notices.as_array().unwrap().len(), 1);
+    assert_eq!(notices[0]["id"], ask["decision"]);
+    assert_eq!(notices[0]["fallback_decision"], fallback["decision"]);
+    assert!(fixture.verify(&first, fallback).contains("Verified"));
+}

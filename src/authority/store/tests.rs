@@ -17,6 +17,8 @@ use crate::{
 
 use super::*;
 
+mod deadlines;
+
 const OWNER: &str = "person:owner";
 const SECOND: &str = "person:second";
 const SUCCESSOR: &str = "person:successor";

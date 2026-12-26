@@ -1,6 +1,7 @@
 //! Canonical policy content and verification of its authority.
 
 pub(crate) mod approvals;
+pub(crate) mod deadlines;
 
 pub mod candidate;
 pub mod canonical;

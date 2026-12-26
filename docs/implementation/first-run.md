@@ -148,6 +148,17 @@ closes the request. If the process stops after recording the quorum,
 the existing answers. Both commands return ledger evidence and perform
 no estate actions.
 
+Run a deadline sweep and read the local notices for the named approver.
+The sweep closes live requests that reached their deadline below quorum.
+It evaluates each configured fallback against current policy and facts and
+records a fresh decision. Repeating the sweep after a restart recovers pending
+fallbacks. Each notice uses the original asking decision hash as its stable ID.
+
+```sh
+homefield expire-approvals "$state"
+homefield approval-notices "$state" person:owner
+```
+
 ## Stage a change
 
 Choose one mapped asset and prepare a JSON or YAML plan. Supply the exact
