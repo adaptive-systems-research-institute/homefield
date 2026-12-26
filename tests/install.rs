@@ -28,6 +28,8 @@ use serde_json::{Value, json};
 mod credential_broker;
 #[path = "harden/preparation.rs"]
 mod harden_preparation;
+#[path = "authority/limits.rs"]
+mod live_limits;
 #[path = "range/map.rs"]
 mod range_map;
 
@@ -393,6 +395,18 @@ fn one_owner_bootstraps_checks_decides_and_preserves_a_stop_on_reinstall() {
     ));
     assert_eq!(active["document"]["shadow"], false);
     assert_eq!(active["document"]["outcome"], "allow");
+    assert_eq!(active["document"]["errors"], json!([]));
+    assert!(
+        active["document"]["reasons"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|reason| !reason.as_str().unwrap().contains("hourly count"))
+    );
+    assert_eq!(
+        value(fixture.use_install("approval-notices", &[OsStr::new("person:owner")])),
+        json!([]),
+    );
     assert!(active["document"]["policy_digest"].is_string());
     assert!(active["document"]["compiled_digest"].is_string());
     assert!(
@@ -777,9 +791,7 @@ fn parsed(value: &Value) -> Document {
     parse_document(&value.to_string()).unwrap()
 }
 
-#[test]
-fn shadow_rates_follow_each_run_and_leave_the_live_history_unchanged() {
-    let fixture = Fixture::new();
+fn install_limited_action(fixture: &Fixture) -> Value {
     success(fixture.install(&fixture.owner));
     let defaults_path = fixture.draft("defaults");
     let mut defaults = documents(&defaults_path);
@@ -805,6 +817,13 @@ fn shadow_rates_follow_each_run_and_leave_the_live_history_unchanged() {
             witnesses.as_os_str(),
         ],
     ));
+    request
+}
+
+#[test]
+fn shadow_rates_follow_each_run_and_leave_the_live_history_unchanged() {
+    let fixture = Fixture::new();
+    let request = install_limited_action(&fixture);
     let active = || {
         value(fixture.use_install(
             "decide",

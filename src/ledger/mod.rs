@@ -18,10 +18,11 @@ use crate::{
         approvals::{approvers, replay_request},
         canonical::{document_hash, null_unrepresentable_numbers, request_hash},
         deadlines::FALLBACK_OF,
+        limits::{INVALIDATED_ALLOW, recheck_notice_reason},
         signatures::{AuthenticatedDocument, LedgerKey, SignerList},
     },
     estate::snapshot::Snapshot,
-    formats::{Document, FormatError, Kind},
+    formats::{Document, FormatError, Kind, decode_signing_draft},
     gate::{
         compiler::CompiledPolicy,
         decide::{
@@ -64,6 +65,11 @@ pub struct GateRequest<'a, const SHADOW: bool = false> {
     pub runtime: RuntimeSnapshot<'a>,
     /// Optional hash of the earlier asking decision. Answers come from the ledger.
     pub asking: Option<&'a str>,
+}
+
+pub struct ExecutionRecheck<'a> {
+    pub now: DateTime<Utc>,
+    pub runtime: RuntimeSnapshot<'a>,
 }
 
 /// One writer owns the directory lock. Share the service behind a mutex to
@@ -168,7 +174,7 @@ impl<'a> Ledger<'a> {
 
     pub(crate) fn execution_allow(&self, decision: &str) -> io::Result<&Value> {
         self.require_writable()?;
-        self.history.check_execution(decision)
+        self.history.reserved_allow(decision)
     }
 
     /// A durable allow without a durable result may have executed. This list
@@ -210,7 +216,7 @@ impl<'a> Ledger<'a> {
         self.require_writable()?;
         let asking = input.asking;
         let now = input.now;
-        let gate_input = DecisionInput {
+        let mut gate_input = DecisionInput {
             id: DecisionId::new(format!("d-{}", self.history.sequence())).expect("sequence ID"),
             now,
             policy: input.policy,
@@ -223,6 +229,20 @@ impl<'a> Ledger<'a> {
         let read_finding =
             |id: &str| -> Option<(&'inputs Document, &'inputs str)> { read_finding(id) };
         let policy_readable = gate_input.checked_policy().is_ok();
+        if !SHADOW && let Ok(policy) = gate_input.checked_policy() {
+            let decoded;
+            let request = match &gate_input.request {
+                RequestInput::Decoded(request) => Some(*request),
+                RequestInput::Yaml(source) => {
+                    decoded = decode_signing_draft(source).ok();
+                    decoded.as_ref()
+                }
+            };
+            gate_input.runtime.hourly_count = request
+                .and_then(|request| request["action_type"].as_str())
+                .filter(|action| policy.has_rate_limit(action))
+                .and_then(|action| self.history.hourly_count(action, now, None));
+        }
         let ready = if let Some(hash) = asking {
             match self.history.asking(hash) {
                 Ok(asked)
@@ -297,10 +317,130 @@ impl<'a> Ledger<'a> {
                 .expect("decision reasons")
                 .push(json!(format!("{REPLAYED_PASS}{asking}")));
         }
+        self.append_decision(document, attribution, now)
+    }
+
+    fn append_decision(
+        &mut self,
+        document: Value,
+        attribution: &Attribution<'_>,
+        now: DateTime<Utc>,
+    ) -> io::Result<Document> {
         let hash = document_hash(&document).map_err(invalid)?;
         let mut fields = json!({"document": document});
         attribution.add_fields(&mut fields);
         self.append("decided", hash.into(), now, fields)
+    }
+
+    /// Re-evaluate authority for the original allow with current inputs. Only
+    /// the original decision can authorize the effect and occupy the slot.
+    pub(crate) fn recheck_allow<'inputs>(
+        &mut self,
+        allow: &str,
+        policy: Result<&CompiledPolicy<'_>, PolicyUnavailable>,
+        input: ExecutionRecheck<'_>,
+        attribution: &Attribution<'_>,
+        read_snapshot: impl FnOnce() -> Result<Option<&'inputs Snapshot>, FormatError>,
+        mut read_finding: impl FnMut(&str) -> Option<(&'inputs Document, &'inputs str)>,
+    ) -> io::Result<bool> {
+        self.require_writable()?;
+        let ExecutionRecheck { now, mut runtime } = input;
+        let original = self.history.pending_allow(allow, now)?;
+        let action = string(&original["action_type"]);
+        let request = replay_request(original);
+        runtime.hourly_count = policy
+            .as_ref()
+            .ok()
+            .filter(|policy| policy.has_rate_limit(action))
+            .and_then(|_| self.history.hourly_count(action, now, Some(allow)));
+        let gate_input = DecisionInput {
+            id: DecisionId::new(format!("d-{}", self.history.sequence())).expect("sequence ID"),
+            now,
+            policy,
+            request: RequestInput::Decoded(&request),
+            runtime,
+        };
+        let checked_policy = gate_input.checked_policy().ok();
+        let action_unchanged = checked_policy
+            .and_then(|policy| policy.catalog().action(action))
+            .is_some_and(|current| {
+                self.history.action_at(allow) == Some(current.document().value())
+            });
+        let read_snapshot = || -> Result<Option<&Snapshot>, FormatError> { read_snapshot() };
+        let read_finding = |id: &str| -> Option<(&Document, &str)> { read_finding(id) };
+        let mut evidence = Vec::new();
+        let mut asking = None;
+        if checked_policy.is_some() {
+            for hash in original["approvals"]
+                .as_array()
+                .expect("validated approval hashes")
+            {
+                let record = self
+                    .history
+                    .approval(string(hash))
+                    .expect("verified ledger approval");
+                let asked = string(&record["decision"]);
+                asking = Some(asked);
+                evidence.push(self.approval_evidence(
+                    record,
+                    self.history.decision(asked)?,
+                    now,
+                )?);
+            }
+        }
+        let mut current = if let Some(asked) = asking {
+            decide::decide_with_approvals(
+                gate_input,
+                ApprovalPass {
+                    asking_decision: asked,
+                    approvals: &evidence,
+                },
+                read_snapshot,
+                read_finding,
+            )
+        } else {
+            decide::decide(gate_input, read_snapshot, read_finding)
+        };
+        if current["outcome"] == "allow"
+            && action_unchanged
+            && current["computed"]["target"] == original["computed"]["target"]
+            && match string(&original["autonomy"]) {
+                "A1" => current["autonomy"] == "A1",
+                "A2" => matches!(string(&current["autonomy"]), "A2" | "A3"),
+                "A3" => current["autonomy"] == "A3",
+                _ => false,
+            }
+        {
+            return Ok(true);
+        }
+
+        // Persist a failed recheck without issuing new authority or a new
+        // approval question. The signed decision terminates the reservation.
+        if matches!(string(&current["outcome"]), "allow" | "require_approval") {
+            if let Some(reason) = recheck_notice_reason(&current, |id| {
+                checked_policy
+                    .is_some_and(|policy| policy.rate_limit(&format!("restriction:{id}")).is_some())
+            }) {
+                current["reasons"]
+                    .as_array_mut()
+                    .expect("gate decision reasons")
+                    .push(reason.into());
+            }
+            for field in ["computed", "autonomy", "lease", "approval", "valid_until"] {
+                current[field] = Value::Null;
+            }
+            for field in ["approvals", "raised_by", "lowered_by"] {
+                current[field] = json!([]);
+            }
+            current["outcome"] = json!("refuse");
+            current["refusal"] = json!("error");
+        }
+        current["reasons"]
+            .as_array_mut()
+            .expect("gate decision reasons")
+            .push(json!(format!("{INVALIDATED_ALLOW}{allow}")));
+        self.append_decision(current, attribution, now)?;
+        Ok(false)
     }
 
     /// The live adapter receives an allow only after the decision is durable.
@@ -331,11 +471,8 @@ impl<'a> Ledger<'a> {
         effect: impl FnOnce(&Value) -> io::Result<Execution>,
     ) -> io::Result<()> {
         self.require_writable()?;
-        let decision = self.history.check_execution(hash)?;
         let starts = clock();
-        if starts < time(&decision["decided"])? || starts >= time(&decision["valid_until"])? {
-            return Err(invalid("allow is outside its execution window"));
-        }
+        let decision = self.history.pending_allow(hash, starts)?;
         lease(decision)?;
         let execution = effect(decision)?;
         self.record_execution(hash, attribution, execution, clock())
@@ -375,7 +512,9 @@ impl<'a> Ledger<'a> {
             })
             .transpose()?;
         let fields = execution.fields(lease_until, attribution)?;
-        self.append("carried_out", allow.into(), recorded, fields)
+        // A.9 has one event timestamp. For an execution it marks when the
+        // effect was attempted, even when reconciliation commits it later.
+        self.append("carried_out", allow.into(), executed, fields)
     }
 
     /// Commit evidence of a transition. Policy callers must commit the record
@@ -506,6 +645,10 @@ impl<'a> Ledger<'a> {
         self.history.deadline_notices(person)
     }
 
+    pub(crate) fn rate_notices(&self, person: &str) -> Vec<Value> {
+        self.history.rate_notices(person)
+    }
+
     fn approvals(
         &self,
         asking: &str,
@@ -513,21 +656,30 @@ impl<'a> Ledger<'a> {
         now: DateTime<Utc>,
     ) -> io::Result<Vec<ApprovalEvidence<'_>>> {
         let mut answers = Vec::new();
-        let expires = time(&asked["approval"]["expires"])?;
         for record in self.history.approval_answers(asking) {
-            let document = &record["document"];
-            let signed = Document::from_value(document.clone(), Kind::Approval).map_err(invalid)?;
-            let recorded = time(&record["recorded"])?;
-            answers.push(ApprovalEvidence {
-                document,
-                signature_verified: self
-                    .signers()?
-                    .verify_approval(&signed, approvers(asked))
-                    .is_ok(),
-                before_asking_deadline: recorded < expires && recorded <= now,
-            });
+            answers.push(self.approval_evidence(record, asked, now)?);
         }
         Ok(answers)
+    }
+
+    fn approval_evidence<'record>(
+        &self,
+        record: &'record Value,
+        asked: &Value,
+        now: DateTime<Utc>,
+    ) -> io::Result<ApprovalEvidence<'record>> {
+        let document = &record["document"];
+        let signed = Document::from_value(document.clone(), Kind::Approval).map_err(invalid)?;
+        let recorded = time(&record["recorded"])?;
+        let expires = time(&asked["approval"]["expires"])?;
+        Ok(ApprovalEvidence {
+            document,
+            signature_verified: self
+                .signers()?
+                .verify_approval(&signed, approvers(asked))
+                .is_ok(),
+            before_asking_deadline: recorded < expires && recorded <= now,
+        })
     }
 
     pub(crate) fn require_writable(&self) -> io::Result<()> {

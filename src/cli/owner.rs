@@ -413,7 +413,9 @@ fn approval_notices(root: &Path, person: &OsStr) -> CliResult<()> {
         .to_str()
         .ok_or_else(|| invalid("expected an approver ID"))?;
     let authority = Installation::read(root)?.open_store()?;
-    print_json(&json!(authority.deadline_notices(person)));
+    let mut notices = authority.deadline_notices(person);
+    notices.extend(authority.rate_notices(person));
+    print_json(&json!(notices));
     Ok(())
 }
 
@@ -453,37 +455,11 @@ fn record_decision<const SHADOW: bool>(
         tokens: 0,
         seconds: 0,
     };
-    let decoded;
-    let action = match request {
-        RequestInput::Yaml(source) => {
-            decoded = decode_signing_draft(source).ok();
-            decoded
-                .as_ref()
-                .and_then(|value| value["action_type"].as_str())
-        }
-        RequestInput::Decoded(value) => value["action_type"].as_str(),
-    };
-    // Map has no execution route. A standalone shadow preview starts a
-    // fresh evaluation. The active count includes only unexpired live allows.
-    let count = authority
-        .records()
-        .iter()
-        .filter(|record| {
-            let decision = &record.value()["document"];
-            record.value()["event"] == "decided"
-                && decision["outcome"] == "allow"
-                && decision["action_type"].as_str() == action
-                && decision["shadow"] == false
-                && time(&decision["valid_until"]).is_some_and(|until| now < until)
-        })
-        .count();
     let runtime = RuntimeSnapshot {
         pause: Some(false),
-        hourly_count: if SHADOW {
-            Some(0)
-        } else {
-            u64::try_from(count).ok()
-        },
+        // Standalone shadow starts at zero. Live passes derive their count
+        // from the ledger under its writer lock.
+        hourly_count: SHADOW.then_some(0),
         ledger_writable: true,
         rechecks: &BTreeMap::new(),
     };
@@ -648,10 +624,6 @@ fn attach_signature(draft: &Path, signer: &OsStr, signature: &Path) -> CliResult
 pub(super) fn now() -> DateTime<Utc> {
     let time: DateTime<Utc> = SystemTime::now().into();
     DateTime::from_timestamp(time.timestamp(), 0).expect("current time")
-}
-
-fn time(value: &Value) -> Option<DateTime<Utc>> {
-    value.as_str()?.parse().ok()
 }
 
 pub(super) fn print_json(value: &Value) {

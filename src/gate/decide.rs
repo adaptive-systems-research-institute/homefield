@@ -65,7 +65,8 @@ impl PolicyUnavailable {
 pub struct RuntimeSnapshot<'a> {
     /// A missing switch value is unreadable.
     pub pause: Option<bool>,
-    /// Count for the requested action type in this pass's live or shadow state.
+    /// Count for pure evaluation. The live ledger replaces this field with its
+    /// serialized count. Shadow callers supply their own evaluation's count.
     pub hourly_count: Option<u64>,
     pub ledger_writable: bool,
     pub rechecks: &'a BTreeMap<String, Recheck>,

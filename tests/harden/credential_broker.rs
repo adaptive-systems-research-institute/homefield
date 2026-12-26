@@ -471,6 +471,49 @@ fn disposable_issuer_binds_and_tears_down_one_effect_per_signed_allow() {
         issuer.dispatch(&store, hash(&valid), &mut adapter),
         Err(ActuationError::Unavailable)
     );
+    let before_pause = limit + Duration::seconds(1);
+    let paused_allow = decisions.allow(&mut store, OTHER, before_pause);
+    let stop = store
+        .restrict(
+            "broker-pause",
+            json!({"pause_switch": true}),
+            "component:local-owner-cli",
+            before_pause + Duration::seconds(1),
+        )
+        .unwrap();
+    let lifted = before_pause + Duration::seconds(2);
+    let draft = fixture.draft_file(
+        "broker-lift.json",
+        json!({
+            "kind": "lift", "spec": "adf/0.1", "signatures": [],
+            "lifts": document_hash(&stop.value()["document"]).unwrap(),
+            "signed": lifted.to_rfc3339_opts(SecondsFormat::Secs, true),
+        }),
+    );
+    let signed = fixture.sign(&fixture.owner, "person:owner", &draft);
+    store
+        .lift(
+            &decisions.schema,
+            &parsed(&documents(&signed)),
+            lifted,
+            &witnesses,
+        )
+        .unwrap();
+    assert!(lifted < deadline(&paused_allow));
+    assert_eq!(
+        store
+            .compile(&decisions.schema, lifted)
+            .unwrap()
+            .policy_digest(),
+        paused_allow.value()["document"]["policy_digest"]
+            .as_str()
+            .unwrap()
+    );
+    set_time(lifted);
+    assert_eq!(
+        issuer.dispatch(&store, hash(&paused_allow), &mut adapter),
+        Err(ActuationError::Unauthorized)
+    );
     assert_eq!(*estate.effects.lock().unwrap(), [PRIMARY, OTHER]);
     assert_eq!(fs::read(&fixture.export).unwrap(), original_estate);
     assert!(
