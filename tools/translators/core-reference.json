@@ -1,0 +1,124 @@
+{
+  "spec_version": "0.1.1",
+  "spec_commit": "e748909b4c01e3f993c0ad69c86b114f488f4870fcb38e99be75fd9e69f1d93d",
+  "corpus_digest": "sha256:b5a3321e694005d513030dc824ebb55fef6cf2381c9b2498aeaedaf6b6e94ace",
+  "case_count": 26,
+  "projects": [
+    {
+      "project": "AiSOC",
+      "revision": "2400daa9e047438b7f71260556e2cbebab23a4b5",
+      "report_path": "aisoc/report.json",
+      "policy_digest": "sha256:4ced53a48131664bbf373d519a7733e84778eaa62c59a5bcb641d2ae63936695",
+      "decisions_digest": "sha256:b3cfa50aa95b7a3d3a65552c2fb339c80bc95fe30dbcbb4b43402dbc07ffdebf",
+      "evaluated": 7
+    },
+    {
+      "project": "kodeblue",
+      "revision": "0ec16f805d9420b5ae170a363d4bfd644f9c63ef",
+      "report_path": "kodeblue/shared-report.json",
+      "policy_digest": "sha256:bf168c0d492a96a486719b2c5e8b22b24e9da3d7eab8daa6766119b14c9d54bd",
+      "decisions_digest": "sha256:14b03a4e9abdb75a6f93352dba1e4c48337ca304ae2383295da8827720bc71ba",
+      "evaluated": 2
+    },
+    {
+      "project": "aegis",
+      "revision": "5d976be5328e50fe6f5f38c6681b0f7f1f21fc30",
+      "report_path": "aegis/report.json",
+      "policy_digest": "sha256:247c069f81f436aa6a4d308bee5e87ae6d683a5f56e9d4bb3abd2ac238e7473b",
+      "decisions_digest": "sha256:8d4aaad254c1ef22f3807ae004a73db9dd92ab07b0851bf95db1773a56ec1b92",
+      "evaluated": 18
+    },
+    {
+      "project": "Vigil",
+      "revision": "877f00b79ccc813893247afcea42346e586d867c",
+      "report_path": "vigil/report.json",
+      "policy_digest": "sha256:0569a341d62a3c08d69e9c9e65ecb0b5ab65c1c3584f1a79abb5d45f4e2bfe09",
+      "decisions_digest": "sha256:67a99ccb38b4863c8ffe431b466b19e5efab45b51236729437f7feebb855183c",
+      "evaluated": 5
+    },
+    {
+      "project": "Wazuh-Autopilot",
+      "revision": "07da85f90cf7696f0e4783d5302980e12b268e59",
+      "report_path": "wazuh/shared-report.json",
+      "policy_digest": "sha256:c929d0a974ee980c35636ab201655c9ccd63a4d74bde8247716ce411d0ea38f0",
+      "decisions_digest": "sha256:1b505bdac3332a2da37fdf4b903ef51b2b474aebbe70e022ff4848bf30d85158",
+      "evaluated": 21
+    }
+  ],
+  "later": {
+    "L1": {
+      "AiSOC": [
+        "earned tenant authority"
+      ],
+      "Vigil": [
+        "workflow tiers",
+        "earned tiers and automatic demotion",
+        "model-change reassessment"
+      ]
+    },
+    "L2": {
+      "Vigil": [
+        "hold following operator reversal or rejection"
+      ]
+    },
+    "L3": {
+      "AiSOC": [
+        "schedule-based tightening"
+      ],
+      "Wazuh-Autopilot": [
+        "business hours"
+      ]
+    },
+    "L4": {
+      "aegis": [
+        "requester role and origin",
+        "connector and playbook/model origin"
+      ],
+      "kodeblue": [
+        "monitor, rule and agent dispatch origin"
+      ],
+      "Vigil": [
+        "trusted run claims and initiation of a direct call or proposal"
+      ]
+    },
+    "L5": {
+      "AiSOC": [
+        "model confidence"
+      ],
+      "Wazuh-Autopilot": [
+        "confidence floor"
+      ]
+    },
+    "L7": {
+      "kodeblue": [
+        "live fleet layering and hub delegation"
+      ]
+    },
+    "L8": {
+      "kodeblue": [
+        "containment-rule proposal state, provenance and approval"
+      ]
+    },
+    "L9": {
+      "AiSOC": [
+        "suppression based on human-confirmed history"
+      ],
+      "kodeblue": [
+        "finding closure and expiring benign allow rules"
+      ],
+      "Vigil": [
+        "exception creation, case closure and dismissal"
+      ]
+    },
+    "L10": {
+      "Vigil": [
+        "approval binding to live tool definitions"
+      ]
+    },
+    "L12": {
+      "kodeblue": [
+        "standing authority bound to verified detection and extracted target"
+      ]
+    }
+  }
+}

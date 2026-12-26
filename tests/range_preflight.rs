@@ -75,6 +75,7 @@ fn requires_safety_proof(comparison: bool) {
 
     #[cfg(unix)]
     {
+        let original_sandbox = receipt["boundary"]["sandbox"].clone();
         receipt["boundary"]["sandbox"] = json!("container");
         let refused_receipt = serde_json::to_vec(&receipt).unwrap();
         fs::write(&receipt_path, &refused_receipt).unwrap();
@@ -88,6 +89,23 @@ fn requires_safety_proof(comparison: bool) {
         );
         assert_eq!(fs::read(&manifest_path).unwrap(), bytes);
         assert_eq!(fs::read(&receipt_path).unwrap(), refused_receipt);
+
+        if comparison {
+            manifest["starts_at"] = json!(now - TimeDelta::seconds(1));
+            let expired_manifest = serde_json::to_vec(&manifest).unwrap();
+            receipt["manifest_sha256"] = json!(sha256(&expired_manifest));
+            receipt["boundary"]["sandbox"] = original_sandbox;
+            fs::write(&manifest_path, expired_manifest).unwrap();
+            fs::write(&receipt_path, serde_json::to_vec(&receipt).unwrap()).unwrap();
+            let output = preflight(true);
+            assert_eq!(output.status.code(), Some(1));
+            assert!(output.stdout.is_empty());
+            assert!(
+                String::from_utf8(output.stderr)
+                    .unwrap()
+                    .contains("[written_scope]")
+            );
+        }
     }
     assert_eq!(directory.path().read_dir().unwrap().count(), 2);
 }

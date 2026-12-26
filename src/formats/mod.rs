@@ -7,7 +7,7 @@ mod schema;
 mod yaml;
 
 pub(crate) use scalars::sha256_digest;
-pub(crate) use scalars::{duration, typed_identifier, utc_second};
+pub(crate) use scalars::{duration, requester, typed_identifier, utc_second};
 pub(crate) use {scalars::identifier, schema::is_asset_field};
 
 #[cfg(test)]

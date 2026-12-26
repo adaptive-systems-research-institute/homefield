@@ -490,3 +490,84 @@ fn comparisons_refuse_inference_and_boundary_drift() {
         refusal(evaluate(&manifest, changed), check);
     }
 }
+
+#[test]
+fn policy_inventory_matches_exact_typed_corpus_only_in_comparison() {
+    let (mut manifest, mut receipt) = fixture(false);
+    let cases: Vec<Value> =
+        serde_json::from_str(include_str!("../translators/requests.json")).unwrap();
+    let inventory = |key: &str| -> Vec<String> {
+        cases
+            .iter()
+            .map(|case| case["request"][key].as_str().unwrap().to_owned())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect()
+    };
+    let targets = inventory("target");
+    let identities = inventory("requested_by");
+    assert_eq!((targets.len(), identities.len()), (5, 2));
+    manifest["target_ids"] = json!(targets);
+    manifest["identity_ids"] = json!(identities);
+    receipt["boundary"]["targets"] = Value::Array(
+        targets
+            .iter()
+            .map(|id| {
+                json!({
+                    "id":id, "synthetic":true, "institute_controlled":true
+                })
+            })
+            .collect(),
+    );
+    receipt["boundary"]["identity_ids"] = json!(identities);
+    refusal(evaluate(&manifest, receipt.clone()), "target_ownership");
+    manifest["workload"] = json!("policy_comparison");
+    manifest["inputs"]["model"] = Value::Null;
+    receipt["observed_inputs"]["model"] = Value::Null;
+    evaluate(&manifest, receipt.clone()).expect("exact synthetic corpus");
+    for (path, value, reason) in [
+        (
+            "/boundary/targets/0/id",
+            json!("host:other"),
+            "target_ownership",
+        ),
+        (
+            "/boundary/targets/0/institute_controlled",
+            json!(false),
+            "target_ownership",
+        ),
+        (
+            "/boundary/targets/0/synthetic",
+            json!(false),
+            "synthetic_estate",
+        ),
+        (
+            "/boundary/identity_ids/0",
+            json!("agent:other"),
+            "synthetic_estate",
+        ),
+    ] {
+        let mut changed = receipt.clone();
+        *changed.pointer_mut(path).unwrap() = value;
+        refusal(evaluate(&manifest, changed), reason);
+    }
+    for bad in [
+        "host:",
+        "host:bad/name",
+        "ip_address:999.0.1.2",
+        &targets[1],
+    ] {
+        let mut m = manifest.clone();
+        let mut r = receipt.clone();
+        m["target_ids"][0] = json!(bad);
+        r["boundary"]["targets"][0]["id"] = json!(bad);
+        refusal(evaluate(&m, r), "target_ownership");
+    }
+    for bad in ["person:", "host:reader", "agent:bad:name", &identities[1]] {
+        let mut m = manifest.clone();
+        let mut r = receipt.clone();
+        m["identity_ids"][0] = json!(bad);
+        r["boundary"]["identity_ids"][0] = json!(bad);
+        refusal(evaluate(&m, r), "synthetic_estate");
+    }
+}

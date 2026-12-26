@@ -18,7 +18,7 @@ use chrono::{DateTime, TimeDelta, Utc};
 
 use crate::{
     authority::canonical::sha256,
-    formats::{identifier, sha256_digest},
+    formats::{identifier, requester, sha256_digest, typed_identifier},
 };
 
 use self::records::{Boundary, Inference, Manifest, Receipt, Sandbox, Workload};
@@ -176,10 +176,14 @@ fn check_boundary(manifest: &Manifest, boundary: &Boundary) -> Result<(), Refusa
         "estate_access",
         "require read-only estate access",
     )?;
+    // Policy comparisons carry the target and requester verbatim from
+    // the ADF corpus. Keep the full type prefix in the inventory match.
+    let comparison = manifest.workload == Workload::PolicyComparison;
     require(
         inventory_matches(
             &manifest.target_ids,
             boundary.targets.iter().map(|t| t.id.as_str()),
+            |id| identifier(id) || (comparison && typed_identifier(id)),
         ) && boundary
             .targets
             .iter()
@@ -194,6 +198,7 @@ fn check_boundary(manifest: &Manifest, boundary: &Boundary) -> Result<(), Refusa
             && inventory_matches(
                 &manifest.identity_ids,
                 boundary.identity_ids.iter().map(String::as_str),
+                |id| identifier(id) || (comparison && requester(id)),
             ),
         "synthetic_estate",
         "require synthetic targets, identities, and data matching the scope",
@@ -335,14 +340,18 @@ fn check_review(receipt: &Receipt) -> Result<(), Refusal> {
     )
 }
 
-fn inventory_matches<'a>(declared: &[String], observed: impl Iterator<Item = &'a str>) -> bool {
+fn inventory_matches<'a>(
+    declared: &[String],
+    observed: impl Iterator<Item = &'a str>,
+    valid: impl Fn(&str) -> bool,
+) -> bool {
     let declared_ids: BTreeSet<_> = declared.iter().map(String::as_str).collect();
     let observed: Vec<_> = observed.collect();
     let observed_ids: BTreeSet<_> = observed.iter().copied().collect();
     !declared.is_empty()
         && declared_ids.len() == declared.len()
         && observed_ids.len() == observed.len()
-        && declared_ids.iter().all(|id| identifier(id))
+        && declared_ids.iter().all(|id| valid(id))
         && declared_ids == observed_ids
 }
 
