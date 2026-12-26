@@ -375,6 +375,7 @@ impl Ledger<'_> {
                                 requested_target: string(&original["target"]),
                                 target: target(original),
                                 action_type,
+                                verb: undo_type.and_then(|action| action["verb"].as_str()),
                                 arguments: &arguments,
                                 expected: &effect.values_set,
                                 restore: before,
