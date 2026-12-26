@@ -321,7 +321,6 @@ impl Ledger<'_> {
                                 restore: before,
                             },
                             undo_type,
-                            window_until: effect.window_until,
                         });
                         effect.expiry = Some(Attempt::Finished(end));
                         self.storage.save_effect(&allow, &effect)?;

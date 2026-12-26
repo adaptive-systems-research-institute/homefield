@@ -109,7 +109,6 @@ pub fn reconcile(
 pub(crate) struct Expiry<'a> {
     pub undo: ExpiryUndo<'a>,
     pub undo_type: Option<&'a Value>,
-    pub window_until: Option<DateTime<Utc>>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
@@ -148,9 +147,8 @@ fn attempt(
     let Some(undo_type) = expiry.undo_type else {
         return End::UNREADABLE;
     };
-    if expiry.window_until.is_some_and(|end| now > end) {
-        return End::UNREADABLE;
-    }
+    // The original allow covers expiry. The undo window schedules the
+    // operator prompt, and the adapter reports whether the inverse succeeds.
     let target = undo.target;
     let expected = undo.expected;
     match adapter.undo_if_unchanged(undo) {

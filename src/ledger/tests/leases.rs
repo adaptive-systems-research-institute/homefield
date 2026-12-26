@@ -239,7 +239,7 @@ fn add_duration_for_test(start: DateTime<Utc>, window: &str) -> DateTime<Utc> {
 fn confirmed_extended_and_intervening_ends_have_independent_evidence() {
     let dir = directory();
     let signers = signers();
-    let fixture = fixture("none", "10m", Some("!resource.blocked"));
+    let fixture = fixture("15m", "10m", Some("!resource.blocked"));
     let mut ledger = ledger(dir.path(), &signers, &fixture);
     let confirmed = allow(&mut ledger, &signers, &fixture, "A3");
     let executed = apply(&mut ledger, &confirmed);
@@ -282,6 +282,9 @@ fn confirmed_extended_and_intervening_ends_have_independent_evidence() {
     .unwrap();
     assert_eq!(sweep.ends.len(), 1);
     assert_eq!(sweep.ends[0].value()["decision"], extended);
+    assert_eq!(sweep.ends[0].value()["result"], "applied");
+    assert_eq!(sweep.ends[0].value()["verified"], true);
+    assert_eq!(adapter.calls, 1);
     assert!(ledger.lease_status(&confirmed).unwrap().in_force);
     assert!(!ledger.lease_status(&extended).unwrap().in_force);
 }
@@ -381,7 +384,7 @@ fn consumed(ledger: &Ledger<'_>) -> usize {
 fn expiry_with_pause_and_overdue_restart_uses_original_allow_without_counting() {
     let dir = directory();
     let signers = signers();
-    let fixture = fixture("45m", "10m", Some("!resource.blocked"));
+    let fixture = fixture("5m", "10m", Some("!resource.blocked"));
     let mut ledger = ledger(dir.path(), &signers, &fixture);
     let original = allow(&mut ledger, &signers, &fixture, "A3");
     let executed = apply(&mut ledger, &original);
