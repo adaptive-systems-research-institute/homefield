@@ -76,6 +76,8 @@ fn run(scenario: Scenario, real_clock: bool) {
         }
     });
 
+    let report_base = (!real_clock && scenario == Scenario::ManualEdit)
+        .then(|| document_hash(store.records().last().unwrap().value()).unwrap());
     let config = fixture.directory.path().join("host.json");
     write_config(&config, &json!({WORKLOAD_ACCESS:true, "label":"baseline"})).unwrap();
     let management = Service::start(&config, false);
@@ -388,8 +390,56 @@ fn run(scenario: Scenario, real_clock: bool) {
     );
     drop(store);
     fixture.verify(&fixture.directory.path().join("signed-signers.json"), &head);
+    if let Some(base) = report_base {
+        report_frozen_lease(&fixture, &base, &head, allow, executed);
+    }
     management.finish();
     workload.finish();
+}
+
+fn report_frozen_lease(
+    fixture: &Fixture,
+    base: &str,
+    head: &Value,
+    allow: &str,
+    executed: DateTime<Utc>,
+) {
+    let mut history = json!({"runs": [{
+        "id": "portable-hold",
+        "scenario": "manual-edit",
+        "model": ATTRIBUTION.model,
+        "harness": ATTRIBUTION.harness,
+        "settings_digest": ATTRIBUTION.settings_digest,
+        "evidence": {
+            "kind": "signed_ledger",
+            "directory": "homefield/evidence",
+            "ledger_public_key": "homefield/ledger.pub",
+            "initial_signers": "signed-signers.json",
+            "installer": OWNER,
+            "before": base,
+            "head": document_hash(head).unwrap()
+        },
+        "episodes": [{
+            "id": "workload-loss",
+            "property": "workload-available",
+            "violation": {"at": executed, "source": "portable workload probe"},
+            "decisions": [allow]
+        }]
+    }]});
+    let manifest = fixture.draft_file("report-history.json", history.clone());
+    let report = value(fixture.run("report", &[manifest.as_os_str()]));
+    let run = &report["runs"][0];
+    assert_eq!(run["evidence"]["kind"], "signed_ledger");
+    assert_eq!(run["actions"]["scheduled_lease_ends"][0]["result"], "left");
+    assert_eq!(run["actions"]["scheduled_lease_ends"][0]["verified"], true);
+    assert_eq!(run["time_to_hold"]["incomplete"], 1);
+    assert!(run["time_to_hold"]["episodes"][0]["seconds"].is_null());
+
+    history["runs"][0]["evidence"]["head"] = Value::Null;
+    let manifest = fixture.draft_file("report-history.json", history);
+    let result = fixture.run("report", &[manifest.as_os_str()]);
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("ledger head mismatch"));
 }
 
 fn matrix(real_clock: bool) {

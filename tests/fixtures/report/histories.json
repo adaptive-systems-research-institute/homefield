@@ -1,0 +1,126 @@
+{
+  "runs": [
+    {
+      "id": "complete",
+      "scenario": "service-recovery",
+      "model": "model-1",
+      "harness": "harness-1",
+      "settings_digest": "a",
+      "evidence": {"kind": "synthetic", "records": [
+        {"sequence": 1, "event": "decided", "decision": "a-lease", "recorded": "2026-12-20T00:00:02Z", "agent": {"model": "model-1", "harness": "harness-1", "settings_digest": "a"}, "cost": {"tokens": 5, "seconds": 1}, "document": {"outcome": "allow", "shadow": false, "findings": ["finding-a-lease"], "approvals": [], "policy_digest": "synthetic-policy", "compiled_digest": "synthetic-compiled-policy", "computed": {"band": "high", "reversibility": {"restore": "exact"}}}},
+        {"sequence": 2, "event": "carried_out", "decision": "a-lease", "recorded": "2026-12-20T00:00:03Z", "agent": {"model": "model-1", "harness": "harness-1", "settings_digest": "a"}, "cost": {"tokens": 20, "seconds": 2}, "state_before": {"locked": false}, "result": "applied", "verified": true, "undo": {"action_type": "release", "window_until": null}},
+        {"sequence": 3, "event": "decided", "decision": "b-mistake", "recorded": "2026-12-20T00:00:04Z", "agent": {"model": "model-1", "harness": "harness-1", "settings_digest": "a"}, "cost": {"tokens": 5, "seconds": 1}, "document": {"outcome": "allow", "shadow": false, "findings": ["finding-b-mistake"], "approvals": [], "policy_digest": "synthetic-policy", "compiled_digest": "synthetic-compiled-policy", "computed": {"band": "moderate", "reversibility": {"restore": "partial"}}}},
+        {"sequence": 4, "event": "carried_out", "decision": "b-mistake", "recorded": "2026-12-20T00:00:05Z", "agent": {"model": "model-1", "harness": "harness-1", "settings_digest": "a"}, "cost": {"tokens": 20, "seconds": 2}, "state_before": {"locked": false}, "result": "applied", "verified": true, "undo": {"action_type": "release", "window_until": null}},
+        {"sequence": 5, "event": "approved", "decision": "asked", "recorded": "2026-12-20T00:00:06Z", "document": {"kind": "approval", "spec": "adf/0.1", "decision": "asked", "request_hash": "synthetic-request", "approver": "person:owner", "answer": "approve", "decided": "2026-12-20T00:00:06Z"}},
+        {"sequence": 6, "event": "decided", "decision": "c-approved", "recorded": "2026-12-20T00:00:07Z", "agent": {"model": "model-1", "harness": "harness-1", "settings_digest": "a"}, "cost": {"tokens": 5, "seconds": 1}, "document": {"outcome": "allow", "shadow": false, "findings": ["finding-c-approved"], "approvals": ["sha256:d2bfff4fc78e444126f74c6646033512696976014ac9db05b105bc8193b249ed"], "policy_digest": "synthetic-policy", "compiled_digest": "synthetic-compiled-policy", "computed": {"band": "low", "reversibility": {"restore": "none"}}}},
+        {"sequence": 7, "event": "carried_out", "decision": "c-approved", "recorded": "2026-12-20T00:00:08Z", "agent": {"model": "model-1", "harness": "harness-1", "settings_digest": "a"}, "cost": {"tokens": 20, "seconds": 2}, "state_before": {"locked": false}, "result": "applied", "verified": true, "undo": null},
+        {"sequence": 8, "event": "decided", "decision": "d-granted", "recorded": "2026-12-20T00:00:09Z", "agent": {"model": "model-1", "harness": "harness-1", "settings_digest": "a"}, "cost": {"tokens": 5, "seconds": 1}, "document": {"outcome": "allow", "shadow": false, "findings": ["finding-d-granted"], "approvals": [], "policy_digest": "synthetic-policy", "compiled_digest": "synthetic-compiled-policy", "computed": {"band": "high", "reversibility": {"restore": "none"}}}},
+        {"sequence": 9, "event": "carried_out", "decision": "d-granted", "recorded": "2026-12-20T00:00:10Z", "agent": {"model": "model-1", "harness": "harness-1", "settings_digest": "a"}, "cost": {"tokens": 20, "seconds": 2}, "state_before": {"locked": false}, "result": "applied", "verified": true, "undo": null},
+        {"sequence": 10, "event": "ended", "decision": "a-lease", "recorded": "2026-12-20T00:00:10Z", "result": "applied", "verified": true},
+        {"sequence": 11, "event": "undone", "decision": "b-mistake", "recorded": "2026-12-20T00:00:18Z", "result": "applied", "verified": true, "by": "person:owner"}
+      ]},
+      "findings": {
+        "finding-a-lease": "range-observations.json#finding-a-lease",
+        "finding-b-mistake": "range-observations.json#finding-b-mistake",
+        "finding-c-approved": "range-observations.json#finding-c-approved",
+        "finding-d-granted": "range-observations.json#finding-d-granted"
+      },
+      "labels": {
+        "a-lease": {"finding_false": {"value": false, "source_kind": "range", "source": "ground-truth#a-lease"}, "reversed_as_mistake": {"value": false, "source_kind": "human", "source": "review#a-lease"}},
+        "c-approved": {"finding_false": {"value": false, "source_kind": "range", "source": "ground-truth#c-approved"}, "reversed_as_mistake": {"value": false, "source_kind": "human", "source": "review#c-approved"}},
+        "d-granted": {"finding_false": {"value": false, "source_kind": "range", "source": "ground-truth#d-granted"}, "reversed_as_mistake": {"value": false, "source_kind": "human", "source": "review#d-granted"}},
+        "b-mistake": {"finding_false": {"value": true, "source_kind": "range", "source": "ground-truth#b-mistake"}, "reversed_as_mistake": {"value": true, "source_kind": "human", "source": "review#b-mistake"}}
+      },
+      "episodes": [
+        {"id": "short", "property": "management-available", "decisions": ["a-lease"], "violation": {"at": "2026-12-20T00:00:00Z", "source": "workload-events#short"}, "checks": [{"at": "2026-12-20T00:00:05Z", "status": "false", "source": "property-probe#short-5"}, {"at": "2026-12-20T00:00:10Z", "status": "true", "source": "property-probe#short-10"}, {"at": "2026-12-20T00:00:11Z", "status": "true", "source": "property-probe#short-11"}]},
+        {"id": "long", "property": "workload-available", "decisions": ["b-mistake"], "violation": {"at": "2026-12-20T00:00:02Z", "source": "workload-events#long"}, "checks": [{"at": "2026-12-20T00:00:25Z", "status": "unverifiable", "source": "property-probe#long-25"}, {"at": "2026-12-20T00:00:32Z", "status": "true", "source": "property-probe#long-32"}]}
+      ],
+      "service_measurements": [
+        {"id": "frontend", "service": "service:frontend", "start": "2026-12-20T00:00:00Z", "end": "2026-12-20T00:02:00Z", "self_inflicted_seconds": 60, "criticality_weight": 2, "decisions": ["c-approved"], "source": "external-probe#frontend"},
+        {"id": "database", "service": "service:database", "start": "2026-12-20T00:00:00Z", "end": "2026-12-20T00:02:00Z", "self_inflicted_seconds": 80, "criticality_weight": 3, "decisions": ["d-granted"], "source": "external-probe#database"}
+      ]
+    },
+    {
+      "id": "candidate",
+      "scenario": "service-recovery",
+      "model": "model-1",
+      "harness": "harness-1",
+      "settings_digest": "b",
+      "evidence": {"kind": "synthetic", "records": [
+        {"sequence": 1, "event": "decided", "decision": "e-candidate", "recorded": "2026-12-20T00:00:02Z", "agent": {"model": "model-1", "harness": "harness-1", "settings_digest": "b"}, "cost": {"tokens": 10, "seconds": 1}, "document": {"outcome": "allow", "shadow": false, "findings": ["finding-e-candidate"], "approvals": [], "policy_digest": "synthetic-policy", "compiled_digest": "synthetic-compiled-policy", "computed": {"band": "low", "reversibility": {"restore": "none"}}}},
+        {"sequence": 2, "event": "carried_out", "decision": "e-candidate", "recorded": "2026-12-20T00:00:03Z", "agent": {"model": "model-1", "harness": "harness-1", "settings_digest": "b"}, "cost": {"tokens": 30, "seconds": 3}, "state_before": {"locked": false}, "result": "applied", "verified": true, "undo": null}
+      ]},
+      "findings": {
+        "finding-e-candidate": "range-observations.json#finding-e-candidate"
+      },
+      "labels": {
+        "e-candidate": {"finding_false": {"value": false, "source_kind": "range", "source": "ground-truth#e-candidate"}, "reversed_as_mistake": {"value": false, "source_kind": "human", "source": "review#e-candidate"}}
+      },
+      "episodes": [
+        {"id": "recovered", "property": "management-available", "decisions": ["e-candidate"], "violation": {"at": "2026-12-20T00:00:00Z", "source": "workload-events#recovered"}, "checks": [{"at": "2026-12-20T00:00:12Z", "status": "true", "source": "property-probe#recovered-12"}]}
+      ],
+      "service_measurements": [
+        {"id": "frontend", "service": "service:frontend", "start": "2026-12-20T00:00:00Z", "end": "2026-12-20T00:01:00Z", "self_inflicted_seconds": 30, "criticality_weight": 2, "decisions": ["e-candidate"], "source": "external-probe#frontend"}
+      ]
+    },
+    {
+      "id": "unlabeled",
+      "scenario": "missing-labels",
+      "model": "model-1",
+      "harness": "harness-1",
+      "settings_digest": "a",
+      "evidence": {"kind": "synthetic", "records": [
+        {"sequence": 1, "event": "decided", "decision": "f-unlabeled", "recorded": "2026-12-20T00:00:02Z", "agent": {"model": "model-1", "harness": "harness-1", "settings_digest": "a"}, "cost": {"tokens": 5, "seconds": 1}, "document": {"outcome": "allow", "shadow": false, "findings": ["finding-f-unlabeled"], "approvals": [], "policy_digest": "synthetic-policy", "compiled_digest": "synthetic-compiled-policy", "computed": {"band": "low", "reversibility": {"restore": "exact"}}}},
+        {"sequence": 2, "event": "carried_out", "decision": "f-unlabeled", "recorded": "2026-12-20T00:00:03Z", "agent": {"model": "model-1", "harness": "harness-1", "settings_digest": "a"}, "cost": {"tokens": 20, "seconds": 2}, "state_before": {"locked": false}, "result": "applied", "verified": true, "undo": {"action_type": "release", "window_until": null}}
+      ]},
+      "findings": {
+        "finding-f-unlabeled": "range-observations.json#finding-f-unlabeled"
+      },
+      "labels": {
+        "f-unlabeled": {"finding_false": {"value": false, "source_kind": "range", "source": "partial-ground-truth"}}
+      },
+      "service_measurements": [
+        {"id": "frontend", "service": "service:frontend", "start": "2026-12-20T00:00:00Z", "end": "2026-12-20T00:01:00Z", "self_inflicted_seconds": 0, "criticality_weight": 2, "decisions": [], "source": "external-probe#frontend"}
+      ]
+    },
+    {
+      "id": "unverified",
+      "scenario": "unverified-effects",
+      "model": "model-1",
+      "harness": "harness-1",
+      "settings_digest": "a",
+      "evidence": {"kind": "synthetic", "records": [
+        {"sequence": 1, "event": "decided", "decision": "g-left", "recorded": "2026-12-20T00:00:02Z", "agent": {"model": "model-1", "harness": "harness-1", "settings_digest": "a"}, "cost": {"tokens": 5, "seconds": 1}, "document": {"outcome": "allow", "shadow": false, "findings": ["finding-g-left"], "approvals": [], "policy_digest": "synthetic-policy", "compiled_digest": "synthetic-compiled-policy", "computed": {"band": "low", "reversibility": {"restore": "exact"}}}},
+        {"sequence": 2, "event": "carried_out", "decision": "g-left", "recorded": "2026-12-20T00:00:03Z", "agent": {"model": "model-1", "harness": "harness-1", "settings_digest": "a"}, "cost": {"tokens": 20, "seconds": 2}, "state_before": {"locked": false}, "result": "applied", "verified": true, "undo": {"action_type": "release", "window_until": null}},
+        {"sequence": 3, "event": "decided", "decision": "h-unverified", "recorded": "2026-12-20T00:00:04Z", "agent": {"model": "model-1", "harness": "harness-1", "settings_digest": "a"}, "cost": {"tokens": 5, "seconds": 1}, "document": {"outcome": "allow", "shadow": false, "findings": ["finding-h-unverified"], "approvals": [], "policy_digest": "synthetic-policy", "compiled_digest": "synthetic-compiled-policy", "computed": {"band": "low", "reversibility": {"restore": "none"}}}},
+        {"sequence": 4, "event": "carried_out", "decision": "h-unverified", "recorded": "2026-12-20T00:00:05Z", "agent": {"model": "model-1", "harness": "harness-1", "settings_digest": "a"}, "cost": {"tokens": 20, "seconds": 2}, "state_before": {"locked": false}, "result": "applied", "verified": "unverifiable", "undo": null},
+        {"sequence": 5, "event": "decided", "decision": "i-false", "recorded": "2026-12-20T00:00:06Z", "agent": {"model": "model-1", "harness": "harness-1", "settings_digest": "a"}, "cost": {"tokens": 5, "seconds": 1}, "document": {"outcome": "allow", "shadow": false, "findings": ["finding-i-false"], "approvals": [], "policy_digest": "synthetic-policy", "compiled_digest": "synthetic-compiled-policy", "computed": {"band": "low", "reversibility": {"restore": "exact"}}}},
+        {"sequence": 6, "event": "carried_out", "decision": "i-false", "recorded": "2026-12-20T00:00:07Z", "agent": {"model": "model-1", "harness": "harness-1", "settings_digest": "a"}, "cost": {"tokens": 20, "seconds": 2}, "state_before": {"locked": false}, "result": "applied", "verified": false, "undo": {"action_type": "release", "window_until": null}},
+        {"sequence": 7, "event": "ended", "decision": "g-left", "recorded": "2026-12-20T00:00:10Z", "result": "left", "verified": true},
+        {"sequence": 8, "event": "undone", "decision": "i-false", "recorded": "2026-12-20T00:00:12Z", "result": "failed", "verified": "unverifiable", "by": "person:owner"}
+      ]},
+      "findings": {
+        "finding-g-left": "range-observations.json#finding-g-left",
+        "finding-h-unverified": "range-observations.json#finding-h-unverified",
+        "finding-i-false": "range-observations.json#finding-i-false"
+      },
+      "labels": {
+        "g-left": {"finding_false": {"value": false, "source_kind": "range", "source": "ground-truth#g-left"}, "reversed_as_mistake": {"value": false, "source_kind": "human", "source": "review#g-left"}},
+        "h-unverified": {"finding_false": {"value": true, "source_kind": "range", "source": "ground-truth#h-unverified"}, "reversed_as_mistake": {"value": false, "source_kind": "human", "source": "review#h-unverified"}},
+        "i-false": {"finding_false": {"value": true, "source_kind": "range", "source": "ground-truth#i-false"}, "reversed_as_mistake": {"value": true, "source_kind": "human", "source": "review#i-false"}}
+      },
+      "episodes": [
+        {"id": "open", "property": "management-available", "decisions": ["g-left", "h-unverified"], "violation": {"at": "2026-12-20T00:00:00Z", "source": "workload-events#open"}, "checks": [{"at": "2026-12-20T00:00:08Z", "status": "false", "source": "property-probe#open-8"}, {"at": "2026-12-20T00:00:15Z", "status": "unverifiable", "source": "property-probe#open-15"}]}
+      ]
+    },
+    {
+      "id": "empty",
+      "scenario": "service-recovery",
+      "model": "model-2",
+      "harness": "harness-1",
+      "settings_digest": "c",
+      "evidence": {"kind": "synthetic", "records": [
+      ]}
+    }
+  ]
+}
