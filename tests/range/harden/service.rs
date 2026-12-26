@@ -79,7 +79,7 @@ impl Service {
             .args(["--exact", SERVER_TEST])
             .env(ROOT, root)
             .stdin(Stdio::from(OwnedFd::from(server)))
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .spawn()
             .unwrap();
         let service = Self {
