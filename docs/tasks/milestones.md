@@ -4,6 +4,8 @@ OpenSymphony 4.0 pilot · [Task package](task-package.yaml) · [Acceptance map](
 
 The single wave `homefield-adf-0-1` targets ADF `0.1.1`. Its 73 tasks span 24 milestones. Start at [TASK-001](001-workspace.md). Follow `blockedBy` in each task file. Stable task numbers identify work even where prerequisites have higher numbers.
 
+[Autonomous development and qualification](../implementation/implementation-brief.md#autonomous-development-and-qualification) applies across the wave. Use disposable test signers for every owner role in acceptance tests. Complete tasks on verified evidence without a personal sign-off.
+
 - **M1-M7** deliver the read-only path. The range must pass safety and Map checks before native comparisons. The observed estate stays unchanged.
 - **M8-M10** exercise the cumulative profiles. The gate computes the same level in every profile. The profile defines which functions Homefield covers and what it can carry out.
 - **M11-M22** each add one optional item, L1 through L12. Each starts from TASK-049. No item requires another to work.

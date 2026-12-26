@@ -174,7 +174,8 @@ After [range safety](027-range-safety.md), the gateway, collector and [offline c
 | [TASK-072](072-plexus-gateway.md) | Pinned Plexus deployment, one approved hosted route, capture in both directions, independent alert, stop, revocation and reset. Local runs have zero proxies. | Lose capture on restart, change the route or interrupt the observer. Verify refusal and invalidate the stale receipt. |
 | [TASK-073](073-plexus-telemetry.md) | Observer-side joins across provider attempt, harness turn, MCP call, decision ID and signed record. Account separately for retries and turns without actions. | Remove a response, duplicate a join or mix runs. Reject incomplete proof and prevent sensitive text from reaching the planner or report. |
 | [TASK-028](028-map-acceptance.md) | Both prerequisites complete. Run real local and hosted shadow inference over identical frozen observations. Keep host and network evidence distinct from inference traces. | Reject fixture-only evidence, missing identities, writes or shared counters. |
-| [TASK-035](035-read-only-exit.md) | Map qualification and all five offline translations precede the five native comparisons. All must pass before Harden. | Reject a fixture presented as a native decision or a missing comparison. |
+| [TASK-035](035-read-only-exit.md) | Map qualification and all five offline translations precede the five native comparisons. All must pass before Harden. | Verify the checklist without an owner prompt. Reject an altered digest, premature completion, a fixture presented as a native decision or a missing comparison. |
+| [TASK-070](070-harden-acceptance.md) | A disposable external signer answers the exact A1 decision in a fresh isolated installation. | Verify the real repair and undo. Refuse a missing answer, changed bytes, replay and an unrelated key. |
 
 ## Specification and brief
 

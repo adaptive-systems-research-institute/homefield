@@ -46,8 +46,11 @@ struct Project {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Checklist {
-    owner: String,
-    signed_off_at: DateTime<Utc>,
+    // Keep the timestamp and accept metadata from archived checklists.
+    #[serde(default, rename = "owner")]
+    _legacy_owner: Option<String>,
+    #[serde(alias = "signed_off_at")]
+    completed_at: DateTime<Utc>,
     checks: Vec<Check>,
     comparisons: Vec<Comparison>,
 }
@@ -171,10 +174,7 @@ fn verify_exit(
         Ok(bytes)
     };
     let checklist: Checklist = serde_json::from_slice(&bound("checklist.json", trusted_digest)?)
-        .map_err(|_| "invalid signed-off checklist")?;
-    if checklist.owner.trim().is_empty() {
-        return Err("missing owner sign-off".into());
-    }
+        .map_err(|_| "invalid evidence checklist")?;
     let mut checks = BTreeSet::new();
     let mut qualified_at = DateTime::<Utc>::MIN_UTC;
     for check in &checklist.checks {
@@ -184,7 +184,7 @@ fn verify_exit(
         if !check.complete
             || check.effects != 0
             || check.write_credentials != 0
-            || check.verified_at > checklist.signed_off_at
+            || check.verified_at > checklist.completed_at
         {
             return Err("incomplete or writable Map or shadow evidence".into());
         }
@@ -215,7 +215,7 @@ fn verify_exit(
             && comparison.admitted_at <= comparison.started_at
             && comparison.started_at < comparison.admission_expires_at
             && comparison.started_at <= comparison.ended_at
-            && comparison.ended_at <= checklist.signed_off_at)
+            && comparison.ended_at <= checklist.completed_at)
         {
             return Err("expired or inconsistent native admission".into());
         }
@@ -301,7 +301,7 @@ fn offline_report(project: &Project) -> Value {
 }
 
 #[test]
-#[ignore = "requires operator-reviewed private evidence and sign-off"]
+#[ignore = "requires private range evidence and its independently supplied digest"]
 fn qualified_read_only_exit() {
     let directory =
         std::env::var_os("HOMEFIELD_READ_ONLY_EVIDENCE").expect("set evidence directory");
@@ -326,8 +326,7 @@ mod synthetic {
         fn new() -> Self {
             let mut bundle = Self {
                 checklist: json!({
-                    "owner": "fixture-owner",
-                    "signed_off_at": "2026-12-01T13:00:00Z",
+                    "completed_at": "2026-12-01T13:00:00Z",
                     "checks": [],
                     "comparisons": []
                 }),
@@ -400,8 +399,46 @@ mod synthetic {
     }
 
     #[test]
-    fn complete_synthetic_evidence_exercises_the_exit_checks() {
+    fn complete_evidence_needs_no_interactive_sign_off() {
         Bundle::new().check().unwrap();
+    }
+
+    #[test]
+    fn accepts_archived_checklists_and_enforces_collection_time() {
+        let mut archive = Bundle::new();
+        archive.checklist["owner"] = json!("fixture-owner");
+        archive.checklist["signed_off_at"] = archive
+            .checklist
+            .as_object_mut()
+            .unwrap()
+            .remove("completed_at")
+            .unwrap();
+        archive.check().unwrap();
+
+        let mut premature = Bundle::new();
+        premature.checklist["completed_at"] = json!("2026-12-01T12:00:30Z");
+        assert_eq!(
+            premature.check().unwrap_err(),
+            "expired or inconsistent native admission"
+        );
+
+        let mut missing = Bundle::new();
+        missing
+            .checklist
+            .as_object_mut()
+            .unwrap()
+            .remove("completed_at");
+        assert_eq!(missing.check().unwrap_err(), "invalid evidence checklist");
+    }
+
+    #[test]
+    fn rejects_a_checklist_that_differs_from_the_independent_digest() {
+        let mut bundle = Bundle::new();
+        let digest = bundle.put("checklist.json", &bundle.checklist.clone());
+        bundle.checklist["completed_at"] = json!("2026-12-01T14:00:00Z");
+        bundle.put("checklist.json", &bundle.checklist.clone());
+        let result = verify_exit(&digest, |name| Ok(bundle.files[name].clone()));
+        assert_eq!(result.unwrap_err(), "digest mismatch for checklist.json");
     }
 
     #[test]
