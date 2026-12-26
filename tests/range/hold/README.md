@@ -22,3 +22,5 @@ cargo test --locked --no-default-features --test conformance
 ```
 
 The qualified controller runs `install hold_range::range_host_isolation` on `host:workstation` and `host:critical` from a clean commit. It verifies the resulting receipt against the exact revision. The fixture measures workload access through local IPC in a disconnected guest. Range receipts are retained privately.
+
+The integrated [Hold profile and qualification cases](qualification.md) cover overload, issuer loss and restart across both declared failure behaviors.

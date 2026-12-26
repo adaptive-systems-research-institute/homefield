@@ -21,6 +21,7 @@ use homefield::{
 
 use super::*;
 
+mod qualification;
 mod service;
 use service::{Service, read_config};
 
@@ -251,6 +252,18 @@ fn schema() -> FactSchema {
 }
 
 fn install(fixture: &Fixture, schema: &FactSchema, type_lock: bool) -> (AuthorityStore, LedgerKey) {
+    install_catalog(fixture, schema, |isolate| {
+        if type_lock {
+            isolate["lock"] = json!("A2");
+        }
+    })
+}
+
+fn install_catalog(
+    fixture: &Fixture,
+    schema: &FactSchema,
+    configure_isolate: impl FnOnce(&mut Value),
+) -> (AuthorityStore, LedgerKey) {
     success(fixture.install(&fixture.owner));
     let signers = fixture.sign_draft("signers");
     success(fixture.use_install("bootstrap", &[signers.as_os_str()]));
@@ -259,21 +272,12 @@ fn install(fixture: &Fixture, schema: &FactSchema, type_lock: bool) -> (Authorit
     let key =
         LedgerKey::from_openssh(&fs::read_to_string(fixture.root.join("ledger.pub")).unwrap())
             .unwrap();
-    let mut store = AuthorityStore::open(
-        &fixture.root,
-        OWNER,
-        [],
-        &key,
-        ssh_key::PrivateKey::read_openssh_file(fixture.root.join("ledger")).unwrap(),
-    )
-    .unwrap();
+    let mut store = reopen(fixture, &key);
     let facts = Facts::new(WORKSTATION, 1, Evidence::Single);
     let now = clock();
     let snapshot = facts.observed(now).unwrap();
     let mut catalog: Vec<Value> = serde_yaml_ng::from_str(include_str!("catalog.yaml")).unwrap();
-    if type_lock {
-        catalog.iter_mut().find(|doc| doc["id"] == ISOLATE).unwrap()["lock"] = json!("A2");
-    }
+    configure_isolate(catalog.iter_mut().find(|doc| doc["id"] == ISOLATE).unwrap());
     let findings = seed_findings(&facts);
     let requests = [ISOLATE, RELEASE].map(|action| facts.request(action, now));
     let witnesses = host_witnesses(&facts, &snapshot, &findings, &requests);
@@ -284,6 +288,17 @@ fn install(fixture: &Fixture, schema: &FactSchema, type_lock: bool) -> (Authorit
             .unwrap();
     }
     (store, key)
+}
+
+fn reopen(fixture: &Fixture, key: &LedgerKey) -> AuthorityStore {
+    AuthorityStore::open(
+        &fixture.root,
+        OWNER,
+        [],
+        key,
+        ssh_key::PrivateKey::read_openssh_file(fixture.root.join("ledger")).unwrap(),
+    )
+    .unwrap()
 }
 
 fn decide(
@@ -453,7 +468,9 @@ fn signed_host_policy() {
 struct Writer<'a, 'b> {
     facts: &'a Facts<'b>,
     config: &'a Path,
-    writes: &'a Cell<u32>,
+    control_calls: &'a Cell<u32>,
+    release_fallback_armed: bool,
+    readable: bool,
 }
 
 fn write_config(path: &Path, config: &Value) -> io::Result<()> {
@@ -468,7 +485,14 @@ impl HostTarget for Writer<'_, '_> {
         self.facts.target
     }
 
+    fn releases_without_homefield(&self) -> bool {
+        self.release_fallback_armed
+    }
+
     fn workload_access(&mut self) -> io::Result<bool> {
+        if !self.readable {
+            return Err(io::Error::other("isolation control unavailable"));
+        }
         read_config(self.config)?[WORKLOAD_ACCESS]
             .as_bool()
             .ok_or_else(|| io::Error::other("invalid workload access"))
@@ -481,10 +505,10 @@ impl HostTarget for Writer<'_, '_> {
         let before = config[WORKLOAD_ACCESS]
             .as_bool()
             .ok_or_else(|| io::Error::other("invalid workload access"))?;
+        self.control_calls.set(self.control_calls.get() + 1);
         if before == expected {
             config[WORKLOAD_ACCESS] = json!(replacement);
             write_config(self.config, &config)?;
-            self.writes.set(self.writes.get() + 1);
         }
         Ok(before)
     }
@@ -555,11 +579,13 @@ fn range_case(
     if expire {
         grant(&fixture, &mut store, &schema, &facts, true);
     }
-    let writes = Cell::new(0);
+    let control_calls = Cell::new(0);
     let writer = || Writer {
         facts: &facts,
         config: &config,
-        writes: &writes,
+        control_calls: &control_calls,
+        release_fallback_armed: false,
+        readable: true,
     };
     let issuer = LocalIssuer::new(key, HostEstate(writer()), clock);
     let dispatch = Dispatch {
@@ -590,7 +616,7 @@ fn range_case(
         );
     }
     assert_paths(&management, &workload, "workload");
-    assert_eq!(writes.get(), 0);
+    assert_eq!(control_calls.get(), 0);
     let approved;
     let allowed = if expected.3 == "require_approval" {
         approved = approve(&fixture, &mut store, &schema, &facts, ISOLATE, &isolated);
@@ -645,7 +671,7 @@ fn range_case(
                 .unwrap_err(),
             ActuationError::Unauthorized
         );
-        assert_eq!(writes.get(), 1);
+        assert_eq!(control_calls.get(), 1);
         assert_paths(&management, &workload, "denied");
 
         store
@@ -720,7 +746,7 @@ fn range_case(
         assert_eq!(undone.value()["verified"], true);
     }
     assert_paths(&management, &workload, "workload");
-    assert_eq!(writes.get(), 2);
+    assert_eq!(control_calls.get(), 2);
     assert!(
         store
             .reconcile_leases(&mut expiry, &schema, clock())

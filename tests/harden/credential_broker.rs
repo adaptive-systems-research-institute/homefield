@@ -768,7 +768,7 @@ fn wait_until(when: DateTime<Utc>) {
 // Run only through the disconnected controller. The normal suite tests the
 // exact nanosecond boundary with a controlled clock. Here the issuer and
 // adapter must cross the original deadline using the guest's own clock.
-fn measure_expiry(seconds: i64) {
+pub(super) fn measure_expiry(seconds: i64) {
     use std::cell::Cell;
 
     let fixture = Fixture::new();
