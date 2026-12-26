@@ -1,0 +1,89 @@
+- kind: finding_class
+  spec: adf/0.1
+  id: host.intrusion
+  subject: [host]
+  producers:
+    - {id: "rule:edr-behavior", deterministic: false}
+    - {id: "agent:proxy-reader", deterministic: false}
+  replaces: null
+  signatures: []
+
+- kind: finding_class
+  spec: adf/0.1
+  id: malware.known_hash
+  subject: [host]
+  producers:
+    - {id: "check:known-bad-hash", deterministic: true}
+  replaces: null
+  signatures: []
+
+- kind: action_type
+  spec: adf/0.1
+  id: release_host
+  verb: allow
+  target: host
+  arguments: {}
+  function: isolate
+  technique: Network Isolation
+  preconditions: [resource.isolation_supported]
+  effect: Restore workload access on the host.
+  changes_state: true
+  reversibility:
+    restore: none
+    persistence: until_undone
+    undo: null
+    undo_effort: automatic
+    undo_window: none
+    tested_on: []
+  preparation: []
+  disruption: none
+  destroys_value: false
+  no_value_for: []
+  loss_while_in_force: ""
+  residue: []
+  reach: target
+  reach_count: null
+  verification: resource.reconnected
+  unverifiable: null
+  lease: none
+  rate_limit: 20
+  fallback: null
+  on_adf_failure: hold
+  lock: A1
+  replaces: null
+  signatures: []
+
+- kind: action_type
+  spec: adf/0.1
+  id: isolate_host
+  verb: contain
+  target: host
+  arguments: {}
+  function: isolate
+  technique: Network Isolation
+  preconditions: [resource.isolation_supported]
+  effect: The host can reach only the management network.
+  changes_state: true
+  reversibility:
+    restore: exact
+    persistence: until_undone
+    undo: release_host
+    undo_effort: automatic
+    undo_window: none
+    tested_on: [workstation, server]
+  preparation: []
+  disruption: one
+  destroys_value: false
+  no_value_for: []
+  loss_while_in_force: Every service the host provides is unreachable.
+  residue: []
+  reach: dependents
+  reach_count: null
+  verification: resource.isolated
+  unverifiable: null
+  lease: 1h
+  rate_limit: 20
+  fallback: null
+  on_adf_failure: hold
+  replaces: null
+  signatures: []
