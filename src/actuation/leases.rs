@@ -91,6 +91,16 @@ pub struct Reconciliation {
     pub notices: Vec<LeaseNotice>,
 }
 
+/// Evidence of an undo attempt or an independently observed end.
+pub struct EarlyEnd<'a> {
+    pub result: ResultKind,
+    /// When the undo was attempted or the independent end was observed.
+    pub executed_at: DateTime<Utc>,
+    /// When the effect was verified and its evidence was ready to record.
+    pub recorded_at: DateTime<Utc>,
+    pub observed: Option<&'a Snapshot>,
+}
+
 /// One worker tick, also run on startup. Drive it from the serialized local
 /// service on deadline wakeups. Notices are a durable inbox projection.
 pub fn reconcile(

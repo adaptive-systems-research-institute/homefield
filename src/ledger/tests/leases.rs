@@ -3,7 +3,9 @@ use std::process::{Command, Stdio};
 use serde_json::Map;
 
 use super::*;
-use crate::actuation::leases::{self, ExpiryUndo, LeaseTarget, NoticeKind, OnFailure, UndoAttempt};
+use crate::actuation::leases::{
+    self, EarlyEnd, ExpiryUndo, LeaseTarget, NoticeKind, OnFailure, UndoAttempt,
+};
 
 fn minutes(value: i64) -> TimeDelta {
     TimeDelta::minutes(value)
@@ -329,24 +331,26 @@ fn no_lease_persists_until_a_person_or_verified_condition_ends_it() {
             .record_early_end(
                 &condition,
                 UndoBy::Condition,
-                ResultKind::Applied,
                 &fixture.schema,
-                Some(&adapter.snapshot(later)),
-                later
+                EarlyEnd {
+                    result: ResultKind::Applied,
+                    executed_at: later,
+                    recorded_at: later,
+                    observed: Some(&adapter.snapshot(later)),
+                },
             )
             .is_err()
     );
     adapter.values.insert("blocked".into(), json!(false));
     let observed = adapter.snapshot(later);
+    let evidence = || EarlyEnd {
+        result: ResultKind::Applied,
+        executed_at: later,
+        recorded_at: later,
+        observed: Some(&observed),
+    };
     let event = ledger
-        .record_early_end(
-            &human,
-            UndoBy::Person(OWNER),
-            ResultKind::Applied,
-            &fixture.schema,
-            Some(&observed),
-            later,
-        )
+        .record_early_end(&human, UndoBy::Person(OWNER), &fixture.schema, evidence())
         .unwrap();
     assert_eq!(event.value()["decision"], human);
     assert_eq!(event.value()["by"], OWNER);
@@ -354,14 +358,7 @@ fn no_lease_persists_until_a_person_or_verified_condition_ends_it() {
     assert_eq!(event.value()["verified"], true);
     assert!(!ledger.lease_status(&human).unwrap().in_force);
     let ended = ledger
-        .record_early_end(
-            &condition,
-            UndoBy::Condition,
-            ResultKind::Applied,
-            &fixture.schema,
-            Some(&observed),
-            later,
-        )
+        .record_early_end(&condition, UndoBy::Condition, &fixture.schema, evidence())
         .unwrap();
     assert_eq!(ended.value()["decision"], condition);
     assert!(ended.value()["by"].is_null());
@@ -438,7 +435,7 @@ fn requested_undo_is_a_separately_graded_execution() {
     let fixture = fixture("none", "10m", Some("!resource.blocked"));
     let mut ledger = ledger(dir.path(), &signers, &fixture);
     let original = allow(&mut ledger, &signers, &fixture, "A3");
-    let at = apply(&mut ledger, &original);
+    let at = apply(&mut ledger, &original) + TimeDelta::seconds(1);
     let mut request = fixture.input["request"].clone();
     request["action_type"] = "unblock_ip".into();
     let policy = fixture.policy::<false>(&signers, false, at);
@@ -451,27 +448,57 @@ fn requested_undo_is_a_separately_graded_execution() {
     assert_eq!(undo.value()["document"]["action_type"], "unblock_ip");
     assert_eq!(ledger.unresolved().count(), 1);
     assert_eq!(ledger.history.hourly_count("unblock_ip", at, None), Some(1));
+    let deadline = time(&undo.value()["document"]["valid_until"]).unwrap();
+    let executed = deadline - TimeDelta::seconds(1);
+    let recorded = executed + minutes(1);
     let mut target = Target::applied();
     target.values.insert("blocked".into(), json!(false));
+    let observed = target.snapshot(recorded);
+    let evidence = |executed_at, recorded_at| EarlyEnd {
+        result: ResultKind::Applied,
+        executed_at,
+        recorded_at,
+        observed: Some(&observed),
+    };
+    let by = UndoBy::Decision(decision_hash(&undo));
+    for invalid in [
+        evidence(at - TimeDelta::seconds(1), recorded),
+        evidence(deadline, recorded),
+        evidence(executed, executed - TimeDelta::seconds(1)),
+    ] {
+        assert!(
+            ledger
+                .record_early_end(&original, by, &fixture.schema, invalid)
+                .is_err()
+        );
+    }
+    assert_eq!(ledger.records().len(), prior + 1);
+    assert!(ledger.lease_status(&original).unwrap().in_force);
     let end = ledger
-        .record_early_end(
-            &original,
-            UndoBy::Decision(decision_hash(&undo)),
-            ResultKind::Applied,
-            &fixture.schema,
-            Some(&target.snapshot(at)),
-            at,
-        )
+        .record_early_end(&original, by, &fixture.schema, evidence(executed, recorded))
         .unwrap();
     assert_eq!(end.value()["event"], "undone");
+    assert_eq!(end.value()["recorded"], timestamp(executed));
     assert_eq!(end.value()["decision"], original);
     assert_eq!(end.value()["undo_decision"], decision_hash(&undo));
     assert_eq!(end.value()["verified"], true);
     assert!(end.value()["by"].is_null());
     assert_eq!(ledger.unresolved().count(), 0);
     assert_eq!(ledger.records().len(), prior + 2);
-    assert_eq!(ledger.history.hourly_count("block_ip", at, None), Some(1));
-    assert_eq!(ledger.history.hourly_count("unblock_ip", at, None), Some(1));
+    assert_eq!(
+        ledger.history.hourly_count("block_ip", recorded, None),
+        Some(1)
+    );
+    assert_eq!(
+        ledger.history.hourly_count("unblock_ip", recorded, None),
+        Some(1)
+    );
+    assert_eq!(
+        ledger
+            .history
+            .hourly_count("unblock_ip", executed + minutes(60), None),
+        Some(0)
+    );
     assert_eq!(target.calls, 0);
     assert!(
         leases::reconcile(&mut ledger, &mut target, &fixture.schema, at + minutes(10))

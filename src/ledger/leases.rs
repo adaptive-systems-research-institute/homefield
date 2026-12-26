@@ -8,13 +8,13 @@ use serde_json::{Map, Value, json};
 
 use crate::{
     actuation::leases::{
-        self, End, Expiry, ExpiryUndo, LeaseNotice, LeaseStatus, NoticeKind, OnFailure,
+        self, EarlyEnd, End, Expiry, ExpiryUndo, LeaseNotice, LeaseStatus, NoticeKind, OnFailure,
     },
     gate::facts::FactSchema,
 };
 
 use super::{
-    Document, Execution, Ledger, Outcome, ResultKind, Snapshot, Transition, UndoBy, Verification,
+    Document, Execution, Ledger, Outcome, ResultKind, Transition, UndoBy, Verification,
     duration_seconds, invalid, string, time,
 };
 
@@ -173,13 +173,20 @@ impl Ledger<'_> {
         &mut self,
         allow: &str,
         by: UndoBy<'_>,
-        result: ResultKind,
         schema: &FactSchema,
-        observed: Option<&Snapshot>,
-        now: DateTime<Utc>,
+        evidence: EarlyEnd<'_>,
     ) -> io::Result<Document> {
+        let EarlyEnd {
+            result,
+            executed_at,
+            recorded_at,
+            observed,
+        } = evidence;
+        if recorded_at < executed_at {
+            return Err(invalid("undo evidence was recorded before the effect"));
+        }
         let lifecycle = self.lifecycle(allow)?;
-        if !lifecycle.in_force || now < time(&lifecycle.execution["recorded"])? {
+        if !lifecycle.in_force || executed_at < time(&lifecycle.execution["recorded"])? {
             return Err(invalid("early end needs an action in force"));
         }
         let original = self.history.allowed(allow)?;
@@ -194,14 +201,17 @@ impl Ledger<'_> {
                 if target(decision) != target(original) || decision["action_type"] != action {
                     return Err(invalid("undo allow does not match the original effect"));
                 }
-                if now < time(&decision["decided"])? || now >= time(&decision["valid_until"])? {
+                if executed_at < time(&decision["decided"])?
+                    || executed_at >= time(&decision["valid_until"])?
+                {
                     return Err(invalid("undo is outside the allow's execution window"));
                 }
                 self.history.action_at(hash)
             }
             UndoBy::Condition => self.history.related_action_at(allow, action),
         };
-        let verification = leases::verify(schema, undo_type, observed, target(original), now);
+        let verification =
+            leases::verify(schema, undo_type, observed, target(original), recorded_at);
         if matches!(by, UndoBy::Condition)
             && !matches!(
                 (result, verification),
@@ -210,6 +220,7 @@ impl Ledger<'_> {
         {
             return Err(invalid("the condition did not establish an end"));
         }
+        // The A.9 event time also anchors the undo's rolling count.
         self.transition(
             Transition::Undone {
                 allow,
@@ -219,7 +230,7 @@ impl Ledger<'_> {
                     verification,
                 },
             },
-            now,
+            executed_at,
         )
     }
 
