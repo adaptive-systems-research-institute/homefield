@@ -7,7 +7,9 @@ use std::{
 };
 
 #[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+
+use serde::{Serialize, de::DeserializeOwned};
 
 use crate::authority::signatures::LedgerKey;
 
@@ -15,6 +17,7 @@ use super::{History, invalid, verify::read_record};
 
 const LOCK: &str = ".lock";
 const PENDING: &str = ".pending";
+const EFFECTS: &str = ".effects";
 
 pub(super) struct Storage {
     path: PathBuf,
@@ -73,6 +76,47 @@ impl Storage {
         #[cfg(not(unix))]
         let original = current.is_dir();
         Ok(path == self.path && original)
+    }
+
+    pub(super) fn save_effect(&self, allow: &str, state: &impl Serialize) -> io::Result<()> {
+        if !self.is_directory(&self.path)? {
+            return Err(invalid("evidence directory changed while open"));
+        }
+        let path = self.path.join(EFFECTS);
+        let mut builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        builder.mode(0o700);
+        match builder.create(&path) {
+            Ok(()) => self.directory.sync_all()?,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+        if !fs::symlink_metadata(&path)?.is_dir() {
+            return Err(invalid("expected an execution state directory"));
+        }
+        let pending = path.join(PENDING);
+        match fs::remove_file(&pending) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+        let mut file = new_options().create_new(true).open(&pending)?;
+        serde_json::to_writer(&mut file, state)?;
+        file.sync_all()?;
+        fs::rename(pending, path.join(effect_file(allow)?))?;
+        File::open(path)?.sync_all()
+    }
+
+    pub(super) fn read_effect<T: DeserializeOwned>(&self, allow: &str) -> io::Result<T> {
+        let path = self.path.join(EFFECTS);
+        if !fs::symlink_metadata(&path)?.is_dir() {
+            return Err(invalid("expected an execution state directory"));
+        }
+        let path = path.join(effect_file(allow)?);
+        if !fs::symlink_metadata(&path)?.is_file() {
+            return Err(invalid("expected a regular execution state file"));
+        }
+        serde_json::from_reader(File::open(path)?).map_err(invalid)
     }
 
     pub(super) fn append(&self, sequence: u64, bytes: &[u8]) -> io::Result<()> {
@@ -164,6 +208,13 @@ fn new_options() -> OpenOptions {
     options
 }
 
+fn effect_file(allow: &str) -> io::Result<String> {
+    if !crate::formats::sha256_digest(allow) {
+        return Err(invalid("invalid execution state decision hash"));
+    }
+    Ok(format!("{}.json", &allow["sha256:".len()..]))
+}
+
 fn filename(sequence: u64) -> String {
     format!("{sequence:020}.json")
 }
@@ -174,7 +225,7 @@ fn load(path: &Path, key: &LedgerKey) -> io::Result<History> {
     let mut history = History::default();
     for entry in entries {
         let name = entry.file_name();
-        if name == LOCK || name == PENDING {
+        if name == LOCK || name == PENDING || name == EFFECTS && entry.file_type()?.is_dir() {
             continue;
         }
         if name != filename(history.sequence()).as_str() || !entry.file_type()?.is_file() {

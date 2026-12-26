@@ -1,5 +1,7 @@
 //! The adapter receives a borrowed capability for one typed operation.
 
+pub mod leases;
+
 use std::fmt;
 
 use serde_json::Value;

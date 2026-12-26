@@ -15,6 +15,7 @@ use serde_json::json;
 use ssh_key::PrivateKey;
 
 use crate::{
+    actuation::leases::{self, LeaseTarget, Reconciliation},
     catalog::Catalog,
     estate::snapshot::Snapshot,
     formats::{Document, FormatError, Kind, Value},
@@ -139,6 +140,16 @@ impl AuthorityStore {
 
     pub fn records(&self) -> &[Document] {
         self.ledger.records()
+    }
+
+    /// Run the local actuator's lease tick under this store's ledger lock.
+    pub fn reconcile_leases(
+        &mut self,
+        adapter: &mut impl LeaseTarget,
+        schema: &FactSchema,
+        now: DateTime<Utc>,
+    ) -> io::Result<Reconciliation> {
+        leases::reconcile(&mut self.ledger, adapter, schema, now)
     }
 
     pub fn copy_status(&self) -> Option<CopyStatus> {

@@ -478,11 +478,17 @@ fn validate_relationships(
                     "expected reject",
                 ));
             }
-            "undone" if object["by"].is_null() == object["undo_decision"].is_null() => {
-                return Err(invalid(
-                    "undo_decision",
-                    "expected exactly one undo authority",
-                ));
+            "undone" if !object["by"].is_null() && !object["undo_decision"].is_null() => {
+                return Err(invalid("undo_decision", "expected one undo authority"));
+            }
+            // A verified condition can end an action under §8.4 without
+            // a person acting or a new undo being executed.
+            "undone"
+                if object["by"].is_null()
+                    && object["undo_decision"].is_null()
+                    && (object["result"] != "applied" || object["verified"] != true) =>
+            {
+                return Err(invalid("undo_decision", "an observed end must be verified"));
             }
             // Section 8.3 recommends a statement for high-band grants.
             // A.9 carries null when the signer gave no statement.
