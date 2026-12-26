@@ -30,6 +30,8 @@ mod credential_broker;
 mod harden_preparation;
 #[path = "range/harden/mod.rs"]
 mod harden_range;
+#[path = "range/hold/mod.rs"]
+mod hold_range;
 #[path = "authority/limits.rs"]
 mod live_limits;
 #[path = "range/map.rs"]

@@ -1,6 +1,7 @@
 //! The adapter receives a borrowed capability for one typed operation.
 
 pub mod dispatch;
+pub mod host;
 pub mod leases;
 
 use std::fmt;
