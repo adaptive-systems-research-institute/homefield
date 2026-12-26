@@ -164,6 +164,10 @@ impl<const SHADOW: bool> CompiledPolicy<'_, SHADOW> {
         &self.member_hashes
     }
 
+    pub(crate) fn defaults_document(&self) -> Option<&Value> {
+        self.defaults.as_ref().map(Document::value)
+    }
+
     pub fn policy_digest(&self) -> &str {
         &self.policy_digest
     }

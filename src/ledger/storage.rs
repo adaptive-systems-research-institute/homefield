@@ -18,6 +18,7 @@ use super::{History, invalid, verify::read_record};
 const LOCK: &str = ".lock";
 const PENDING: &str = ".pending";
 const EFFECTS: &str = ".effects";
+const CLAIMS: &str = ".claims";
 
 pub(super) struct Storage {
     path: PathBuf,
@@ -119,12 +120,76 @@ impl Storage {
         serde_json::from_reader(File::open(path)?).map_err(invalid)
     }
 
+    pub(super) fn write_claim(
+        &self,
+        allow: &str,
+        claim: &impl Serialize,
+        create: bool,
+    ) -> io::Result<()> {
+        if !self.is_directory(&self.path)? {
+            return Err(invalid("evidence directory changed while open"));
+        }
+        let path = self.path.join(CLAIMS);
+        let mut builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        builder.mode(0o700);
+        match builder.create(&path) {
+            Ok(()) => self.directory.sync_all()?,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+        if !fs::symlink_metadata(&path)?.is_dir() {
+            return Err(invalid("expected a claims directory"));
+        }
+        let destination = path.join(effect_file(allow)?);
+        let pending = self.path.join(PENDING);
+        let bytes = serde_json::to_vec(claim).map_err(invalid)?;
+        self.write_pending(&pending, &bytes)?;
+        if create {
+            let publish = fs::hard_link(&pending, destination);
+            fs::remove_file(&pending)?;
+            publish?;
+        } else {
+            fs::rename(&pending, destination)?;
+        }
+        self.sync_write(&File::open(path)?)?;
+        self.directory.sync_all()
+    }
+
+    pub(super) fn read_claim<T: DeserializeOwned>(&self, allow: &str) -> io::Result<Option<T>> {
+        let path = self.path.join(CLAIMS);
+        let result = (|| {
+            if !fs::symlink_metadata(&path)?.is_dir() {
+                return Err(invalid("expected a claims directory"));
+            }
+            let path = path.join(effect_file(allow)?);
+            if !fs::symlink_metadata(&path)?.is_file() {
+                return Err(invalid("expected a regular claim file"));
+            }
+            serde_json::from_reader(File::open(path)?).map_err(invalid)
+        })();
+        match result {
+            Ok(claim) => Ok(Some(claim)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
     pub(super) fn append(&self, sequence: u64, bytes: &[u8]) -> io::Result<()> {
         if !self.is_directory(&self.path)? {
             return Err(invalid("evidence directory changed while open"));
         }
         let pending = self.path.join(PENDING);
-        let mut file = new_options().create_new(true).open(&pending)?;
+        self.write_pending(&pending, bytes)?;
+        // A hard link publishes the complete file without replacing an entry
+        // if the target already exists.
+        fs::hard_link(&pending, self.path.join(filename(sequence)))?;
+        fs::remove_file(pending)?;
+        self.sync_write(&self.directory)
+    }
+
+    fn write_pending(&self, path: &Path, bytes: &[u8]) -> io::Result<()> {
+        let mut file = new_options().create_new(true).open(path)?;
         #[cfg(test)]
         if self.fail_at == Some(Fault::Write) {
             file.write_all(&bytes[..bytes.len() / 2])?;
@@ -135,16 +200,15 @@ impl Storage {
         if self.fail_at == Some(Fault::FileSync) {
             return Err(io::Error::other("injected file sync failure"));
         }
-        file.sync_all()?;
-        // A hard link publishes the complete file without replacing an entry
-        // if the target already exists.
-        fs::hard_link(&pending, self.path.join(filename(sequence)))?;
-        fs::remove_file(pending)?;
+        file.sync_all()
+    }
+
+    fn sync_write(&self, directory: &File) -> io::Result<()> {
         #[cfg(test)]
         if self.fail_at == Some(Fault::DirectorySync) {
             return Err(io::Error::other("injected directory sync failure"));
         }
-        self.directory.sync_all()
+        directory.sync_all()
     }
 }
 
@@ -225,7 +289,10 @@ fn load(path: &Path, key: &LedgerKey) -> io::Result<History> {
     let mut history = History::default();
     for entry in entries {
         let name = entry.file_name();
-        if name == LOCK || name == PENDING || name == EFFECTS && entry.file_type()?.is_dir() {
+        if name == LOCK
+            || name == PENDING
+            || (name == EFFECTS || name == CLAIMS) && entry.file_type()?.is_dir()
+        {
             continue;
         }
         if name != filename(history.sequence()).as_str() || !entry.file_type()?.is_file() {
