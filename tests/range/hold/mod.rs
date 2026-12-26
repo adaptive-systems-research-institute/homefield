@@ -1,6 +1,9 @@
 use std::{
+    cell::Cell,
     io,
     net::IpAddr,
+    os::unix::fs::MetadataExt,
+    panic::{AssertUnwindSafe, catch_unwind, panic_any},
     sync::{
         Arc,
         atomic::{AtomicI64, Ordering},
@@ -82,12 +85,13 @@ enum Case {
     Unanswered,
     Protected,
     Unprotected,
+    Recovery,
 }
 
 impl Case {
     fn address(self) -> IpAddr {
         match self {
-            Self::Mechanical | Self::Unanswered => EXTERNAL,
+            Self::Mechanical | Self::Unanswered | Self::Recovery => EXTERNAL,
             Self::Protected | Self::Unprotected => PARTNER_IP,
         }
         .parse()
@@ -148,6 +152,7 @@ struct Facts<'a> {
     service: &'a Service,
     finding: Document,
     rechecks: BTreeMap<String, Recheck>,
+    interrupt_observation: Cell<bool>,
 }
 
 impl ExecutionFacts for Facts<'_> {
@@ -170,6 +175,9 @@ impl ExecutionFacts for Facts<'_> {
         arguments: &Value,
         now: DateTime<Utc>,
     ) -> Result<Option<Snapshot>, FormatError> {
+        if self.interrupt_observation.replace(false) {
+            panic_any("interrupt after durable rule install");
+        }
         assert_eq!(arguments, &json!({"where":PRIMARY}));
         let address = target.strip_prefix("ip_address:").unwrap().parse().unwrap();
         observation(self.service, address, now)
@@ -283,11 +291,17 @@ fn check_access(service: &Service, address: IpAddr, accessible: bool) {
 }
 
 fn run_case(case: Case, live: bool) {
+    if live {
+        assert!(
+            in_qualification_payload(),
+            "real-clock Hold controls require the disconnected qualification payload"
+        );
+    }
     let fixture = Fixture::new();
     success(fixture.install(&fixture.owner));
     let directory = fixture.directory.path();
     // The alternate contract uses one marker file per denied address.
-    let format = if case == Case::Unanswered {
+    let format = if matches!(case, Case::Unanswered | Case::Recovery) {
         Format::Markers
     } else {
         Format::Map
@@ -300,14 +314,17 @@ fn run_case(case: Case, live: bool) {
     let key =
         LedgerKey::from_openssh(&fs::read_to_string(fixture.root.join("ledger.pub")).unwrap())
             .unwrap();
-    let mut store = AuthorityStore::open(
-        &fixture.root,
-        "person:owner",
-        ["component:local-owner-cli".into()],
-        &key,
-        ssh_key::PrivateKey::read_openssh_file(fixture.root.join("ledger")).unwrap(),
-    )
-    .unwrap();
+    let open_store = || {
+        AuthorityStore::open(
+            &fixture.root,
+            "person:owner",
+            ["component:local-owner-cli".into()],
+            &key,
+            ssh_key::PrivateKey::read_openssh_file(fixture.root.join("ledger")).unwrap(),
+        )
+        .unwrap()
+    };
+    let mut store = open_store();
     let facts = Facts {
         inventory: inventory(now),
         service: &service,
@@ -324,6 +341,7 @@ fn run_case(case: Case, live: bool) {
                 Recheck::Holds
             },
         )]),
+        interrupt_observation: Cell::new(case == Case::Recovery),
     };
     let signers = seed_policy(&fixture, &mut store, &schema, &facts, case, now);
     let estate = || {
@@ -371,7 +389,7 @@ fn run_case(case: Case, live: bool) {
         undo_of: None,
     };
     let (strength, band, level, resolved, criticality) = match case {
-        Case::Mechanical => ("mechanical", "low", "A3", Value::Null, 0),
+        Case::Mechanical | Case::Recovery => ("mechanical", "low", "A3", Value::Null, 0),
         Case::Unanswered => ("single", "low", "A2", Value::Null, 0),
         Case::Protected => ("mechanical", "moderate", "A1", json!(PARTNER), 2),
         Case::Unprotected => ("mechanical", "moderate", "A2", json!(PARTNER), 2),
@@ -453,9 +471,9 @@ fn run_case(case: Case, live: bool) {
     } else {
         assert_eq!(decision["outcome"], "allow");
         let clock = Arc::new(AtomicI64::new(issued.timestamp()));
-        let issuer = {
+        let new_issuer = || {
             let clock = Arc::clone(&clock);
-            LocalIssuer::new(key, estate(), move || {
+            LocalIssuer::new(key.clone(), estate(), move || {
                 if live {
                     wall_time()
                 } else {
@@ -464,9 +482,50 @@ fn run_case(case: Case, live: bool) {
             })
         };
         let started = Instant::now();
-        let ran = dispatch
-            .execute(&mut store, &issuer, dispatch_request(), &mut CheckedBlock)
-            .unwrap();
+        let mut issuer = new_issuer();
+        let ran = if case == Case::Recovery {
+            let interrupted = catch_unwind(AssertUnwindSafe(|| {
+                dispatch.execute(&mut store, &issuer, dispatch_request(), &mut CheckedBlock)
+            }))
+            .unwrap_err();
+            assert_eq!(
+                interrupted.downcast_ref::<&str>(),
+                Some(&"interrupt after durable rule install")
+            );
+            assert!(
+                !store
+                    .records()
+                    .iter()
+                    .any(|record| record.value()["event"] == "carried_out")
+            );
+            check_access(&service, address, false);
+            assert_eq!(service.installs.get(), 1);
+            drop(store);
+            store = open_store();
+            issuer = new_issuer();
+            clock.store(
+                (issued + Duration::minutes(1)).timestamp(),
+                Ordering::Relaxed,
+            );
+            let recovered = dispatch
+                .reconcile::<_, Block>(&mut store, &issuer, &allow)
+                .unwrap()
+                .unwrap();
+            assert_eq!(recovered.value()["recorded"], json!(issued));
+            assert_eq!(
+                dispatch
+                    .reconcile::<_, Block>(&mut store, &issuer, &allow)
+                    .unwrap()
+                    .unwrap()
+                    .value(),
+                recovered.value()
+            );
+            recovered
+        } else {
+            dispatch
+                .execute(&mut store, &issuer, dispatch_request(), &mut CheckedBlock)
+                .unwrap()
+        };
         let carried = ran.value();
         assert_eq!(carried["event"], "carried_out");
         assert_eq!(carried["decision"], allow);
@@ -478,8 +537,13 @@ fn run_case(case: Case, live: bool) {
         let expiry: DateTime<Utc> = carried["lease_until"].as_str().unwrap().parse().unwrap();
         assert_eq!(expiry - executed, Duration::minutes(10));
         let mut expiry_adapter = estate();
+        let observed_at = if case == Case::Recovery {
+            executed + Duration::minutes(1)
+        } else {
+            executed
+        };
         let notified = store
-            .reconcile_leases(&mut expiry_adapter, &schema, executed)
+            .reconcile_leases(&mut expiry_adapter, &schema, observed_at)
             .unwrap();
         assert!(notified.ends.is_empty());
         assert_eq!(notified.notices.len(), 1);
@@ -593,6 +657,29 @@ fn run_case(case: Case, live: bool) {
     service.finish();
 }
 
+/// The pinned controller verifies fresh stop, revocation, reset and monitor
+/// receipts before launching /case. Check the payload boundary again here
+/// so an ignored test invoked directly on the host fails before any setup.
+fn in_qualification_payload() -> bool {
+    use std::env;
+
+    cfg!(all(
+        target_os = "linux",
+        target_arch = "aarch64",
+        target_env = "musl"
+    )) && env::args_os().next().as_deref() == Some(OsStr::new("/case"))
+        && rustix::process::geteuid().as_raw() == 1201
+        && rustix::process::getegid().as_raw() == 1201
+        && env::current_dir().is_ok_and(|cwd| cwd == Path::new("/"))
+        && env::temp_dir() == Path::new("/tmp")
+        && matches!(Path::new("/proc").try_exists(), Ok(false))
+        && ["/case", "/bin/ssh-keygen"].into_iter().all(|path| {
+            fs::symlink_metadata(path).is_ok_and(|metadata| {
+                metadata.is_file() && metadata.uid() == 0 && metadata.mode() & 0o777 == 0o555
+            })
+        })
+}
+
 #[test]
 fn hold_controls_with_advanced_clock() {
     for case in [
@@ -603,6 +690,11 @@ fn hold_controls_with_advanced_clock() {
     ] {
         run_case(case, false);
     }
+}
+
+#[test]
+fn hold_recovers_durable_install_without_reissuing() {
+    run_case(Case::Recovery, false);
 }
 
 #[test]

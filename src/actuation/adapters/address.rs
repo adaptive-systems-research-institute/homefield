@@ -43,16 +43,23 @@ pub enum RuleUpdate {
 }
 
 /// One service's address rules. An absent rule is None. An installed rule
-/// carries its ownership marker. Compare and exchange must be atomic with
-/// respect to every writer and affect only the supplied address.
+/// carries its ownership marker. Mutations must be atomic with respect to
+/// every writer and affect only the supplied address.
 pub trait AddressRules {
     fn read(&mut self, address: IpAddr) -> io::Result<Option<String>>;
-    fn compare_exchange(
+    /// Install only if no rule exists. Commit the rule and its decision receipt
+    /// together, so recovery cannot miss an install that reached the service.
+    fn install(&mut self, address: IpAddr, decision: &str, at: DateTime<Utc>) -> io::Result<()>;
+
+    /// Return the install time from durable evidence for this exact address and
+    /// decision. Retain the receipt if the rule is subsequently changed.
+    fn installed_at(
         &mut self,
         address: IpAddr,
-        expected: Option<&str>,
-        replacement: Option<&str>,
-    ) -> io::Result<RuleUpdate>;
+        decision: &str,
+    ) -> io::Result<Option<DateTime<Utc>>>;
+
+    fn release(&mut self, address: IpAddr, expected: &str) -> io::Result<RuleUpdate>;
 
     /// Probe access independently of rule reads and write acknowledgements.
     fn observe(&mut self, address: IpAddr, now: DateTime<Utc>) -> io::Result<Snapshot>;
@@ -114,6 +121,14 @@ impl<B: AddressRules> AddressEstate<B> {
             Err(out_of_scope())
         }
     }
+
+    fn install_address(&self, attempt: Attempt<'_>) -> io::Result<IpAddr> {
+        if attempt.undo_of.is_some() {
+            return Err(out_of_scope());
+        }
+        self.block_address(attempt.operation)
+            .ok_or_else(out_of_scope)
+    }
 }
 
 impl<B: AddressRules> LocalEstate for AddressEstate<B> {
@@ -122,24 +137,18 @@ impl<B: AddressRules> LocalEstate for AddressEstate<B> {
     }
 
     fn apply(&mut self, attempt: Attempt<'_>) -> io::Result<Effect> {
-        let address = self
-            .block_address(attempt.operation)
-            .ok_or_else(out_of_scope)?;
-        if attempt.undo_of.is_some() {
-            return Err(out_of_scope());
-        }
-        match self
+        let address = self.install_address(attempt)?;
+        self.backend
+            .install(address, attempt.decision, attempt.at)?;
+        Ok(installed_effect(attempt.decision, attempt.at))
+    }
+
+    fn recover(&mut self, attempt: Attempt<'_>) -> io::Result<Option<Effect>> {
+        let address = self.install_address(attempt)?;
+        Ok(self
             .backend
-            .compare_exchange(address, None, Some(attempt.decision))?
-        {
-            RuleUpdate::Applied => Ok(Effect {
-                at: attempt.at,
-                result: ResultKind::Applied,
-                before: state(None),
-                after: state(Some(attempt.decision)),
-            }),
-            RuleUpdate::Mismatch(_) => Err(io::Error::other("address already has a rule")),
-        }
+            .installed_at(address, attempt.decision)?
+            .map(|at| installed_effect(attempt.decision, at)))
     }
 }
 
@@ -151,20 +160,24 @@ impl<B: AddressRules> LeaseTarget for AddressEstate<B> {
 
     fn undo_if_unchanged(&mut self, undo: ExpiryUndo<'_>) -> io::Result<UndoAttempt> {
         let address = self.release_address(undo)?;
-        Ok(
-            match self
-                .backend
-                .compare_exchange(address, Some(undo.decision), None)?
-            {
-                RuleUpdate::Applied => UndoAttempt::Executed(ResultKind::Applied),
-                RuleUpdate::Mismatch(current) => UndoAttempt::Changed(state(current.as_deref())),
-            },
-        )
+        Ok(match self.backend.release(address, undo.decision)? {
+            RuleUpdate::Applied => UndoAttempt::Executed(ResultKind::Applied),
+            RuleUpdate::Mismatch(current) => UndoAttempt::Changed(state(current.as_deref())),
+        })
     }
 
     fn observe(&mut self, undo: ExpiryUndo<'_>, now: DateTime<Utc>) -> io::Result<Snapshot> {
         let address = self.release_address(undo)?;
         self.backend.observe(address, now)
+    }
+}
+
+fn installed_effect(decision: &str, at: DateTime<Utc>) -> Effect {
+    Effect {
+        at,
+        result: ResultKind::Applied,
+        before: state(None),
+        after: state(Some(decision)),
     }
 }
 

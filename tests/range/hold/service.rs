@@ -2,6 +2,7 @@
 
 use super::{AddressRules, RuleUpdate, Snapshot, observation};
 use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
 use std::{
     cell::{Cell, RefCell},
     collections::BTreeMap,
@@ -28,7 +29,13 @@ pub(super) enum Format {
     Markers,
 }
 
-type Rules = BTreeMap<IpAddr, String>;
+#[derive(Default, Deserialize, Serialize)]
+struct AddressState {
+    rule: Option<String>,
+    installs: BTreeMap<String, DateTime<Utc>>,
+}
+
+type Rules = BTreeMap<IpAddr, AddressState>;
 
 impl Format {
     fn initialize(self, path: &Path) -> io::Result<()> {
@@ -38,18 +45,18 @@ impl Format {
         }
     }
 
-    fn read(self, path: &Path, address: IpAddr) -> io::Result<Option<String>> {
+    fn read(self, path: &Path, address: IpAddr) -> io::Result<AddressState> {
         match self {
             Self::Map => {
                 let mut rules: Rules = serde_json::from_slice(&fs::read(path)?)?;
-                Ok(rules.remove(&address))
+                Ok(rules.remove(&address).unwrap_or_default())
             }
             Self::Markers => {
                 let rule = path.join(address.to_string());
-                match fs::read_to_string(rule) {
-                    Ok(value) => Ok(Some(value)),
+                match fs::read(rule) {
+                    Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
                     Err(error) if error.kind() == io::ErrorKind::NotFound && path.is_dir() => {
-                        Ok(None)
+                        Ok(AddressState::default())
                     }
                     Err(error) => Err(error),
                 }
@@ -57,22 +64,16 @@ impl Format {
         }
     }
 
-    fn set(self, path: &Path, address: IpAddr, value: Option<&str>) -> io::Result<()> {
+    fn set(self, path: &Path, address: IpAddr, state: AddressState) -> io::Result<()> {
         match self {
             Self::Map => {
                 let mut rules: Rules = serde_json::from_slice(&fs::read(path)?)?;
-                match value {
-                    Some(value) => rules.insert(address, value.to_owned()),
-                    None => rules.remove(&address),
-                };
+                rules.insert(address, state);
                 Self::publish(path, &serde_json::to_vec(&rules)?)
             }
             Self::Markers => {
                 let rule = path.join(address.to_string());
-                match value {
-                    Some(value) => Self::publish(&rule, value.as_bytes()),
-                    None => fs::remove_file(rule),
-                }
+                Self::publish(&rule, &serde_json::to_vec(&state)?)
             }
         }
     }
@@ -80,8 +81,9 @@ impl Format {
     fn publish(path: &Path, bytes: &[u8]) -> io::Result<()> {
         let mut pending = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
         pending.write_all(bytes)?;
+        pending.as_file().sync_all()?;
         pending.persist(path)?;
-        Ok(())
+        fs::File::open(path.parent().unwrap())?.sync_all()
     }
 }
 
@@ -106,8 +108,8 @@ fn serve_fixture() {
             _ => panic!("unknown service"),
         };
         let response = match format.read(&path, address) {
-            Ok(Some(_)) => DENIED,
-            Ok(None) => CONTENT,
+            Ok(state) if state.rule.is_some() => DENIED,
+            Ok(_) => CONTENT,
             Err(_) => "503 unavailable",
         };
         writeln!(socket, "{response}").unwrap();
@@ -167,11 +169,13 @@ impl Service {
     /// The fixture has one writer thread. Both backends publish an atomic
     /// replacement while the independent service process reads the live file.
     pub(super) fn edit(&self, address: IpAddr, rule: &str) {
-        self.format.set(&self.rules, address, Some(rule)).unwrap();
+        let mut state = self.format.read(&self.rules, address).unwrap();
+        state.rule = Some(rule.into());
+        self.format.set(&self.rules, address, state).unwrap();
     }
 
     pub(super) fn rule(&self, address: IpAddr) -> io::Result<Option<String>> {
-        self.format.read(&self.rules, address)
+        Ok(self.format.read(&self.rules, address)?.rule)
     }
 
     pub(super) fn finish(mut self) {
@@ -196,23 +200,41 @@ impl AddressRules for &Service {
         self.rule(address)
     }
 
-    fn compare_exchange(
+    fn install(&mut self, address: IpAddr, decision: &str, at: DateTime<Utc>) -> io::Result<()> {
+        self.installs.set(self.installs.get() + 1);
+        let mut state = self.format.read(&self.rules, address)?;
+        if state.rule.is_some() || state.installs.contains_key(decision) {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "address rule or receipt exists",
+            ));
+        }
+        state.rule = Some(decision.into());
+        state.installs.insert(decision.into(), at);
+        self.format.set(&self.rules, address, state)
+    }
+
+    fn installed_at(
         &mut self,
         address: IpAddr,
-        expected: Option<&str>,
-        replacement: Option<&str>,
-    ) -> io::Result<RuleUpdate> {
-        let calls = if replacement.is_some() {
-            &self.installs
-        } else {
-            &self.releases
-        };
-        calls.set(calls.get() + 1);
-        let observed = self.rule(address)?;
-        if observed.as_deref() != expected {
-            return Ok(RuleUpdate::Mismatch(observed));
+        decision: &str,
+    ) -> io::Result<Option<DateTime<Utc>>> {
+        Ok(self
+            .format
+            .read(&self.rules, address)?
+            .installs
+            .get(decision)
+            .copied())
+    }
+
+    fn release(&mut self, address: IpAddr, expected: &str) -> io::Result<RuleUpdate> {
+        self.releases.set(self.releases.get() + 1);
+        let mut state = self.format.read(&self.rules, address)?;
+        if state.rule.as_deref() != Some(expected) {
+            return Ok(RuleUpdate::Mismatch(state.rule));
         }
-        self.format.set(&self.rules, address, replacement)?;
+        state.rule = None;
+        self.format.set(&self.rules, address, state)?;
         Ok(RuleUpdate::Applied)
     }
 
