@@ -34,7 +34,13 @@ impl Profile {
     fn permits(self, action: &Value, decision: &Value) -> bool {
         match self {
             Self::Map => false,
-            Self::Harden => action["function"] == "harden" && decision["autonomy"] == "A1",
+            Self::Harden => {
+                action["function"] == "harden"
+                    && decision["autonomy"] == "A1"
+                    && decision["approvals"]
+                        .as_array()
+                        .is_some_and(|approvals| !approvals.is_empty())
+            }
             Self::Hold => matches!(action["function"].as_str(), Some("harden" | "isolate")),
             Self::Respond => matches!(
                 action["function"].as_str(),
@@ -72,6 +78,7 @@ pub struct Request<'a> {
 #[derive(Clone, Copy)]
 pub struct Attempt<'a> {
     pub decision: &'a str,
+    pub undo_of: Option<&'a str>,
     pub operation: Operation<'a>,
     pub at: DateTime<Utc>,
 }
@@ -163,6 +170,7 @@ impl Dispatch<'_> {
         let result = issuer.issue(
             Attempt {
                 decision: allow,
+                undo_of,
                 operation,
                 at: now,
             },
@@ -214,6 +222,7 @@ impl Dispatch<'_> {
                 let operation = authority.operation::<A>()?;
                 let Some(effect) = issuer.recover(Attempt {
                     decision: allow,
+                    undo_of: claim.undo_of.as_deref(),
                     operation,
                     at,
                 })?

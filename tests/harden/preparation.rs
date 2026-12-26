@@ -61,7 +61,9 @@ pub(super) fn activate_with(fixture: &Fixture, configure: impl Fn(&str, &mut Val
             action["residue"] = json!([]);
         }
         configure(id, &mut action);
-        let owner_outcome = if action["residue"] == json!(["outside_notice"]) {
+        let owner_outcome = if action["lock"].is_null() {
+            "allow"
+        } else if action["residue"] == json!(["outside_notice"]) {
             "advise"
         } else {
             "require_approval"

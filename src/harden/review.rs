@@ -56,7 +56,7 @@ pub struct ReviewBundle<'a> {
 
 #[derive(Debug, Serialize)]
 pub struct Handoff {
-    asset: String,
+    pub(super) asset: String,
     request_hash: String,
     reviewed_decision_hash: String,
     decision_hash: String,
@@ -272,13 +272,7 @@ fn snapshot(
     context: &ReviewContext<'_>,
 ) -> io::Result<Snapshot> {
     let mut observed = (context.observe)(config)?;
-    observed.register_asset(Document::from_value(json!({
-        "kind": "asset", "spec": "adf/0.1", "id": prepared.asset_id(), "type": "data",
-        "owner": prepared.artifact.task.finding.owner, "criticality": 0,
-            "depends_on": [], "dependents": [], "reachable_by": [], "tags": [],
-            "shared_writable": false, "facts": [],
-        "source": "source:harden-registry", "confirmed": timestamp(context.now), "fresh_for": "1h",
-    }), Kind::Asset).map_err(invalid)?).map_err(invalid)?;
+    prepared.register_asset(&mut observed, context.now)?;
     Ok(observed)
 }
 

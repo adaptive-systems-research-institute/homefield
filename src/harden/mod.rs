@@ -1,4 +1,5 @@
 //! Prepare a one-setting configuration change and its inverse on copies.
+pub mod repair;
 mod review;
 
 pub use review::{Handoff, ReviewBundle, ReviewContext, Routing, VerifiedChange};
@@ -84,6 +85,23 @@ pub struct Prepared {
 impl Prepared {
     pub fn asset_id(&self) -> &str {
         &self.id
+    }
+
+    /// Register the argument produced by preparation in a trusted snapshot.
+    pub fn register_asset(&self, observed: &mut Snapshot, now: DateTime<Utc>) -> io::Result<()> {
+        let asset = Document::from_value(
+            serde_json::json!({
+                "kind": "asset", "spec": "adf/0.1", "id": self.asset_id(), "type": "data",
+                "owner": self.artifact.task.finding.owner, "criticality": 0,
+                "depends_on": [], "dependents": [], "reachable_by": [], "tags": [],
+                "shared_writable": false, "facts": [],
+                "source": "source:harden-registry", "confirmed": crate::ledger::timestamp(now),
+                "fresh_for": "1h",
+            }),
+            Kind::Asset,
+        )
+        .map_err(invalid)?;
+        observed.register_asset(asset).map_err(invalid)
     }
 }
 

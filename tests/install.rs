@@ -28,6 +28,8 @@ use serde_json::{Value, json};
 mod credential_broker;
 #[path = "harden/preparation.rs"]
 mod harden_preparation;
+#[path = "range/harden/mod.rs"]
+mod harden_range;
 #[path = "authority/limits.rs"]
 mod live_limits;
 #[path = "range/map.rs"]
