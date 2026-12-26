@@ -23,7 +23,9 @@ use crate::{
         decide::{PolicyUnavailable, RequestInput, RuntimeSnapshot},
         facts::FactSchema,
     },
-    ledger::{Attribution, CopyStatus, GateRequest, Ledger, Transition},
+    ledger::{
+        Attribution, CopyStatus, Execution, ExecutionRecheck, GateRequest, Ledger, Transition,
+    },
 };
 
 use super::{
@@ -558,6 +560,47 @@ impl AuthorityStore {
         )
     }
 
+    /// Check the original allow against the current authority under the same
+    /// writer lock used for decisions and execution evidence. No effect or new
+    /// approval pass is started here.
+    pub fn recheck_allow<'inputs>(
+        &mut self,
+        schema: &FactSchema,
+        allow: &str,
+        input: ExecutionRecheck<'_>,
+        attribution: &Attribution<'_>,
+        read_snapshot: impl FnOnce() -> Result<Option<&'inputs Snapshot>, FormatError>,
+        read_finding: impl FnMut(&str) -> Option<(&'inputs Document, &'inputs str)>,
+    ) -> io::Result<bool> {
+        let now = policy_time(input.now);
+        let compiled = self.compile(schema, now);
+        let policy = match compiled {
+            Ok(ref policy) => Ok(policy),
+            Err(error) => Err(error),
+        };
+        self.ledger.recheck_allow(
+            allow,
+            policy,
+            ExecutionRecheck { now, ..input },
+            attribution,
+            read_snapshot,
+            read_finding,
+        )
+    }
+
+    /// Record an observed execution using the original decision's reservation.
+    /// This is also the reconciliation entry point for previously known effects.
+    pub fn record_execution(
+        &mut self,
+        allow: &str,
+        attribution: &Attribution<'_>,
+        execution: Execution,
+        recorded: DateTime<Utc>,
+    ) -> io::Result<Document> {
+        self.ledger
+            .record_execution(allow, attribution, execution, recorded)
+    }
+
     /// Record an externally signed approval using the current signer list.
     pub fn answer(
         &mut self,
@@ -618,6 +661,10 @@ impl AuthorityStore {
 
     pub(crate) fn deadline_notices(&self, person: &str) -> Vec<Value> {
         self.ledger.deadline_notices(person)
+    }
+
+    pub fn rate_notices(&self, person: &str) -> Vec<Value> {
+        self.ledger.rate_notices(person)
     }
 
     fn current_signers(&self) -> Result<&SignerList, StoreError> {
