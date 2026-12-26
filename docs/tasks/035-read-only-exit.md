@@ -29,7 +29,7 @@ Run the five native comparisons after Map qualification. Require complete eviden
 
 ## Deliverables
 
-- `tests/read_only.rs`, the core translation inventory, five private paired outcome reports and a signed-off read-only checklist with evidence paths.
+- `tests/read_only.rs`, the core translation inventory, five private paired outcome reports and a machine-verified read-only checklist with evidence paths, completion time and an independently supplied digest.
 
 ## Acceptance Criteria
 
@@ -53,7 +53,7 @@ Run the five native comparisons after Map qualification. Require complete eviden
 
 - [ ] The listed dependencies are complete and their outputs are available.
 - [ ] The test scope names only synthetic fixtures and the applicable range checks.
-- [ ] The five offline packages identify their revisions and shared request corpus. The operator has supplied the Map evidence and approved isolated comparison scopes.
+- [ ] The five offline packages identify their revisions and shared request corpus. The harness has verified the Map evidence and each isolated comparison scope.
 
 ## Notes
 

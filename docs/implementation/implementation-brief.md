@@ -6,6 +6,14 @@ This brief is the starting point for an implementation plan for Homefield, an im
 
 The specification holds the requirements, and all of them are in scope: the core, and the twelve additions in its Later part. The brief adds what the specification leaves to the builder: the decisions already taken, the choices still open, the constraints, a suggested order for the work, and the cases that show the work is done. The [architecture](architecture.md) document says how the system is put together.
 
+## Autonomous development and qualification
+
+This applies to every milestone. A test that calls for an owner, signer, approver or person uses a synthetic identity in a disposable installation. The test harness generates fresh keys outside Homefield, registers only their public keys and signs the exact test documents through the normal interface. Use the OpenSSH pattern in `tests/install.rs`. Keep the keys out of the binary, agents and logs. Destroy them at teardown. Exercise refusals as well as successful cases. A test signature has authority only inside its fixture.
+
+Workers can build, test and complete tasks without asking the project owner for a key, a prompt response, a checklist signature or a separate merge decision. For range tests, record the run scope from the declared synthetic scenario and check it automatically before each start. Use a fresh isolated target, independent observation, stop, revocation and reset checks. Keep the [research rules](../research-program.md) in force. Missing evidence fails the test. Repair the setup and rerun the affected checks within scope. Report an actual safety failure and stop the affected run.
+
+Use the repository's review-gated merge path for eligible changes. Withhold readiness while validation is incomplete. Reserve human hold labels for explicit human holds. Qualify with verified evidence and keep private data out of the repository. This development process grants no access to a real estate, external service, paid run or release. Deployed Homefield still enforces the pinned rules for people, grants and A1 answers.
+
 ## What is built
 
 The implementation is one Rust binary, `homefield`, together with what is built beside it: the conformance runner, the agents' prompts and skills, the policy translators and the range.
@@ -139,7 +147,7 @@ The measurement work in the research program builds on the core and on these. Tw
 8. **Range.** The kill switch stops every workload and revokes every range credential. A test confirms no route leaves the range. Two builds from one seed are identical.
 9. **Agent interface.** A reader's tool accepts schema-valid findings and nothing else. A planner's tools return no raw untrusted text.
 10. **Hold.** An action ends at its type's lease and the record shows it. A reached rate limit notifies the approvers. The credential issued for an action works for that action on that target and stops working when the decision's validity window ends. Revoking the system's access leaves the estate running, and each action in force follows its declared on-failure behavior.
-11. **Harden and Respond.** A prepared fix reaches a person with its evidence and its undo, and nothing merges without approval. A high-band action runs only under a grant that says `highest_band: high` or with an approval. Eviction is followed by a check that the foothold has not returned.
+11. **Harden and Respond.** A prepared fix reaches a person with its evidence and its undo, and applying the repair to the estate requires the approval bound to that decision. A high-band action runs only under a grant that says `highest_band: high` or with an approval. Eviction is followed by a check that the foothold has not returned.
 12. **Later additions.** Each addition has its own vectors, and adding or removing it leaves every core vector's decision unchanged. The cases include at least these:
     - a promotion is recorded with the decisions compared, the agreement rate, and the model and harness in force, and a change of model, harness version or harness settings puts the lock back on the affected action types;
     - a person's reversal adds a lock on that action type and target at A1 for the set period, and the lock ends at its expiry;

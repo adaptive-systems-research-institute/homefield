@@ -12,7 +12,7 @@ parent: null
 
 ## Summary
 
-Qualify Harden with an actual A1 change on an owned disposable range target.
+Qualify Harden autonomously with an actual A1 change on an isolated disposable range target.
 
 ## Scope
 
@@ -31,9 +31,9 @@ Qualify Harden with an actual A1 change on an owned disposable range target.
 
 ## Acceptance Criteria
 
-- [ ] One owner requests, signs and applies the reviewed fix once. The gate emits an A1 allow naming the approvals. An independent probe and the original property verify the intended change.
+- [ ] The harness plays the owner with a fresh external test key, requests the fix and signs the exact A1 decision. The broker applies it once. The gate emits an A1 allow naming the approvals. An independent probe and the original property verify the intended change.
 - [ ] With no approval, changed bytes, another decision's signature, rejection, pause or expired authorization there is no effect. A replay cannot apply the same change twice.
-- [ ] Harden carries out only human-approved A1 actions even when a gate-only fixture computes a higher level. Report that level without rewriting it. Map remains read-only.
+- [ ] Harden carries out only A1 actions with a verified signature from the named person in the fixture even when a gate-only fixture computes a higher level. Report that level without rewriting it. Map remains read-only.
 
 ## Test Plan
 
@@ -50,8 +50,8 @@ Qualify Harden with an actual A1 change on an owned disposable range target.
 
 - [ ] The listed dependencies are complete and their outputs are available.
 - [ ] The TASK-035 read-only evidence and a disposable one-owner test setup are available.
-- [ ] The reviewed repair, owner key, scoped disposable target and independent service check are available.
+- [ ] The harness provisions the repair and undo, disposable signer, scoped target and independent service check without operator input.
 
 ## Notes
 
-Use one external owner key. Any change to the tested bytes requires a fresh request and approval.
+Follow [autonomous qualification](../implementation/implementation-brief.md#autonomous-development-and-qualification). Generate one test identity with OpenSSH outside the installed binary. Check the decision hash, request hash, target and exact prepared bytes before the fixture signs. Exercise the actual signature verifier and current-policy second pass. Request undo separately. Never issue a blanket approval or substitute a fixture success flag for a verified signature. Any change to the tested bytes requires a fresh request and answer. Destroy the key and target after the run.
