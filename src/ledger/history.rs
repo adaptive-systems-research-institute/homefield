@@ -76,6 +76,18 @@ impl History {
         self.catalog_action_at(index, action)
     }
 
+    pub(super) fn policy_at(&self, decision: &str, kind: &str) -> Option<&Value> {
+        let &index = self.decisions.get(decision)?;
+        self.records[..index]
+            .iter()
+            .rev()
+            .map(Document::value)
+            .find_map(|record| {
+                (record["event"] == "activated" && record["document"]["kind"] == kind)
+                    .then_some(&record["document"])
+            })
+    }
+
     pub(super) fn related_action_at(&self, decision: &str, action: &str) -> Option<&Value> {
         self.catalog_action_at(*self.decisions.get(decision)?, action)
     }
@@ -213,12 +225,6 @@ impl History {
         self.approvals.contains_key(hash)
     }
 
-    pub(super) fn approval(&self, hash: &str) -> Option<&Value> {
-        self.approvals
-            .get(hash)
-            .map(|&index| self.records[index].value())
-    }
-
     pub(super) fn approval_answers<'a>(&'a self, asking: &str) -> impl Iterator<Item = &'a Value> {
         self.records
             .iter()
@@ -283,11 +289,22 @@ impl History {
 
     /// Count each decision hash once. A result takes precedence over the
     /// reservation, including when an earlier effect is reconciled after pause.
+    #[cfg(test)]
     pub(super) fn hourly_count(
         &self,
         action: &str,
         now: DateTime<Utc>,
         excluding: Option<&str>,
+    ) -> Option<u64> {
+        self.hourly_count_with(action, now, excluding, |_, _| Some(None))
+    }
+
+    pub(super) fn hourly_count_with(
+        &self,
+        action: &str,
+        now: DateTime<Utc>,
+        excluding: Option<&str>,
+        claim_count: impl Fn(&str, &Value) -> Option<Option<bool>>,
     ) -> Option<u64> {
         let mut count: u64 = 0;
         for (hash, &index) in &self.decisions {
@@ -312,6 +329,8 @@ impl History {
                         time(&result["recorded"]).ok()?
                     };
                 limits::in_hour(executed, now)?
+            } else if let Some(counted) = claim_count(hash, decision)? {
+                counted
             } else if self.invalidated(hash, index) {
                 false
             } else {
@@ -323,6 +342,10 @@ impl History {
             count += u64::from(counted);
         }
         Some(count)
+    }
+
+    pub(super) fn result(&self, hash: &str) -> Option<&Document> {
+        self.results.get(hash).map(|&index| &self.records[index])
     }
 
     pub(super) fn execution(&self, hash: &str) -> io::Result<&Value> {

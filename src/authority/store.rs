@@ -84,12 +84,6 @@ pub enum GrantSubmission {
     Activated(Box<ActivationReceipt>),
 }
 
-pub(crate) struct ExecutionAllow<'a> {
-    pub(crate) decision: &'a Value,
-    pub(crate) action: &'a Value,
-    pub(crate) next_policy_change: Option<DateTime<Utc>>,
-}
-
 pub struct PolicyRequest<'a> {
     pub now: DateTime<Utc>,
     pub request: RequestInput<'a>,
@@ -478,9 +472,8 @@ impl AuthorityStore {
         now: DateTime<Utc>,
     ) -> Result<CompiledPolicy<'schema>, PolicyUnavailable> {
         let now = policy_time(now);
-        if self.state.signers.is_none() {
-            return Err(PolicyUnavailable::Signers);
-        }
+        self.current_signers()
+            .map_err(|_| PolicyUnavailable::Signers)?;
         let inputs = self.inputs(now, false)?;
         compiler::compile(schema, &inputs.revision(self.state.generation).inputs, now)
             .map_err(PolicyUnavailable::Compilation)
@@ -505,35 +498,19 @@ impl AuthorityStore {
         .map_err(PolicyUnavailable::Compilation)
     }
 
-    /// Resolve a recorded, outstanding allow against the current signed
-    /// projection and report when that projection can change with time.
-    pub(crate) fn execution_allow(
-        &self,
-        estate_ledger: &LedgerKey,
-        decision: &str,
-        now: DateTime<Utc>,
-    ) -> Option<ExecutionAllow<'_>> {
-        if !self.ledger_key.matches(estate_ledger) {
-            return None;
-        }
-        let allow = self.ledger.execution_allow(decision).ok()?;
-        let (digest, next_policy_change) = self.policy_digest_and_deadline(now).ok()?;
-        if allow["policy_digest"] != digest {
-            return None;
-        }
-        let action = self.version(Kind::ActionType, allow["action_type"].as_str()?)?;
-        (action.value()["changes_state"] == true).then_some(ExecutionAllow {
-            decision: allow,
-            action: action.value(),
-            next_policy_change,
-        })
+    pub(crate) fn matches_estate(&self, key: &LedgerKey) -> bool {
+        self.ledger_key.matches(key)
+    }
+
+    pub(crate) fn ledger(&mut self) -> &mut Ledger<'static> {
+        &mut self.ledger
     }
 
     pub(crate) fn policy_digest(&self, now: DateTime<Utc>) -> Result<String, PolicyUnavailable> {
         Ok(self.policy_digest_and_deadline(now)?.0)
     }
 
-    fn policy_digest_and_deadline(
+    pub(crate) fn policy_digest_and_deadline(
         &self,
         now: DateTime<Utc>,
     ) -> Result<(String, Option<DateTime<Utc>>), PolicyUnavailable> {
@@ -619,20 +596,51 @@ impl AuthorityStore {
         read_snapshot: impl FnOnce() -> Result<Option<&'inputs Snapshot>, FormatError>,
         read_finding: impl FnMut(&str) -> Option<(&'inputs Document, &'inputs str)>,
     ) -> io::Result<bool> {
+        self.recheck_execution(
+            schema,
+            allow,
+            input,
+            attribution,
+            read_snapshot,
+            read_finding,
+        )
+        .map(|review| review.is_some())
+    }
+
+    pub(crate) fn recheck_execution<'inputs>(
+        &mut self,
+        schema: &FactSchema,
+        allow: &str,
+        input: ExecutionRecheck<'_>,
+        attribution: &Attribution<'_>,
+        read_snapshot: impl FnOnce() -> Result<Option<&'inputs Snapshot>, FormatError>,
+        read_finding: impl FnMut(&str) -> Option<(&'inputs Document, &'inputs str)>,
+    ) -> io::Result<Option<Option<DateTime<Utc>>>> {
         let now = policy_time(input.now);
         let compiled = self.compile(schema, now);
+        let digest = compiled
+            .as_ref()
+            .ok()
+            .map(|policy| policy.policy_digest().to_owned());
         let policy = match compiled {
             Ok(ref policy) => Ok(policy),
             Err(error) => Err(error),
         };
-        self.ledger.recheck_allow(
+        let authorized = self.ledger.recheck_allow(
             allow,
             policy,
             ExecutionRecheck { now, ..input },
             attribution,
             read_snapshot,
             read_finding,
-        )
+        )?;
+        Ok(if authorized {
+            self.policy_digest_and_deadline(now)
+                .ok()
+                .and_then(|(current, deadline)| (current == digest?).then_some(deadline))
+        } else {
+            None
+        })
     }
 
     /// Record an observed execution using the original decision's reservation.

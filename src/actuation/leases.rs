@@ -183,13 +183,13 @@ fn attempt(
 
 pub(crate) fn verify(
     schema: &FactSchema,
-    undo_type: Option<&Value>,
+    acting_type: Option<&Value>,
     observed: Option<&Snapshot>,
     target: &str,
     now: DateTime<Utc>,
 ) -> Verification {
     let evaluate = || {
-        let condition = undo_type?["verification"].as_str()?;
+        let condition = acting_type?["verification"].as_str()?;
         let condition = schema.compile(condition, ConditionUse::Verification).ok()?;
         let facts = schema
             .snapshot(observed?.resolve_target(target, now))

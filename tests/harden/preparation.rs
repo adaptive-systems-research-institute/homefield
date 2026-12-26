@@ -24,6 +24,10 @@ fn install(fixture: &Fixture) {
 }
 
 pub(super) fn activate(fixture: &Fixture) {
+    activate_with(fixture, |_, _| {});
+}
+
+pub(super) fn activate_with(fixture: &Fixture, configure: impl Fn(&str, &mut Value)) {
     let signers = fixture.sign_draft("signers");
     success(fixture.use_install("bootstrap", &[signers.as_os_str()]));
     for name in [
@@ -44,6 +48,7 @@ pub(super) fn activate(fixture: &Fixture) {
     action["reversibility"]["tested_on"] = json!(["service"]);
     let mut requests = Vec::new();
     for id in [UNDO, REPAIR] {
+        let mut action = action.clone();
         action["id"] = json!(id);
         if id == UNDO {
             action["effect"] = json!("Restore the original management flag.");
@@ -55,7 +60,13 @@ pub(super) fn activate(fixture: &Fixture) {
             action["reversibility"]["undo"] = json!(UNDO);
             action["residue"] = json!([]);
         }
-        let draft = fixture.draft_file(&format!("{id}.json"), action.clone());
+        configure(id, &mut action);
+        let owner_outcome = if action["residue"] == json!(["outside_notice"]) {
+            "advise"
+        } else {
+            "require_approval"
+        };
+        let draft = fixture.draft_file(&format!("{id}.json"), action);
         let signed = fixture.sign(&fixture.owner, "person:owner", &draft);
         let mut request = documents(&fixture.request);
         request["action_type"] = json!(id);
@@ -69,7 +80,7 @@ pub(super) fn activate(fixture: &Fixture) {
                 "candidate": {"policy": documents(&signed)},
                 "trials": [{
                     "request": request,
-                    "owner_outcome": if id == UNDO { "advise" } else { "require_approval" },
+                    "owner_outcome": owner_outcome,
                     "cost": {"tokens": 0, "seconds": 0},
                 }],
             }),

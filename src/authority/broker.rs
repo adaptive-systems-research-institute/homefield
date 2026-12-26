@@ -5,11 +5,11 @@ use std::{collections::BTreeMap, io, sync::Mutex};
 use chrono::{DateTime, Utc};
 
 use crate::{
-    actuation::{ActuationError, Adapter, Capability, Operation},
-    authority::{
-        signatures::LedgerKey,
-        store::{AuthorityStore, ExecutionAllow},
+    actuation::{
+        ActuationError, Adapter, Capability, Operation,
+        dispatch::{Attempt, Effect},
     },
+    authority::signatures::LedgerKey,
 };
 
 use ActuationError::{
@@ -22,7 +22,13 @@ use ActuationError::{
 /// arguments, without access to Homefield's ledger or policy storage.
 pub trait LocalEstate {
     fn accepts(&self, operation: Operation<'_>) -> bool;
-    fn apply(&mut self, operation: Operation<'_>) -> io::Result<()>;
+    fn apply(&mut self, attempt: Attempt<'_>) -> io::Result<Effect>;
+
+    /// Recover an authoritative result correlated with this decision. A
+    /// matching target value alone does not establish which actor set it.
+    fn recover(&mut self, _attempt: Attempt<'_>) -> io::Result<Option<Effect>> {
+        Ok(None)
+    }
 }
 
 struct Claim {
@@ -103,7 +109,7 @@ impl<E: LocalEstate> LocalIssuer<E> {
         state: &mut State<E>,
         expires_at: DateTime<Utc>,
         next_policy_change: Option<DateTime<Utc>>,
-    ) -> Result<(), ActuationError> {
+    ) -> Result<DateTime<Utc>, ActuationError> {
         let now = self.time(state)?;
         if now >= expires_at {
             return Err(Expired);
@@ -111,58 +117,52 @@ impl<E: LocalEstate> LocalIssuer<E> {
         if next_policy_change.is_some_and(|change| now >= change) {
             return Err(Unauthorized);
         }
-        Ok(())
+        Ok(now)
     }
 
-    /// Issue just in time and keep the capability in one adapter invocation.
-    /// Reuse this issuer for the estate. Durable claims and execution-time gate
-    /// re-evaluation belong to the dispatch path that calls this boundary.
-    pub fn dispatch<A: Adapter>(
-        &self,
-        store: &AuthorityStore,
-        decision: &str,
-        adapter: &mut A,
-    ) -> Result<(), ActuationError> {
+    pub(crate) fn ledger_key(&self) -> &LedgerKey {
+        &self.estate_ledger
+    }
+
+    pub(crate) fn now(&self) -> Result<DateTime<Utc>, ActuationError> {
         let mut state = self.state.lock().map_err(|_| Unavailable)?;
-        let now = self.time(&mut state)?;
-        // Retire spent entries only when an expired allow can never be
-        // admitted again by this issuer, even after clock rollback.
-        state.claims.retain(|_, claim| now < claim.expires_at);
-        let ExecutionAllow {
-            decision: allow,
-            action,
-            next_policy_change,
-        } = store
-            .execution_allow(&self.estate_ledger, decision, now)
-            .ok_or(Unauthorized)?;
-        let decided: DateTime<Utc> = allow["decided"]
-            .as_str()
-            .and_then(|value| value.parse().ok())
-            .ok_or(Unauthorized)?;
-        let expires_at: DateTime<Utc> = allow["valid_until"]
-            .as_str()
-            .and_then(|value| value.parse().ok())
-            .ok_or(Unauthorized)?;
-        if now >= expires_at {
-            return Err(Expired);
-        }
-        if now < decided {
-            return Err(Unauthorized);
-        }
-        let scope = Operation {
-            adapter: A::ID,
-            action_type: allow["action_type"].as_str().ok_or(Unauthorized)?,
-            verb: action["verb"].as_str().ok_or(Unauthorized)?,
-            target: allow["target"].as_str().ok_or(Unauthorized)?,
-            arguments: &allow["arguments"],
-        };
+        self.time(&mut state)
+    }
+
+    pub(crate) fn check_scope(&self, operation: Operation<'_>) -> Result<(), ActuationError> {
+        let state = self.state.lock().map_err(|_| Unavailable)?;
         if !state.available {
             return Err(Unavailable);
         }
-        if scope.action_type != A::ACTION_TYPE || !state.estate.accepts(scope) {
+        if !state.estate.accepts(operation) {
             return Err(ScopeMismatch);
         }
-        self.confirm_window(&mut state, expires_at, next_policy_change)?;
+        Ok(())
+    }
+
+    /// The caller must hold the ledger writer and consume the durable allow
+    /// before entering this boundary. Only this method lends a capability.
+    pub(crate) fn issue<A: Adapter>(
+        &self,
+        attempt: Attempt<'_>,
+        window: (DateTime<Utc>, Option<DateTime<Utc>>),
+        adapter: &mut A,
+        mut start: impl FnMut(DateTime<Utc>) -> Result<Option<DateTime<Utc>>, ActuationError>,
+        effect: &mut Option<Effect>,
+    ) -> Result<(), ActuationError> {
+        let Attempt {
+            decision,
+            operation: scope,
+            ..
+        } = attempt;
+        let (expires_at, policy_deadline) = window;
+        let mut state = self.state.lock().map_err(|_| Unavailable)?;
+        let now = self.time(&mut state)?;
+        state.claims.retain(|_, claim| now < claim.expires_at);
+        if !state.available {
+            return Err(Unavailable);
+        }
+        self.confirm_window(&mut state, expires_at, policy_deadline)?;
         if state.claims.contains_key(decision) {
             return Err(AlreadyIssued);
         }
@@ -175,7 +175,7 @@ impl<E: LocalEstate> LocalIssuer<E> {
         );
         drop(state);
 
-        let teardown = Teardown {
+        let _teardown = Teardown {
             issuer: self,
             decision,
         };
@@ -183,42 +183,41 @@ impl<E: LocalEstate> LocalIssuer<E> {
             if operation != scope {
                 return Err(ScopeMismatch);
             }
-            self.apply(store, decision, scope, expires_at)
+            let mut state = self.state.lock().map_err(|_| Unavailable)?;
+            let now = self.confirm_window(&mut state, expires_at, policy_deadline)?;
+            if !state.available {
+                return Err(Unavailable);
+            }
+            let claim = state.claims.get_mut(decision).ok_or(Inactive)?;
+            if !claim.pending {
+                return Err(Inactive);
+            }
+            claim.pending = false;
+            let next_change = start(now)?;
+            let at = self.confirm_window(&mut state, expires_at, next_change)?;
+            *effect = Some(
+                state
+                    .estate
+                    .apply(Attempt {
+                        decision,
+                        operation,
+                        at,
+                    })
+                    .map_err(|_| EffectFailed)?,
+            );
+            Ok(())
         };
         let mut capability = Capability::new(&mut invoke);
         let result = adapter.execute(scope, &mut capability);
-        let result = capability.finish(result);
-        drop(teardown);
-        result
+        capability.finish(result)
     }
 
-    fn apply(
-        &self,
-        store: &AuthorityStore,
-        decision: &str,
-        scope: Operation<'_>,
-        expires_at: DateTime<Utc>,
-    ) -> Result<(), ActuationError> {
+    pub(crate) fn recover(&self, attempt: Attempt<'_>) -> Result<Option<Effect>, ActuationError> {
         let mut state = self.state.lock().map_err(|_| Unavailable)?;
-        let now = self.time(&mut state)?;
-        if now >= expires_at {
-            return Err(Expired);
+        if !state.estate.accepts(attempt.operation) {
+            return Err(ScopeMismatch);
         }
-        if !state.available {
-            return Err(Unavailable);
-        }
-        let claim = state.claims.get_mut(decision).ok_or(Inactive)?;
-        if !claim.pending {
-            return Err(Inactive);
-        }
-        claim.pending = false;
-        // The adapter may have waited while a grant expired. Holding the
-        // issuer lock orders this check and the effect with revocation.
-        let allow = store
-            .execution_allow(&self.estate_ledger, decision, now)
-            .ok_or(Unauthorized)?;
-        self.confirm_window(&mut state, expires_at, allow.next_policy_change)?;
-        state.estate.apply(scope).map_err(|_| EffectFailed)
+        state.estate.recover(attempt).map_err(|_| Unavailable)
     }
 }
 

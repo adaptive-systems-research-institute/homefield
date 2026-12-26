@@ -4,7 +4,10 @@ use std::{
 };
 
 use homefield::{
-    actuation::{ActuationError, Adapter, Capability, Operation},
+    actuation::{
+        ActuationError, Adapter, Capability, Operation,
+        dispatch::{Attempt, Dispatch, Effect, ExecutionFacts, Profile, Request},
+    },
     authority::{
         broker::{LocalEstate, LocalIssuer},
         candidate::WitnessSeed,
@@ -13,7 +16,7 @@ use homefield::{
     estate::snapshot::Snapshot,
     formats::Kind,
     gate::facts::FactSchema,
-    ledger::Attribution,
+    ledger::{Attribution, ResultKind},
 };
 
 use super::*;
@@ -69,12 +72,21 @@ impl LocalEstate for Backend {
             && matches!(operation.target, PRIMARY | OTHER)
     }
 
-    fn apply(&mut self, operation: Operation<'_>) -> io::Result<()> {
+    fn apply(&mut self, attempt: Attempt<'_>) -> io::Result<Effect> {
         if *self.0.fail.lock().unwrap() {
             return Err(io::Error::other(BACKEND_DIAGNOSTIC));
         }
-        self.0.effects.lock().unwrap().push(operation.target.into());
-        Ok(())
+        self.0
+            .effects
+            .lock()
+            .unwrap()
+            .push(attempt.operation.target.into());
+        Ok(Effect {
+            at: attempt.at,
+            result: ResultKind::Applied,
+            before: serde_json::Map::new(),
+            after: serde_json::Map::new(),
+        })
     }
 }
 
@@ -174,7 +186,65 @@ struct Decisions<'a> {
     rechecks: BTreeMap<String, homefield::catalog::Recheck>,
 }
 
+impl ExecutionFacts for Decisions<'_> {
+    fn runtime(&self, _now: DateTime<Utc>) -> RuntimeSnapshot<'_> {
+        self.runtime()
+    }
+
+    fn snapshot(
+        &self,
+        now: DateTime<Utc>,
+    ) -> Result<Option<Snapshot>, homefield::formats::FormatError> {
+        Ok(EstateStore::open(self.fixture.root.join("estate"))
+            .unwrap()
+            .snapshot_at(now)
+            .unwrap()
+            .map(|(_, snapshot)| snapshot))
+    }
+}
+
 impl Decisions<'_> {
+    fn dispatcher(&self) -> Dispatch<'_> {
+        Dispatch {
+            profile: Profile::Harden,
+            schema: &self.schema,
+            facts: self,
+            attribution: &ATTRIBUTION,
+        }
+    }
+
+    fn dispatch<const WRONG: bool>(
+        &self,
+        issuer: &LocalIssuer<Backend>,
+        store: &mut AuthorityStore,
+        allow: &str,
+        adapter: &mut Probe<'_, WRONG>,
+    ) -> Result<(), ActuationError> {
+        let target = store
+            .records()
+            .iter()
+            .find_map(|record| {
+                let value = record.value();
+                (value["event"] == "decided" && value["decision"] == allow)
+                    .then(|| value["document"]["target"].as_str())
+                    .flatten()
+            })
+            .unwrap_or_default()
+            .to_owned();
+        self.dispatcher()
+            .execute(
+                store,
+                issuer,
+                Request {
+                    allow,
+                    target: &target,
+                    undo_of: None,
+                },
+                adapter,
+            )
+            .map(drop)
+    }
+
     fn request(&self, target: &str) -> Value {
         let mut request = self.request.clone();
         request["target"] = json!(target);
@@ -219,22 +289,28 @@ impl Decisions<'_> {
         let ask = self.decide(store, &request, now, None);
         assert_eq!(ask.value()["document"]["outcome"], "require_approval");
         let ask_hash = hash(&ask);
+        store
+            .answer(&self.answer(&ask, "approve", now), now)
+            .unwrap();
+        let allow = self.decide(store, &request, now, Some(ask_hash));
+        assert_eq!(allow.value()["document"]["outcome"], "allow");
+        allow
+    }
+
+    fn answer(&self, ask: &Document, answer: &str, now: DateTime<Utc>) -> Document {
         let draft = self.fixture.draft_file(
             "broker-approval.json",
             json!({
-                "kind": "approval", "spec": "adf/0.1", "decision": ask_hash,
+                "kind": "approval", "spec": "adf/0.1", "decision": hash(ask),
                 "request_hash": ask.value()["document"]["request_hash"],
-                "approver": "person:owner", "answer": "approve",
+                "approver": "person:owner", "answer": answer,
                 "decided": now.to_rfc3339_opts(SecondsFormat::Secs, true),
             }),
         );
         let signed = self
             .fixture
             .sign(&self.fixture.owner, "person:owner", &draft);
-        store.answer(&parsed(&documents(&signed)), now).unwrap();
-        let allow = self.decide(store, &request, now, Some(ask_hash));
-        assert_eq!(allow.value()["document"]["outcome"], "allow");
-        allow
+        parsed(&documents(&signed))
     }
 }
 
@@ -288,7 +364,7 @@ fn disposable_issuer_binds_and_tears_down_one_effect_per_signed_allow() {
     let fresh = decisions.decide(&mut store, &decisions.request(PRIMARY), start, None);
     assert_eq!(fresh.value()["document"]["outcome"], "refuse");
     assert_eq!(
-        issuer.dispatch(&store, hash(&fresh), &mut adapter),
+        decisions.dispatch(&issuer, &mut store, hash(&fresh), &mut adapter),
         Err(ActuationError::Unauthorized)
     );
     drop(store);
@@ -298,7 +374,12 @@ fn disposable_issuer_binds_and_tears_down_one_effect_per_signed_allow() {
     assert_eq!(shadow["document"]["outcome"], "allow");
     let mut store = open_store(&fixture);
     assert_eq!(
-        issuer.dispatch(&store, shadow["decision"].as_str().unwrap(), &mut adapter),
+        decisions.dispatch(
+            &issuer,
+            &mut store,
+            shadow["decision"].as_str().unwrap(),
+            &mut adapter
+        ),
         Err(ActuationError::Unauthorized)
     );
     assert_eq!(adapter.calls, 0);
@@ -317,26 +398,32 @@ fn disposable_issuer_binds_and_tears_down_one_effect_per_signed_allow() {
     let foreign_issuer =
         LocalIssuer::new(other_ledger, Backend(Arc::clone(&estate)), move || start);
     assert_eq!(
-        foreign_issuer.dispatch(&store, hash(&default_allow), &mut adapter),
+        decisions.dispatch(
+            &foreign_issuer,
+            &mut store,
+            hash(&default_allow),
+            &mut adapter
+        ),
         Err(ActuationError::Unauthorized)
     );
     assert_eq!(ends - start, Duration::minutes(5));
     set_time(ends - Duration::nanoseconds(1));
     assert_eq!(
-        issuer.dispatch(&store, hash(&default_allow), &mut alternate),
+        decisions.dispatch(&issuer, &mut store, hash(&default_allow), &mut alternate),
         Err(ActuationError::ScopeMismatch)
     );
     assert_eq!(alternate.calls, 0);
-    issuer
-        .dispatch(&store, hash(&default_allow), &mut adapter)
+    decisions
+        .dispatch(&issuer, &mut store, hash(&default_allow), &mut adapter)
         .unwrap();
     assert_eq!(
-        issuer.dispatch(&store, hash(&default_allow), &mut adapter),
+        decisions.dispatch(&issuer, &mut store, hash(&default_allow), &mut adapter),
         Err(ActuationError::AlreadyIssued)
     );
     assert_eq!(
-        issuer.dispatch(
-            &store,
+        decisions.dispatch(
+            &issuer,
+            &mut store,
             hash(&second_allow),
             &mut Probe::<false> {
                 before_effect: Some(&|| set_time(ends)),
@@ -346,7 +433,7 @@ fn disposable_issuer_binds_and_tears_down_one_effect_per_signed_allow() {
         Err(ActuationError::Expired)
     );
     assert_eq!(
-        issuer.dispatch(&store, hash(&expired_allow), &mut adapter),
+        decisions.dispatch(&issuer, &mut store, hash(&expired_allow), &mut adapter),
         Err(ActuationError::Expired)
     );
     assert_eq!(*estate.effects.lock().unwrap(), [PRIMARY]);
@@ -365,7 +452,7 @@ fn disposable_issuer_binds_and_tears_down_one_effect_per_signed_allow() {
     });
     shorten_window(&fixture, &decisions, &mut store, ends, &witnesses);
     assert_eq!(
-        issuer.dispatch(&store, hash(&previous_policy), &mut adapter),
+        decisions.dispatch(&issuer, &mut store, hash(&previous_policy), &mut adapter),
         Err(ActuationError::Unauthorized)
     );
     let revoked = decisions.allow(&mut store, OTHER, ends);
@@ -379,8 +466,9 @@ fn disposable_issuer_binds_and_tears_down_one_effect_per_signed_allow() {
     assert_eq!(limit - ends, Duration::seconds(7));
     set_time(limit - Duration::nanoseconds(1));
     assert_eq!(
-        issuer.dispatch(
-            &store,
+        decisions.dispatch(
+            &issuer,
+            &mut store,
             hash(&revoked),
             &mut Probe::<false> {
                 before_effect: Some(&|| issuer.revoke(hash(&revoked))),
@@ -390,8 +478,9 @@ fn disposable_issuer_binds_and_tears_down_one_effect_per_signed_allow() {
         Err(ActuationError::Inactive)
     );
     assert_eq!(
-        issuer.dispatch(
-            &store,
+        decisions.dispatch(
+            &issuer,
+            &mut store,
             hash(&abandoned),
             &mut Probe::<false> {
                 refuse: true,
@@ -402,20 +491,21 @@ fn disposable_issuer_binds_and_tears_down_one_effect_per_signed_allow() {
     );
     for spent in [&revoked, &abandoned] {
         assert_eq!(
-            issuer.dispatch(&store, hash(spent), &mut adapter),
+            decisions.dispatch(&issuer, &mut store, hash(spent), &mut adapter),
             Err(ActuationError::AlreadyIssued)
         );
     }
     issuer.set_available(false).unwrap();
     assert_eq!(
-        issuer.dispatch(&store, hash(&outage), &mut adapter),
+        decisions.dispatch(&issuer, &mut store, hash(&outage), &mut adapter),
         Err(ActuationError::Unavailable)
     );
     assert_eq!(*estate.effects.lock().unwrap(), [PRIMARY]);
     issuer.set_available(true).unwrap();
     assert_eq!(
-        issuer.dispatch(
-            &store,
+        decisions.dispatch(
+            &issuer,
+            &mut store,
             hash(&interrupted),
             &mut Probe::<false> {
                 before_effect: Some(&|| {
@@ -429,18 +519,21 @@ fn disposable_issuer_binds_and_tears_down_one_effect_per_signed_allow() {
     );
     *estate.fail.lock().unwrap() = true;
     assert_eq!(
-        issuer.dispatch(&store, hash(&failed), &mut adapter),
+        decisions.dispatch(&issuer, &mut store, hash(&failed), &mut adapter),
         Err(ActuationError::EffectFailed)
     );
     assert_eq!(
-        issuer.dispatch(&store, hash(&failed), &mut adapter),
+        decisions.dispatch(&issuer, &mut store, hash(&failed), &mut adapter),
         Err(ActuationError::AlreadyIssued)
     );
     *estate.fail.lock().unwrap() = false;
-    issuer.dispatch(&store, hash(&valid), &mut adapter).unwrap();
+    decisions
+        .dispatch(&issuer, &mut store, hash(&valid), &mut adapter)
+        .unwrap();
     assert_eq!(
-        issuer.dispatch(
-            &store,
+        decisions.dispatch(
+            &issuer,
+            &mut store,
             hash(&late),
             &mut Probe::<false> {
                 before_effect: Some(&|| time.lock().unwrap().advance_after_read = Some(limit)),
@@ -450,12 +543,12 @@ fn disposable_issuer_binds_and_tears_down_one_effect_per_signed_allow() {
         Err(ActuationError::Expired)
     );
     assert_eq!(
-        issuer.dispatch(&store, hash(&outage), &mut adapter),
+        decisions.dispatch(&issuer, &mut store, hash(&outage), &mut adapter),
         Err(ActuationError::Expired)
     );
     set_time(limit - Duration::nanoseconds(1));
     assert_eq!(
-        issuer.dispatch(&store, hash(&valid), &mut adapter),
+        decisions.dispatch(&issuer, &mut store, hash(&valid), &mut adapter),
         Err(ActuationError::Unavailable)
     );
     let before_pause = limit + Duration::seconds(1);
@@ -498,7 +591,7 @@ fn disposable_issuer_binds_and_tears_down_one_effect_per_signed_allow() {
     );
     set_time(lifted);
     assert_eq!(
-        issuer.dispatch(&store, hash(&paused_allow), &mut adapter),
+        decisions.dispatch(&issuer, &mut store, hash(&paused_allow), &mut adapter),
         Err(ActuationError::Unauthorized)
     );
     assert_eq!(*estate.effects.lock().unwrap(), [PRIMARY, OTHER]);
@@ -516,7 +609,6 @@ fn disposable_issuer_binds_and_tears_down_one_effect_per_signed_allow() {
             .map(|record| record.value().to_string()),
     ) {
         assert!(!text.contains(BACKEND_DIAGNOSTIC));
-        assert!(!text.contains("carried_out"));
     }
 }
 
@@ -579,6 +671,7 @@ fn pending_capability_checks_authority_at_grant_expiry() {
 
     let timely = decisions.allow(&mut store, PRIMARY, now);
     let delayed = decisions.allow(&mut store, OTHER, now);
+    let delayed_use = decisions.allow(&mut store, OTHER, now);
     assert!(expires < deadline(&delayed));
     assert_ne!(
         store
@@ -606,7 +699,7 @@ fn pending_capability_checks_authority_at_grant_expiry() {
     );
     let mut adapter = Probe::<false>::default();
     assert_eq!(
-        expiring_issuer.dispatch(&store, hash(&delayed), &mut adapter),
+        decisions.dispatch(&expiring_issuer, &mut store, hash(&delayed), &mut adapter),
         Err(ActuationError::Unauthorized)
     );
     assert_eq!(adapter.calls, 0);
@@ -616,13 +709,19 @@ fn pending_capability_checks_authority_at_grant_expiry() {
         Backend(Arc::clone(&estate)),
         move || issuer_clock.lock().unwrap().read(),
     );
-    issuer
-        .dispatch(&store, hash(&timely), &mut Probe::<false>::default())
+    decisions
+        .dispatch(
+            &issuer,
+            &mut store,
+            hash(&timely),
+            &mut Probe::<false>::default(),
+        )
         .unwrap();
     assert_eq!(
-        issuer.dispatch(
-            &store,
-            hash(&delayed),
+        decisions.dispatch(
+            &issuer,
+            &mut store,
+            hash(&delayed_use),
             &mut Probe::<false> {
                 before_effect: Some(&|| time.lock().unwrap().advance_after_read = Some(expires)),
                 ..Default::default()
@@ -736,7 +835,7 @@ fn measure_expiry(seconds: i64) {
         ..Default::default()
     };
     assert_eq!(
-        issuer.dispatch(&store, hash(&held), &mut adapter),
+        decisions.dispatch(&issuer, &mut store, hash(&held), &mut adapter),
         Err(ActuationError::Expired)
     );
     assert_eq!(adapter.calls, 1);
@@ -744,7 +843,7 @@ fn measure_expiry(seconds: i64) {
     let issue_at = wall_time();
     assert!(use_at >= until && issue_at >= use_at);
     assert_eq!(
-        issuer.dispatch(&store, hash(&late), &mut adapter),
+        decisions.dispatch(&issuer, &mut store, hash(&late), &mut adapter),
         Err(ActuationError::Expired)
     );
     assert_eq!(adapter.calls, 1);
@@ -772,3 +871,6 @@ fn range_broker_short() {
 fn range_broker_default() {
     measure_expiry(300);
 }
+
+#[path = "dispatch.rs"]
+mod dispatch;

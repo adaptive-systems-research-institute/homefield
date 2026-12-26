@@ -181,6 +181,49 @@ impl Ledger<'_> {
         )
     }
 
+    pub(crate) fn check_requested_undo(
+        &self,
+        original: &str,
+        undo: &str,
+        executed_at: DateTime<Utc>,
+    ) -> io::Result<()> {
+        let lifecycle = self.lifecycle(original)?;
+        let original = self.history.allowed(original)?;
+        let decision = self.history.check_execution(undo)?;
+        if !lifecycle.in_force
+            || executed_at < time(&lifecycle.execution["recorded"])?
+            || target(decision) != target(original)
+            || decision["action_type"] != lifecycle.execution["undo"]["action_type"]
+            || lifecycle.execution["undo"]["action_type"].is_null()
+        {
+            return Err(invalid("undo allow does not match an effect in force"));
+        }
+        if executed_at < time(&decision["decided"])?
+            || executed_at >= time(&decision["valid_until"])?
+        {
+            return Err(invalid("undo is outside the allow's execution window"));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn record_requested_end(
+        &mut self,
+        original: &str,
+        undo: &str,
+        at: DateTime<Utc>,
+        outcome: Outcome,
+    ) -> io::Result<Document> {
+        self.check_requested_undo(original, undo, at)?;
+        self.transition(
+            Transition::Undone {
+                allow: original,
+                by: UndoBy::Decision(undo),
+                outcome,
+            },
+            at,
+        )
+    }
+
     /// Record an independently observed end. A requested undo must already
     /// have passed the gate as its own action. Dispatch owns its execution.
     pub fn record_early_end(
@@ -211,15 +254,7 @@ impl Ledger<'_> {
                 self.history.related_action_at(allow, action)
             }
             UndoBy::Decision(hash) => {
-                let decision = self.history.check_execution(hash)?;
-                if target(decision) != target(original) || decision["action_type"] != action {
-                    return Err(invalid("undo allow does not match the original effect"));
-                }
-                if executed_at < time(&decision["decided"])?
-                    || executed_at >= time(&decision["valid_until"])?
-                {
-                    return Err(invalid("undo is outside the allow's execution window"));
-                }
+                self.check_requested_undo(allow, hash, executed_at)?;
                 self.history.action_at(hash)
             }
             UndoBy::Condition => self.history.related_action_at(allow, action),
