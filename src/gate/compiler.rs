@@ -278,6 +278,8 @@ pub(crate) struct PolicyProjection<'a> {
     pub(crate) documents: BTreeMap<DocumentKey<'a>, &'a Document>,
     pub(crate) member_hashes: Vec<String>,
     pub(crate) digest: String,
+    /// Earliest timed transition in the accepted policy after this projection.
+    pub(crate) next_change: Option<DateTime<Utc>>,
 }
 
 pub(crate) fn project<'a>(
@@ -380,10 +382,24 @@ pub(crate) fn project<'a>(
 
     member_hashes.sort_unstable();
     let digest = sha256(canonical_hash_list(member_hashes.iter().map(String::as_str)).as_bytes());
+    let next_change = grant_states
+        .values()
+        .filter(|grant| matches!(grant.status, GrantStatus::Active | GrantStatus::Paused))
+        .map(|grant| grant.expires)
+        .chain(
+            inputs
+                .restrictions
+                .iter()
+                .flat_map(|rule| [Some(instant(&rule.document.value()["set"])), rule.lifted])
+                .flatten(),
+        )
+        .filter(|time| *time > decided)
+        .min();
     Ok(PolicyProjection {
         documents,
         member_hashes,
         digest,
+        next_change,
     })
 }
 

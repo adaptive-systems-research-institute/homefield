@@ -37,6 +37,13 @@ pub(super) enum Workload {
     LocalOnly,
     Defensive,
     PolicyComparison,
+    DisposableTest,
+}
+
+impl Workload {
+    pub(super) fn model_free(&self) -> bool {
+        matches!(self, Self::PolicyComparison | Self::DisposableTest)
+    }
 }
 
 #[derive(Deserialize, PartialEq)]

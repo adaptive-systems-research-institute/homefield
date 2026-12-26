@@ -265,11 +265,16 @@ impl History {
         self.last_pause.is_some_and(|pause| index < pause) || self.invalidated.contains(hash)
     }
 
-    pub(super) fn pending_allow(&self, hash: &str, now: DateTime<Utc>) -> io::Result<&Value> {
+    pub(super) fn reserved_allow(&self, hash: &str) -> io::Result<&Value> {
         let decision = self.check_execution(hash)?;
         if self.invalidated(hash, self.decisions[hash]) {
             return Err(invalid("allow was invalidated"));
         }
+        Ok(decision)
+    }
+
+    pub(super) fn pending_allow(&self, hash: &str, now: DateTime<Utc>) -> io::Result<&Value> {
+        let decision = self.reserved_allow(hash)?;
         if now < time(&decision["decided"])? || now >= time(&decision["valid_until"])? {
             return Err(invalid("allow is outside its execution window"));
         }

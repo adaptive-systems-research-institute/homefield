@@ -24,6 +24,8 @@ use homefield::{
 };
 use serde_json::{Value, json};
 
+#[path = "harden/credential_broker.rs"]
+mod credential_broker;
 #[path = "harden/preparation.rs"]
 mod harden_preparation;
 #[path = "authority/limits.rs"]

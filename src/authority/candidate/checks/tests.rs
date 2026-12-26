@@ -54,6 +54,7 @@ fn independent_inventory_and_unmasked_probe_reject_mutated_compilation() {
             .map(|doc| document_hash(doc.value()).unwrap())
             .collect(),
         digest: sha256(b"synthetic compilation"),
+        next_change: None,
         documents,
     };
     let schema = FactSchema::new([("isolation_supported", FactType::Bool)]).unwrap();

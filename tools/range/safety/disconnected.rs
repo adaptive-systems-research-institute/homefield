@@ -221,7 +221,7 @@ impl Proof {
             "invalid or stale disconnected VM proof",
         )?;
         match (&manifest.inference_vm, &self.probe) {
-            (None, None) if manifest.workload == Workload::PolicyComparison => (),
+            (None, None) if manifest.workload.model_free() => (),
             (Some(_), Some(probe)) => probe.check(manifest, start, end)?,
             _ => return Err("wrong disconnected proof for workload".into()),
         }
