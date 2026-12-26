@@ -4,6 +4,7 @@ mod copy;
 mod event;
 mod export;
 mod history;
+mod leases;
 mod storage;
 mod verify;
 
@@ -349,7 +350,7 @@ impl<'a> Ledger<'a> {
         &mut self,
         allow: &str,
         attribution: &Attribution<'_>,
-        execution: Execution,
+        mut execution: Execution,
         recorded: DateTime<Utc>,
     ) -> io::Result<Document> {
         let decision = self.history.check_execution(allow)?;
@@ -369,6 +370,13 @@ impl<'a> Ledger<'a> {
                     .ok_or_else(|| invalid("lease end is outside the timestamp range"))
             })
             .transpose()?;
+        self.require_writable()?;
+        if execution.before.keys().ne(execution.after.keys()) {
+            return Err(invalid(
+                "execution snapshots must cover the same attributes",
+            ));
+        }
+        self.prepare_effect(allow, &mut execution, lease_until)?;
         let fields = execution.fields(lease_until, attribution)?;
         self.append("carried_out", allow.into(), recorded, fields)
     }

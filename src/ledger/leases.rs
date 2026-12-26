@@ -1,0 +1,444 @@
+//! Execution state and restart-safe lease work under the ledger writer lock.
+
+use std::{collections::BTreeMap, io};
+
+use chrono::{DateTime, TimeDelta, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+
+use crate::{
+    actuation::leases::{
+        self, End, Expiry, ExpiryUndo, LeaseNotice, LeaseStatus, NoticeKind, OnFailure,
+    },
+    gate::facts::FactSchema,
+};
+
+use super::{
+    Document, Execution, Ledger, Outcome, ResultKind, Snapshot, Transition, UndoBy, Verification,
+    duration_seconds, invalid, string, time,
+};
+
+#[derive(Deserialize, Serialize)]
+pub(super) struct Effect {
+    sequence: u64,
+    values_set: Map<String, Value>,
+    window_until: Option<DateTime<Utc>>,
+    on_adf_failure: Option<OnFailure>,
+    prompt_at: Option<DateTime<Utc>>,
+    expiry: Option<Attempt>,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize)]
+enum Attempt {
+    Started,
+    Finished(End),
+}
+
+#[derive(Clone, Copy)]
+struct Lifecycle<'a> {
+    execution: &'a Value,
+    lease: &'a Value,
+    in_force: bool,
+    end: Option<&'a Value>,
+    expiry_recorded: bool,
+}
+
+impl Lifecycle<'_> {
+    fn lease_until(&self) -> Option<DateTime<Utc>> {
+        self.lease["lease_until"]
+            .as_str()
+            .and_then(|end| end.parse().ok())
+    }
+
+    fn due(&self, now: DateTime<Utc>) -> bool {
+        self.in_force && !self.expiry_recorded && self.lease_until().is_some_and(|end| now >= end)
+    }
+}
+
+impl Ledger<'_> {
+    pub(super) fn prepare_effect(
+        &self,
+        allow: &str,
+        execution: &mut Execution,
+        lease_until: Option<DateTime<Utc>>,
+    ) -> io::Result<()> {
+        let decision = self.history.allowed(allow)?;
+        let window = &decision["computed"]["reversibility"]["undo_window"];
+        let start = execution.carried_out_at;
+        let window_until = window
+            .as_str()
+            .filter(|duration| *duration != "none")
+            .map(|duration| add_duration(start, duration))
+            .transpose()?;
+        let action = self.history.action_at(allow);
+        if let Some(action) = action
+            && action["reversibility"]["undo"].as_str()
+                != execution
+                    .undo
+                    .as_ref()
+                    .map(|undo| undo.action_type.as_str())
+        {
+            return Err(invalid("execution undo does not match the authorized type"));
+        }
+        if let Some(undo) = &mut execution.undo {
+            undo.window_until = window_until;
+        }
+        let band = string(&decision["computed"]["band"]);
+        let deadline = self
+            .approval_terms(band)
+            .and_then(|terms| terms["deadline"].as_str());
+        let prompt_at = match (window_until, deadline) {
+            (Some(window), Some(deadline)) => {
+                let end = lease_until.map_or(window, |lease| window.min(lease));
+                let lead = delta(deadline)?;
+                Some(end.checked_sub_signed(lead).unwrap_or(start).max(start))
+            }
+            _ => None,
+        };
+        let values_set = execution
+            .after
+            .iter()
+            .filter(|(name, value)| execution.before.get(*name) != Some(*value))
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect();
+        self.storage.save_effect(
+            allow,
+            &Effect {
+                sequence: self.history.sequence(),
+                values_set,
+                window_until,
+                on_adf_failure: action.and_then(|action| {
+                    serde_json::from_value(action["on_adf_failure"].clone()).ok()
+                }),
+                prompt_at,
+                expiry: None,
+            },
+        )
+    }
+
+    pub fn lease_status(&self, allow: &str) -> io::Result<LeaseStatus> {
+        let lifecycle = self.lifecycle(allow)?;
+        let effect = self.effect(allow, lifecycle.execution);
+        Ok(LeaseStatus {
+            decision: allow.into(),
+            lease_until: lifecycle.lease_until(),
+            undo_window_until: effect
+                .as_ref()
+                .and_then(|effect| effect.window_until)
+                .or_else(|| time(&lifecycle.execution["undo"]["window_until"]).ok()),
+            on_adf_failure: effect.and_then(|effect| effect.on_adf_failure),
+            in_force: lifecycle.in_force,
+        })
+    }
+
+    /// The caller supplies the authenticated person's identity.
+    pub fn confirm_lease(
+        &mut self,
+        allow: &str,
+        by: &str,
+        now: DateTime<Utc>,
+    ) -> io::Result<Document> {
+        self.check_person(by)?;
+        self.open_lease(allow, now)?;
+        self.transition(Transition::Confirmed { allow, by }, now)
+    }
+
+    /// Add the person's stated duration to the current lease end.
+    pub fn extend_lease(
+        &mut self,
+        allow: &str,
+        by: &str,
+        duration: &str,
+        now: DateTime<Utc>,
+    ) -> io::Result<Document> {
+        self.check_person(by)?;
+        let prior = self.open_lease(allow, now)?;
+        let lease_until = add_duration(prior, duration)?;
+        if lease_until <= prior {
+            return Err(invalid("extension must increase the lease"));
+        }
+        self.transition(
+            Transition::Extended {
+                allow,
+                by,
+                lease_until,
+            },
+            now,
+        )
+    }
+
+    /// Record an independently observed end. A requested undo must already
+    /// have passed the gate as its own action. Dispatch owns its execution.
+    pub fn record_early_end(
+        &mut self,
+        allow: &str,
+        by: UndoBy<'_>,
+        result: ResultKind,
+        schema: &FactSchema,
+        observed: Option<&Snapshot>,
+        now: DateTime<Utc>,
+    ) -> io::Result<Document> {
+        let lifecycle = self.lifecycle(allow)?;
+        if !lifecycle.in_force || now < time(&lifecycle.execution["recorded"])? {
+            return Err(invalid("early end needs an action in force"));
+        }
+        let original = self.history.allowed(allow)?;
+        let action = string(&lifecycle.execution["undo"]["action_type"]);
+        let undo_type = match by {
+            UndoBy::Person(person) => {
+                self.check_person(person)?;
+                self.history.related_action_at(allow, action)
+            }
+            UndoBy::Decision(hash) => {
+                let decision = self.history.check_execution(hash)?;
+                if target(decision) != target(original) || decision["action_type"] != action {
+                    return Err(invalid("undo allow does not match the original effect"));
+                }
+                if now < time(&decision["decided"])? || now >= time(&decision["valid_until"])? {
+                    return Err(invalid("undo is outside the allow's execution window"));
+                }
+                self.history.action_at(hash)
+            }
+            UndoBy::Condition => self.history.related_action_at(allow, action),
+        };
+        let verification = leases::verify(schema, undo_type, observed, target(original), now);
+        if matches!(by, UndoBy::Condition)
+            && !matches!(
+                (result, verification),
+                (ResultKind::Applied, Verification::Holds)
+            )
+        {
+            return Err(invalid("the condition did not establish an end"));
+        }
+        self.transition(
+            Transition::Undone {
+                allow,
+                by,
+                outcome: Outcome {
+                    result,
+                    verification,
+                },
+            },
+            now,
+        )
+    }
+
+    pub fn lease_notices(&self, now: DateTime<Utc>) -> io::Result<Vec<LeaseNotice>> {
+        let mut notices = Vec::new();
+        for (allow, lifecycle) in self.lifecycles() {
+            if !lifecycle.in_force {
+                continue;
+            }
+            let original = self.history.allowed(allow)?;
+            let band = string(&original["computed"]["band"]);
+            let Some(approvers) = self
+                .approval_terms(band)
+                .and_then(|terms| terms["approvers"].as_array())
+            else {
+                continue;
+            };
+            let effect = self.effect(allow, lifecycle.execution);
+            let window_until = effect
+                .as_ref()
+                .and_then(|effect| effect.window_until)
+                .or_else(|| time(&lifecycle.execution["undo"]["window_until"]).ok());
+            let kind = if lifecycle.end.is_some() {
+                NoticeKind::EndNeedsAttention
+            } else if lifecycle.lease["event"] != "confirmed"
+                && effect
+                    .and_then(|effect| effect.prompt_at)
+                    .is_some_and(|prompt| now >= prompt)
+                && window_until.is_some_and(|end| now <= end)
+                && lifecycle.lease_until().is_none_or(|end| now < end)
+            {
+                NoticeKind::ConfirmOrUndo
+            } else {
+                continue;
+            };
+            notices.push(LeaseNotice {
+                decision: allow.into(),
+                target: target(original).into(),
+                kind,
+                approvers: approvers
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect(),
+                undo_window_until: window_until,
+            });
+        }
+        Ok(notices)
+    }
+
+    pub(crate) fn reconcile_expiries(
+        &mut self,
+        now: DateTime<Utc>,
+        mut attempt: impl FnMut(Expiry<'_>) -> End,
+    ) -> io::Result<Vec<Document>> {
+        let due: Vec<_> = self
+            .lifecycles()
+            .into_iter()
+            .filter(|(_, lifecycle)| lifecycle.due(now))
+            .map(|(allow, lifecycle)| (allow.to_owned(), lifecycle.execution.clone()))
+            .collect();
+        let mut ends = Vec::new();
+        for (allow, execution) in due {
+            self.require_writable()?;
+            let end = if let Some(mut effect) = self.effect(&allow, &execution) {
+                match effect.expiry {
+                    Some(Attempt::Started) => End::UNREADABLE,
+                    Some(Attempt::Finished(end)) => end,
+                    None => {
+                        let original = self.history.allowed(&allow)?;
+                        let action_type = string(&execution["undo"]["action_type"]);
+                        let undo_type = self.history.related_action_at(&allow, action_type);
+                        let before = execution["state_before"]
+                            .as_object()
+                            .expect("validated A.9");
+                        let arguments = Value::Object(
+                            original["arguments"]
+                                .as_object()
+                                .expect("validated arguments")
+                                .iter()
+                                .filter(|(name, _)| {
+                                    undo_type.is_some_and(|action| {
+                                        action["arguments"].get(*name).is_some()
+                                    })
+                                })
+                                .map(|(name, value)| (name.clone(), value.clone()))
+                                .collect(),
+                        );
+                        effect.expiry = Some(Attempt::Started);
+                        self.storage.save_effect(&allow, &effect)?;
+                        let end = attempt(Expiry {
+                            undo: ExpiryUndo {
+                                decision: &allow,
+                                requested_target: string(&original["target"]),
+                                target: target(original),
+                                action_type,
+                                arguments: &arguments,
+                                expected: &effect.values_set,
+                                restore: before,
+                            },
+                            undo_type,
+                            window_until: effect.window_until,
+                        });
+                        effect.expiry = Some(Attempt::Finished(end));
+                        self.storage.save_effect(&allow, &effect)?;
+                        end
+                    }
+                }
+            } else {
+                End::UNREADABLE
+            };
+            ends.push(self.append("ended", json!(allow), now, end.fields())?);
+        }
+        Ok(ends)
+    }
+
+    fn effect(&self, allow: &str, execution: &Value) -> Option<Effect> {
+        let effect: Effect = self.storage.read_effect(allow).ok()?;
+        let before = execution["state_before"]
+            .as_object()
+            .expect("validated A.9");
+        (execution["sequence"].as_u64() == Some(effect.sequence)
+            && before.keys().eq(effect.values_set.keys()))
+        .then_some(effect)
+    }
+
+    fn lifecycle(&self, allow: &str) -> io::Result<Lifecycle<'_>> {
+        self.lifecycles()
+            .remove(allow)
+            .ok_or_else(|| invalid("no recorded action"))
+    }
+
+    fn lifecycles(&self) -> BTreeMap<&str, Lifecycle<'_>> {
+        let mut actions = BTreeMap::<_, Lifecycle<'_>>::new();
+        for record in self.records().iter().map(Document::value) {
+            let allow = string(&record["decision"]);
+            match string(&record["event"]) {
+                "carried_out" => {
+                    let in_force = record["result"] == "applied"
+                        || record["state_before"]
+                            .as_object()
+                            .is_some_and(|before| !before.is_empty());
+                    actions.insert(
+                        allow,
+                        Lifecycle {
+                            execution: record,
+                            lease: record,
+                            in_force,
+                            end: None,
+                            expiry_recorded: false,
+                        },
+                    );
+                }
+                "confirmed" | "extended" => {
+                    if let Some(action) = actions.get_mut(allow) {
+                        action.lease = record;
+                    }
+                }
+                "ended" | "undone" => {
+                    if let Some(action) = actions.get_mut(allow) {
+                        action.in_force =
+                            record["result"] == "failed" || record["verified"] != true;
+                        action.end = Some(record);
+                        action.expiry_recorded |= record["event"] == "ended";
+                    }
+                }
+                _ => {}
+            }
+        }
+        actions
+    }
+
+    fn approval_terms(&self, band: &str) -> Option<&Value> {
+        self.records()
+            .iter()
+            .rev()
+            .map(Document::value)
+            .find(|record| {
+                record["event"] == "activated" && record["document"]["kind"] == "defaults"
+            })
+            .and_then(|record| record["document"]["approval"].get(band))
+    }
+
+    fn check_person(&self, by: &str) -> io::Result<()> {
+        if self.signers()?.contains_person(by) {
+            Ok(())
+        } else {
+            Err(invalid("lease change needs a known person"))
+        }
+    }
+
+    fn open_lease(&self, allow: &str, now: DateTime<Utc>) -> io::Result<DateTime<Utc>> {
+        let action = self.lifecycle(allow)?;
+        action
+            .lease_until()
+            .filter(|&end| action.in_force && action.end.is_none() && now < end)
+            .filter(|_| time(&action.execution["recorded"]).is_ok_and(|start| now >= start))
+            .ok_or_else(|| invalid("action has no open lease"))
+    }
+}
+
+fn target(allow: &Value) -> &str {
+    allow["computed"]["target"]
+        .as_str()
+        .unwrap_or_else(|| string(&allow["target"]))
+}
+
+fn delta(duration: &str) -> io::Result<TimeDelta> {
+    if !crate::formats::duration(duration) {
+        return Err(invalid("invalid duration"));
+    }
+    duration_seconds(duration)
+        .and_then(|duration| i64::try_from(duration).ok())
+        .and_then(TimeDelta::try_seconds)
+        .ok_or_else(|| invalid("duration is outside the timestamp range"))
+}
+
+fn add_duration(start: DateTime<Utc>, duration: &str) -> io::Result<DateTime<Utc>> {
+    start
+        .checked_add_signed(delta(duration)?)
+        .ok_or_else(|| invalid("deadline is outside the timestamp range"))
+}

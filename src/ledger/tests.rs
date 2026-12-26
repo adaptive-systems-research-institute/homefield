@@ -21,6 +21,7 @@ use crate::{
 use super::{storage::Fault, *};
 
 mod approvals;
+mod leases;
 mod verification;
 
 const NOW: &str = "2026-12-12T14:31:09Z";
@@ -162,16 +163,29 @@ impl Fixture {
     where
         PolicyCompiler: Compile<SHADOW>,
     {
-        let owner = key(1);
-        let defaults = sign(&owner, defaults);
+        self.policy_signed(signers, defaults, grant, at, |value| sign(&key(1), value))
+    }
+
+    fn policy_signed<const SHADOW: bool>(
+        &self,
+        signers: &SignerList,
+        defaults: Value,
+        grant: Option<Value>,
+        at: DateTime<Utc>,
+        sign: impl Fn(Value) -> Document,
+    ) -> CompiledPolicy<'_, SHADOW>
+    where
+        PolicyCompiler: Compile<SHADOW>,
+    {
+        let defaults = sign(defaults);
         let authorized_defaults = signers.authenticate_rules(&defaults, None).unwrap();
         let action = self.input["catalog"][0].clone();
         let mut undo = action.clone();
         undo["id"] = "unblock_ip".into();
         undo["reversibility"]["undo"] = Value::Null;
         undo["function"] = "restore".into();
-        let documents = [action, undo, self.input["finding_classes"][0].clone()]
-            .map(|value| sign(&owner, value));
+        let undo = self.input["catalog"].get(1).cloned().unwrap_or(undo);
+        let documents = [action, undo, self.input["finding_classes"][0].clone()].map(&sign);
         let versions: Vec<_> = [signers.authenticated_document(), authorized_defaults]
             .into_iter()
             .chain(documents.iter().map(|doc| {
@@ -184,7 +198,7 @@ impl Fixture {
                 current: true,
             })
             .collect();
-        let grant = grant.map(|value| sign(&owner, value));
+        let grant = grant.map(sign);
         let grants: Vec<_> = grant
             .iter()
             .map(|grant| crate::gate::compiler::Grant {
@@ -617,14 +631,15 @@ fn live_boundary_runs_one_effect_after_decision_sync() {
 }
 
 fn answer(asked: &Document, answer: &str) -> Document {
-    sign(
-        &key(1),
-        json!({
-            "kind": "approval", "spec": "adf/0.1", "decision": decision_hash(asked),
-            "request_hash": asked.value()["document"]["request_hash"],
-            "approver": OWNER, "decided": NOW, "answer": answer,
-        }),
-    )
+    sign(&key(1), approval_fields(asked, answer))
+}
+
+fn approval_fields(asked: &Document, answer: &str) -> Value {
+    json!({
+        "kind": "approval", "spec": "adf/0.1", "decision": decision_hash(asked),
+        "request_hash": asked.value()["document"]["request_hash"],
+        "approver": OWNER, "decided": NOW, "answer": answer,
+    })
 }
 
 fn verify_event_shapes(records: &[Document], key: &LedgerKey) {

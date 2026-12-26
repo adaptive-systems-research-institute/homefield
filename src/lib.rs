@@ -1,3 +1,4 @@
+pub mod actuation;
 pub mod authority;
 pub mod catalog;
 #[doc(hidden)]
