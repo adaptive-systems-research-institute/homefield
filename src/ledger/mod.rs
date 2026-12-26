@@ -17,6 +17,7 @@ use crate::{
     authority::{
         approvals::{approvers, replay_request},
         canonical::{document_hash, null_unrepresentable_numbers, request_hash},
+        deadlines::FALLBACK_OF,
         signatures::{AuthenticatedDocument, LedgerKey, SignerList},
     },
     estate::snapshot::Snapshot,
@@ -453,6 +454,51 @@ impl<'a> Ledger<'a> {
             .history
             .ready_to_replay(asking, asked, now)
             .then(|| replay_request(asked)))
+    }
+
+    pub(crate) fn deadline_work(&self, now: DateTime<Utc>) -> Vec<String> {
+        self.history.deadline_work(now)
+    }
+
+    pub(crate) fn expire_approval(
+        &mut self,
+        asking: &str,
+        now: DateTime<Utc>,
+    ) -> io::Result<Option<Value>> {
+        if self.history.due(asking, now) {
+            self.transition(Transition::Expired { asking }, now)?;
+        }
+        let mut request = self.history.pending_fallback(asking);
+        if let Some(request) = &mut request {
+            request["requested"] = timestamp(now).into();
+        }
+        Ok(request)
+    }
+
+    pub(crate) fn record_fallback<'inputs, 'estate: 'inputs, const SHADOW: bool>(
+        &mut self,
+        parent: &str,
+        input: GateRequest<'inputs, SHADOW>,
+        attribution: &Attribution<'_>,
+        read_snapshot: impl FnOnce() -> Result<Option<&'estate Snapshot>, FormatError>,
+        read_finding: impl FnMut(&str) -> Option<(&'estate Document, &'estate str)>,
+    ) -> io::Result<Document> {
+        if SHADOW || input.asking.is_some() || self.history.pending_fallback(parent).is_none() {
+            return Err(invalid(
+                "fallback needs an expired live primary with pending work",
+            ));
+        }
+        self.record_decision(
+            input,
+            attribution,
+            read_snapshot,
+            read_finding,
+            Some(&format!("{FALLBACK_OF}{parent}")),
+        )
+    }
+
+    pub(crate) fn deadline_notices(&self, person: &str) -> Vec<Value> {
+        self.history.deadline_notices(person)
     }
 
     fn approvals(

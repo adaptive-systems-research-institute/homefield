@@ -8,8 +8,9 @@ use serde_json::Value;
 
 use crate::{
     authority::{
-        approvals::quorum,
+        approvals::{approvers, quorum},
         canonical::{document_hash, request_hash},
+        deadlines::{fallback_of, fallback_request, notice},
     },
     formats::Document,
 };
@@ -36,6 +37,9 @@ pub(super) struct History {
     results: BTreeMap<String, usize>,
     approvals: BTreeMap<String, usize>,
     closed_questions: BTreeSet<String>,
+    expirations: BTreeMap<String, usize>,
+    fallbacks: BTreeMap<String, usize>,
+    fallback_questions: BTreeSet<String>,
     pub used_approvals: BTreeSet<String>,
 }
 
@@ -65,19 +69,88 @@ impl History {
 
     pub(super) fn action_at(&self, decision: &str) -> Option<&Value> {
         let &index = self.decisions.get(decision)?;
-        let action = &self.records[index].value()["document"]["action_type"];
+        let action = self.records[index].value()["document"]["action_type"].as_str()?;
+        self.catalog_action_at(index, action)
+    }
+
+    fn catalog_action_at(&self, index: usize, action: &str) -> Option<&Value> {
         self.records[..index].iter().rev().find_map(|record| {
             let value = record.value();
             let document = &value["document"];
             if value["event"] == "activated"
                 && document["kind"] == "action_type"
-                && document["id"] == *action
+                && document["id"] == action
             {
                 Some(document)
             } else {
                 None
             }
         })
+    }
+
+    pub(super) fn due(&self, hash: &str, now: DateTime<Utc>) -> bool {
+        self.asking(hash).is_ok_and(|asked| {
+            asked["shadow"] == false
+                && time(&asked["approval"]["expires"]).is_ok_and(|expiry| now >= expiry)
+                && !quorum(asked, self.approval_answers(hash), now)
+        })
+    }
+
+    pub(super) fn deadline_work(&self, now: DateTime<Utc>) -> Vec<String> {
+        self.records
+            .iter()
+            .map(Document::value)
+            .filter(|record| record["event"] == "decided")
+            .filter_map(|record| record["decision"].as_str())
+            .filter(|hash| self.due(hash, now) || self.pending_fallback(hash).is_some())
+            .map(str::to_owned)
+            .collect()
+    }
+
+    fn expiry_fallback(&self, hash: &str) -> Option<&Value> {
+        if self.fallback_questions.contains(hash) {
+            return None;
+        }
+        let &index = self.expirations.get(hash)?;
+        // Resolve the catalog at the signed expiry, so a retry keeps the same
+        // request even if a new policy takes effect before fallback evaluation.
+        let original = self.decision(hash).ok()?;
+        let primary = self.catalog_action_at(index, original["action_type"].as_str()?)?;
+        self.catalog_action_at(index, primary["fallback"].as_str()?)
+    }
+
+    pub(super) fn pending_fallback(&self, hash: &str) -> Option<Value> {
+        if self.fallbacks.contains_key(hash) {
+            return None;
+        }
+        Some(fallback_request(
+            self.decision(hash).ok()?,
+            self.expiry_fallback(hash)?,
+        ))
+    }
+
+    pub(super) fn deadline_notices(&self, person: &str) -> Vec<Value> {
+        self.records
+            .iter()
+            .map(Document::value)
+            .filter(|record| record["event"] == "expired")
+            .filter_map(|expiry| {
+                let hash = expiry["decision"].as_str()?;
+                let original = self.decision(hash).ok()?;
+                if original["shadow"] == true
+                    || self.fallback_questions.contains(hash)
+                    || !approvers(original).any(|approver| approver == person)
+                    || self.pending_fallback(hash).is_some()
+                {
+                    return None;
+                }
+                let fallback = self
+                    .fallbacks
+                    .get(hash)
+                    .map(|&index| self.records[index].value());
+                Some(notice(expiry, original, fallback))
+            })
+            .collect()
     }
 
     pub(super) fn asking(&self, hash: &str) -> io::Result<&Value> {
@@ -172,6 +245,20 @@ impl History {
                     return Err(invalid("embedded request does not match its hash"));
                 }
                 self.check_counted_approvals(document)?;
+                if let Some(parent) = fallback_of(document) {
+                    let expected = self.pending_fallback(parent).ok_or_else(|| {
+                        invalid("fallback needs an expired primary with pending work")
+                    })?;
+                    let expiry = self.records[self.expirations[parent]].value();
+                    if document["shadow"] != false
+                        || document["approvals"] != serde_json::json!([])
+                        || time(&document["decided"])? < time(&expiry["recorded"])?
+                        || document["request_hash"] != request_hash(&expected).map_err(invalid)?
+                        || document["requested_by"] != expected["requested_by"]
+                    {
+                        return Err(invalid("fallback does not match the expired request"));
+                    }
+                }
                 if let Some((asking_hash, legacy)) = replayed_pass(document) {
                     let asked = self.asking(asking_hash)?;
                     if document["shadow"] != asked["shadow"]
@@ -229,8 +316,13 @@ impl History {
             }
             "expired" => {
                 let asking = self.asking(hash)?;
-                if time(&record["recorded"])? < time(&asking["approval"]["expires"])? {
-                    return Err(invalid("asking decision has not reached its deadline"));
+                let recorded = time(&record["recorded"])?;
+                if recorded < time(&asking["approval"]["expires"])?
+                    || quorum(asking, self.approval_answers(hash), recorded)
+                {
+                    return Err(invalid(
+                        "expiry needs an unanswered decision at its deadline",
+                    ));
                 }
             }
             "carried_out" => {
@@ -322,6 +414,14 @@ impl History {
                 if let Some((hash, _)) = replayed_pass(decision) {
                     self.closed_questions.insert(hash.to_owned());
                 }
+                if let Some(parent) = fallback_of(decision) {
+                    self.fallbacks.insert(parent.to_owned(), index);
+                    self.fallback_questions.insert(hash.to_owned());
+                } else if replayed_pass(decision)
+                    .is_some_and(|(asking, _)| self.fallback_questions.contains(asking))
+                {
+                    self.fallback_questions.insert(hash.to_owned());
+                }
                 for approval in decision["approvals"]
                     .as_array()
                     .expect("validated approval hashes")
@@ -341,7 +441,11 @@ impl History {
                     self.results.insert(undo.to_owned(), index);
                 }
             }
-            "expired" | "rejected" => {
+            "expired" => {
+                self.expirations.insert(hash.to_owned(), index);
+                self.closed_questions.insert(hash.to_owned());
+            }
+            "rejected" => {
                 self.closed_questions.insert(hash.to_owned());
             }
             _ => {}
