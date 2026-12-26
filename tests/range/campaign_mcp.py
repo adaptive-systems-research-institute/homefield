@@ -243,10 +243,43 @@ def evaluate(route, model, settings_digest, get_case):
     }
 
 
+def verify_mcp_journal(path, evaluation):
+    expected_turns = (
+        ("reader", 0, ("finding",)),
+        ("planner", 0, ("read", "read", "preview", "read")),
+        ("reader", 1, ()),
+    )
+    expected_attempts = []
+    expected_calls = []
+    for role, turn, tools in expected_turns:
+        key = {"role": role, "turn": turn, "attempt": 0}
+        expected_attempts.append((key, len(tools)))
+        expected_calls.extend((key, tool) for tool in tools)
+
+    with path.open() as journal:
+        events = [json.loads(line) for line in journal]
+    responses = events[1::2]
+    require(responses == evaluation["calls"], "MCP journal responses differ from evaluation")
+    require(
+        [(item["key"], item["calls"]) for item in evaluation["attempts"]] == expected_attempts
+        and [(item["key"], item["tool"]) for item in responses] == expected_calls,
+        "MCP calls differ from the expected per-turn assignments",
+    )
+    invocations = [
+        {"key": item["key"], "id": item["id"], "tool": item["tool"], "phase": "invoked"}
+        for item in responses
+    ]
+    require(events[::2] == invocations and all(
+        item["outcome"] == "response" for item in responses
+    ), "MCP journal has an incomplete or mismatched invocation")
+    return responses
+
+
 def reconcile(directory, installation, run, route, source, window, evaluation):
     starts_ms, ends_ms, expires_ms = window
     attempts = [{"run": run, **item} for item in evaluation["attempts"]]
-    calls = [{"run": run, **item} for item in evaluation["calls"]]
+    calls = [{"run": run, **item}
+             for item in verify_mcp_journal(installation / "mcp-events.jsonl", evaluation)]
     capture = {
         "version": 1, "source": source, "run": run, "route": route,
         "starts_ms": starts_ms, "ends_ms": ends_ms, "expires_ms": expires_ms,

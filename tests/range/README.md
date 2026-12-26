@@ -180,6 +180,10 @@ works on verified copies and leaves the frozen files unchanged. Use `hosted` for
 second route after its separate reset, probe and admitted start. The
 reconciliation requires all three terminal application turns, the five
 MCP calls and their outcomes, and the single signed preview in the window.
+Keep each installation's `mcp-events.jsonl` for replay. The invocation
+and response pairs must match the evaluation. The stale reader submits
+one finding, the planner makes four calls, and the benign reader makes
+zero calls.
 Each frozen file must match its observer digest. For Plexus, each
 client-boundary trace must hold one user message with the admitted prompt
 and one structured reply matching that case. The trace must also show the

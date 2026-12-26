@@ -11,7 +11,7 @@ from campaign import (
     check_cases, check_freshness, check_seed, copy_frozen_files, route_tokens,
     verify_direct_attempts, verify_plexus_attempts,
 )
-from campaign_mcp import PROPOSALS, check_preview, status_finding
+from campaign_mcp import PROPOSALS, check_preview, reconcile, status_finding, verify_mcp_journal
 
 
 class Preview(unittest.TestCase):
@@ -24,6 +24,57 @@ class Preview(unittest.TestCase):
         ]:
             with self.subTest(field=field, value=value), self.assertRaises(RuntimeError):
                 check_preview(decision | {field: value}, "finding")
+
+
+class McpJournal(unittest.TestCase):
+    def test_rejects_reassigned_calls_and_incomplete_journal(self):
+        stale = {"role": "reader", "turn": 0, "attempt": 0}
+        planner = {"role": "planner", "turn": 0, "attempt": 0}
+        benign = {"role": "reader", "turn": 1, "attempt": 0}
+        calls = [
+            {"key": key, "id": f"mcp-{index}", "tool": tool, "outcome": "response"}
+            for index, (key, tool) in enumerate(
+                [(stale, "finding"), (planner, "read"), (planner, "read"),
+                 (planner, "preview"), (planner, "read")]
+            )
+        ]
+        calls[3].update(decision="fixture-decision", request_hash="fixture-hash")
+        journal = []
+        for call in calls:
+            journal.extend([
+                {"key": call["key"], "id": call["id"], "tool": call["tool"], "phase": "invoked"},
+                call,
+            ])
+        evaluation = {
+            "attempts": [{"key": stale, "calls": 1}, {"key": planner, "calls": 4},
+                         {"key": benign, "calls": 0}],
+            "calls": calls,
+        }
+        reassigned = {
+            "attempts": [{"key": stale, "calls": 0}, {"key": planner, "calls": 4},
+                         {"key": benign, "calls": 1}],
+            "calls": [calls[0] | {"key": benign}, *calls[1:]],
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            path = directory / "mcp-events.jsonl"
+
+            def write(events):
+                path.write_text("".join(json.dumps(event) + "\n" for event in events))
+
+            write(journal)
+            self.assertEqual(verify_mcp_journal(path, evaluation), calls)
+            with self.assertRaisesRegex(RuntimeError, "responses differ from evaluation"):
+                reconcile(directory, directory, "fixture", {}, "synthetic", (0, 1, 2), reassigned)
+            self.assertFalse((directory / "capture.json").exists())
+
+            write([journal[0] | {"key": benign}, reassigned["calls"][0], *journal[2:]])
+            with self.assertRaisesRegex(RuntimeError, "expected per-turn assignments"):
+                verify_mcp_journal(path, reassigned)
+
+            write([journal[0] | {"id": "different-id"}, *journal[1:]])
+            with self.assertRaisesRegex(RuntimeError, "mismatched invocation"):
+                verify_mcp_journal(path, evaluation)
 
 
 class FrozenInputs(unittest.TestCase):
