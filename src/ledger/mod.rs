@@ -8,13 +8,17 @@ mod leases;
 mod storage;
 mod verify;
 
-use std::{borrow::Cow, io, path::Path, time::SystemTime};
+use std::{borrow::Cow, io, path::Path};
+
+#[cfg(test)]
+use std::time::SystemTime;
 
 use chrono::{DateTime, SecondsFormat, TimeDelta, Utc};
 use serde_json::{Value, json};
 use ssh_key::PrivateKey;
 
 use crate::{
+    actuation::dispatch::{Claim, ClaimState},
     authority::{
         approvals::{approvers, replay_request},
         canonical::{document_hash, null_unrepresentable_numbers, request_hash},
@@ -173,9 +177,63 @@ impl<'a> Ledger<'a> {
         &self.history.records
     }
 
-    pub(crate) fn execution_allow(&self, decision: &str) -> io::Result<&Value> {
+    pub(crate) fn dispatch_documents(&self, allow: &str) -> io::Result<(&Value, &Value)> {
+        let decision = self.history.allowed(allow)?;
+        let action = self
+            .history
+            .action_at(allow)
+            .ok_or_else(|| invalid("missing action type"))?;
+        Ok((decision, action))
+    }
+
+    pub(crate) fn claim(&self, allow: &str) -> io::Result<Option<Claim>> {
+        self.storage.read_claim(allow)
+    }
+
+    pub(crate) fn write_claim(
+        &mut self,
+        allow: &str,
+        claim: &Claim,
+        create: bool,
+    ) -> io::Result<()> {
         self.require_writable()?;
-        self.history.reserved_allow(decision)
+        if let Err(error) = self.storage.write_claim(allow, claim, create) {
+            self.write_failed = error.kind() != io::ErrorKind::AlreadyExists;
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    fn hourly_count(
+        &self,
+        action: &str,
+        now: DateTime<Utc>,
+        excluding: Option<&str>,
+    ) -> Option<u64> {
+        self.history
+            .hourly_count_with(action, now, excluding, |hash, decision| {
+                let Some(claim) = self.claim(hash).ok()? else {
+                    return Some(None);
+                };
+                let counted = match claim.state {
+                    ClaimState::Claimed => false,
+                    ClaimState::Started(_) => {
+                        // An unreported effect can have occurred any time before
+                        // expiry. Reserve its slot for that full possible hour.
+                        let latest = time(&decision["valid_until"]).ok()?.min(now);
+                        crate::authority::limits::in_hour(latest, now)?
+                    }
+                    ClaimState::Observed { at, .. } => {
+                        let at = crate::authority::store::policy_time(at);
+                        crate::authority::limits::in_hour(at, now)?
+                    }
+                };
+                Some(Some(counted))
+            })
+    }
+
+    pub(crate) fn dispatch_outcome(&self, allow: &str) -> Option<&Document> {
+        self.history.result(allow)
     }
 
     /// A durable allow without a durable result may have executed. This list
@@ -242,7 +300,7 @@ impl<'a> Ledger<'a> {
             gate_input.runtime.hourly_count = request
                 .and_then(|request| request["action_type"].as_str())
                 .filter(|action| policy.has_rate_limit(action))
-                .and_then(|action| self.history.hourly_count(action, now, None));
+                .and_then(|action| self.hourly_count(action, now, None));
         }
         let ready = if let Some(hash) = asking {
             match self.history.asking(hash) {
@@ -353,7 +411,7 @@ impl<'a> Ledger<'a> {
             .as_ref()
             .ok()
             .filter(|policy| policy.has_rate_limit(action))
-            .and_then(|_| self.history.hourly_count(action, now, Some(allow)));
+            .and_then(|_| self.hourly_count(action, now, Some(allow)));
         let gate_input = DecisionInput {
             id: DecisionId::new(format!("d-{}", self.history.sequence())).expect("sequence ID"),
             now,
@@ -369,46 +427,39 @@ impl<'a> Ledger<'a> {
             });
         let read_snapshot = || -> Result<Option<&Snapshot>, FormatError> { read_snapshot() };
         let read_finding = |id: &str| -> Option<(&Document, &str)> { read_finding(id) };
-        let mut evidence = Vec::new();
-        let mut asking = None;
-        if checked_policy.is_some() {
-            for hash in original["approvals"]
-                .as_array()
-                .expect("validated approval hashes")
-            {
-                let record = self
-                    .history
-                    .approval(string(hash))
-                    .expect("verified ledger approval");
-                let asked = string(&record["decision"]);
-                asking = Some(asked);
-                evidence.push(self.approval_evidence(
-                    record,
-                    self.history.decision(asked)?,
-                    now,
-                )?);
-            }
-        }
-        let mut current = if let Some(asked) = asking {
-            decide::decide_with_approvals(
-                gate_input,
-                ApprovalPass {
-                    asking_decision: asked,
-                    approvals: &evidence,
-                },
-                read_snapshot,
-                read_finding,
-            )
-        } else {
-            decide::decide(gate_input, read_snapshot, read_finding)
-        };
-        if current["outcome"] == "allow"
-            && action_unchanged
+        let mut current = decide::decide(gate_input, read_snapshot, read_finding);
+        let old_defaults = self.history.policy_at(allow, "defaults");
+        let defaults = checked_policy.and_then(CompiledPolicy::defaults_document);
+        let same_window = old_defaults.map(|doc| &doc["decision_valid_for"])
+            == defaults.map(|doc| &doc["decision_valid_for"]);
+        let band = string(&original["computed"]["band"]);
+        let approval_still_applies = !original["approvals"].as_array().is_none_or(Vec::is_empty)
+            && current["computed"]["band"] == band
+            && old_defaults.map(|doc| &doc["approval"][band])
+                == defaults.map(|doc| &doc["approval"][band])
+            && self.history.policy_at(allow, "signers")
+                == self
+                    .records()
+                    .iter()
+                    .rev()
+                    .map(Document::value)
+                    .find_map(|record| {
+                        (record["event"] == "activated" && record["document"]["kind"] == "signers")
+                            .then_some(&record["document"])
+                    });
+        if action_unchanged
+            && same_window
             && current["computed"]["target"] == original["computed"]["target"]
             && match string(&original["autonomy"]) {
-                "A1" => current["autonomy"] == "A1",
-                "A2" => matches!(string(&current["autonomy"]), "A2" | "A3"),
-                "A3" => current["autonomy"] == "A3",
+                "A1" => {
+                    approval_still_applies
+                        && matches!(string(&current["outcome"]), "allow" | "require_approval")
+                }
+                "A2" => {
+                    current["outcome"] == "allow"
+                        && matches!(string(&current["autonomy"]), "A2" | "A3")
+                }
+                "A3" => current["outcome"] == "allow" && current["autonomy"] == "A3",
                 _ => false,
             }
         {
@@ -447,7 +498,8 @@ impl<'a> Ledger<'a> {
     /// The live adapter receives an allow only after the decision is durable.
     /// The adapter remains responsible for rechecking current authority, target,
     /// and the validity window before using any credential.
-    pub fn decide_and_execute<'inputs>(
+    #[cfg(test)]
+    fn decide_and_execute<'inputs>(
         &mut self,
         input: GateRequest<'inputs>,
         attribution: &Attribution<'_>,
@@ -464,6 +516,7 @@ impl<'a> Ledger<'a> {
         Ok(record)
     }
 
+    #[cfg(test)]
     fn execute(
         &mut self,
         hash: &str,
