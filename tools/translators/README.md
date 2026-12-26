@@ -72,3 +72,35 @@ copies. Record the revision, policy and corpus digests, the request ID, both
 outcomes and the evidence behind the explanation. Keep reproducible synthetic
 examples in Git. Send documentation-versus-code discrepancies for private
 institute review and maintainer contact before any publication.
+
+## Read-only exit
+
+[The core reference](core-reference.json) pins the ADF revision, shared corpus
+and the translated side of each synthetic report. Its decision digests cover
+the translated rows keyed by request ID in canonical JSON. It indexes deferred
+fields by Later item and records 53 evaluated decisions across 130 paired
+inputs. Run `cargo test --locked --no-default-features --test read_only` to
+check the reference and exercise the synthetic exit controls. Run the
+translation tests to replay the underlying Homefield decisions.
+
+The range operator reviews the original Map, shadow, permission, snapshot and
+shared-store records, then checks each comparison against its exact revision,
+license, scope, image, admission receipts and independent capture. The owner
+signs off on the complete checklist and supplies its `sha256:` digest through
+a trusted channel independent of the evidence bundle. Keep the bundle in the
+private evidence store.
+
+```sh
+HOMEFIELD_READ_ONLY_EVIDENCE=/path/to/verified-private-bundle \
+HOMEFIELD_READ_ONLY_CHECKLIST_DIGEST=sha256:... \
+cargo test --locked --no-default-features --test read_only qualified_read_only_exit -- --ignored --exact
+```
+
+Use the checklist and artifact fields in [the exit test](../../tests/read_only.rs).
+Each check references the exact bytes of its namesake JSON file. Each comparison
+references its report, lifecycle, capture index, owner receipt and safety
+receipt by digest. The report uses the comparison schema and names the admitted
+run in `original_source.observation`. The operator records approval
+semantics in the rows and records lifecycle observations separately. The
+verifier checks the owner-reviewed bundle offline. Live admission and stop
+enforcement belong to the range controller.

@@ -13,7 +13,7 @@ pub(super) fn matches(format: &str, text: &str, mode: Mode) -> bool {
         "adf-typed-identifier" => typed_identifier(text),
         "adf-person" => prefixed(text, &["person"]),
         "adf-agent" => prefixed(text, &["agent"]),
-        "adf-requester" => prefixed(text, &["agent", "person", "component"]),
+        "adf-requester" => requester(text),
         "adf-restrictor" => prefixed(text, &["person", "component"]),
         "adf-source" => prefixed(text, &["source"]),
         "adf-ip" => ip(text),
@@ -42,6 +42,10 @@ pub(crate) fn typed_identifier(text: &str) -> bool {
             identifier(prefix) && identifier(id)
         }
     })
+}
+
+pub(crate) fn requester(text: &str) -> bool {
+    prefixed(text, &["agent", "person", "component"])
 }
 
 fn prefixed(text: &str, prefixes: &[&str]) -> bool {

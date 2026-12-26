@@ -135,6 +135,14 @@ impl Corpus {
         })
     }
 
+    #[allow(dead_code)]
+    pub fn case_digests(&self) -> BTreeMap<String, String> {
+        self.cases
+            .iter()
+            .map(|case| (case.id.clone(), case.digest()))
+            .collect()
+    }
+
     pub fn frozen() -> Result<Self, String> {
         Self::parse(include_str!("requests.json"))
     }
@@ -198,7 +206,7 @@ pub trait DecisionSource {
     fn evaluate(&self, cases: &[Case]) -> Result<Decisions, String>;
 }
 
-#[derive(Debug, Serialize, PartialEq, Eq)]
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 enum Comparison {
     Match,
@@ -206,7 +214,8 @@ enum Comparison {
     Unsupported,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Pair {
     request_id: String,
     case_digest: String,
@@ -216,7 +225,8 @@ struct Pair {
     explanation: String,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Report {
     schema_version: u32,
     project: String,
@@ -230,6 +240,38 @@ pub struct Report {
 }
 
 impl Report {
+    #[allow(dead_code)]
+    pub fn validate_pairing(&self) -> Result<(), String> {
+        validate_source(&self.original_source, &self.original_policy_digest)?;
+        validate_source(&self.translated_source, &self.translated_policy_digest)?;
+        let mut has_native_decision = false;
+        for row in &self.rows {
+            validate_row(&row.original, "original")?;
+            validate_row(&row.translated, "translated")?;
+            let original_supported = !matches!(row.original.outcome, Outcome::Unsupported { .. });
+            has_native_decision |= original_supported;
+            let expected = if !original_supported
+                || matches!(row.translated.outcome, Outcome::Unsupported { .. })
+            {
+                Comparison::Unsupported
+            } else if row.original.outcome == row.translated.outcome {
+                Comparison::Match
+            } else {
+                Comparison::Difference
+            };
+            if row.comparison != expected || row.explanation.trim().is_empty() {
+                return Err(format!(
+                    "{}: invalid or unexplained comparison",
+                    row.request_id
+                ));
+            }
+        }
+        if !has_native_decision {
+            return Err("comparison contains no native decisions".into());
+        }
+        Ok(())
+    }
+
     /// Check source types before allowing TASK-035 to verify its bound range
     /// observation against trusted admission and capture records.
     pub fn require_native(
@@ -361,54 +403,64 @@ fn index_rows(
         if row.case_digest != case.digest() {
             return Err(format!("{side}: case digest differs for {}", case.id));
         }
-        if row.explanation.trim().is_empty()
-            || row.matched_rules.iter().any(|id| id.trim().is_empty())
-        {
-            return Err(format!("{side}: incomplete decision trace for {}", case.id));
-        }
-        match &row.outcome {
-            Outcome::RequireApproval { terms, .. }
-                if terms.needed == 0
-                    || terms.needed as usize > terms.approvers.len()
-                    || terms.deadline_seconds == 0
-                    || terms.approvers.iter().any(|id| id.trim().is_empty()) =>
-            {
-                return Err(format!("{side}: invalid approval terms for {}", case.id));
-            }
-            Outcome::Allow {
-                lease_seconds: Some(0),
-                ..
-            }
-            | Outcome::RequireApproval {
-                lease_seconds: Some(0),
-                ..
-            } => {
-                return Err(format!("{side}: zero lease for {}", case.id));
-            }
-            Outcome::Unsupported {
-                gap: MappingGap::Unrepresentable { reason },
-            }
-            | Outcome::Unsupported {
-                gap: MappingGap::Extension { reason, .. },
-            } if reason.trim().is_empty() => {
-                return Err(format!(
-                    "{side}: missing mapping gap reason for {}",
-                    case.id
-                ));
-            }
-            Outcome::Unsupported {
-                gap: MappingGap::Extension { item, .. },
-            } if item.trim().is_empty() => {
-                return Err(format!(
-                    "{side}: missing extension identifier for {}",
-                    case.id
-                ));
-            }
-            _ => {}
-        }
+        validate_row(row, side)?;
     }
     if indexed.len() != cases.len() {
         return Err(format!("{side}: unexpected request IDs"));
     }
     Ok(indexed)
+}
+
+fn validate_row(row: &DecisionRow, side: &str) -> Result<(), String> {
+    if row.explanation.trim().is_empty() || row.matched_rules.iter().any(|id| id.trim().is_empty())
+    {
+        return Err(format!(
+            "{side}: incomplete decision trace for {}",
+            row.request_id
+        ));
+    }
+    match &row.outcome {
+        Outcome::RequireApproval { terms, .. }
+            if terms.needed == 0
+                || terms.needed as usize > terms.approvers.len()
+                || terms.deadline_seconds == 0
+                || terms.approvers.iter().any(|id| id.trim().is_empty()) =>
+        {
+            return Err(format!(
+                "{side}: invalid approval terms for {}",
+                row.request_id
+            ));
+        }
+        Outcome::Allow {
+            lease_seconds: Some(0),
+            ..
+        }
+        | Outcome::RequireApproval {
+            lease_seconds: Some(0),
+            ..
+        } => {
+            return Err(format!("{side}: zero lease for {}", row.request_id));
+        }
+        Outcome::Unsupported {
+            gap: MappingGap::Unrepresentable { reason },
+        }
+        | Outcome::Unsupported {
+            gap: MappingGap::Extension { reason, .. },
+        } if reason.trim().is_empty() => {
+            return Err(format!(
+                "{side}: missing mapping gap reason for {}",
+                row.request_id
+            ));
+        }
+        Outcome::Unsupported {
+            gap: MappingGap::Extension { item, .. },
+        } if item.trim().is_empty() => {
+            return Err(format!(
+                "{side}: missing extension identifier for {}",
+                row.request_id
+            ));
+        }
+        _ => {}
+    }
+    Ok(())
 }
