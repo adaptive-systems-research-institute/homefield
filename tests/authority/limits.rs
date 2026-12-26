@@ -125,9 +125,36 @@ fn parallel_targets_and_same_second_approvals_share_the_estate_count() {
                 )
                 .unwrap()
         };
+        let request_doc = parsed(&request);
+        let lift = |authority: &mut AuthorityStore, restriction: &Document, now: DateTime<Utc>| {
+            let draft = f.draft_file(
+                "lift-tightening.json",
+                json!({
+                    "kind": "lift", "spec": "adf/0.1",
+                    "lifts": document_hash(&restriction.value()["document"]).unwrap(),
+                    "signed": now.to_rfc3339_opts(SecondsFormat::Secs, true),
+                    "signatures": [],
+                }),
+            );
+            let signed = f.sign(&f.owner, "person:owner", &draft);
+            authority
+                .lift(
+                    &schema,
+                    &parsed(&documents(&signed)),
+                    now,
+                    &[WitnessSeed {
+                        id: "inspect-service",
+                        request: &request_doc,
+                        estate: Some(&snapshot),
+                        findings: &[],
+                        rechecks: &rechecks,
+                    }],
+                )
+                .unwrap();
+        };
 
         let mut authority = store(&f);
-        restrict(&mut authority, 1, startup);
+        let boundary = restrict(&mut authority, 1, startup);
         let shared = Mutex::new(authority);
         let ready = Barrier::new(2);
         let mut other = request.clone();
@@ -242,35 +269,48 @@ fn parallel_targets_and_same_second_approvals_share_the_estate_count() {
         assert_eq!(original.value()["document"]["outcome"], "allow");
         let tightening = restrict(&mut authority, 0, time(3701));
         assert!(!recheck(&mut authority, hash_of(&original), time(3701)));
-        let lift = f.draft_file(
-            "lift-tightening.json",
-            json!({
-                "kind": "lift", "spec": "adf/0.1",
-                "lifts": document_hash(&tightening.value()["document"]).unwrap(),
-                "signed": time(3702).to_rfc3339_opts(SecondsFormat::Secs, true),
-                "signatures": [],
-            }),
-        );
-        let signed = f.sign(&f.owner, "person:owner", &lift);
-        let request_doc = parsed(&request);
-        authority
-            .lift(
-                &schema,
-                &parsed(&documents(&signed)),
-                time(3702),
-                &[WitnessSeed {
-                    id: "inspect-service",
-                    request: &request_doc,
-                    estate: Some(&snapshot),
-                    findings: &[],
-                    rechecks: &rechecks,
-                }],
-            )
-            .unwrap();
+        let refusal = authority.records().last().unwrap();
+        assert_eq!(refusal.value()["document"]["outcome"], "refuse");
+        assert!(refusal.value()["document"]["approval"].is_null());
+        let recheck_hash = hash_of(refusal).to_owned();
+        lift(&mut authority, &tightening, time(3702));
         drop(authority);
         let mut authority = store(&f);
+        let notices = authority.rate_notices("person:owner");
+        let notice = notices.last().unwrap();
+        assert_eq!(notice["id"], recheck_hash);
+        assert_eq!(notice["count"], "reached");
+        assert_eq!(notice["approvers"], json!(["person:owner"]));
         let fresh = decide(&mut authority, &request, time(3703), None);
         count(&fresh, 0);
         assert_eq!(fresh.value()["document"]["outcome"], "allow");
+
+        lift(&mut authority, &boundary, time(3704));
+        let later = decide(&mut authority, &request, time(3705), None);
+        authority
+            .record_execution(
+                hash_of(&later),
+                &attribution,
+                execution(time(3705)),
+                time(3705),
+            )
+            .unwrap();
+        assert!(!recheck(&mut authority, hash_of(&fresh), time(3704)));
+        let refusal = authority.records().last().unwrap();
+        assert_eq!(refusal.value()["document"]["outcome"], "refuse");
+        assert!(refusal.value()["document"]["approval"].is_null());
+        assert_eq!(
+            refusal.value()["document"]["errors"],
+            json!([
+                {"input": "rate_limit_count", "error": "unreadable"}
+            ])
+        );
+        let recheck_hash = hash_of(refusal).to_owned();
+        drop(authority);
+        let notices = value(f.use_install("approval-notices", &[OsStr::new("person:owner")]));
+        let notice = notices.as_array().unwrap().last().unwrap();
+        assert_eq!(notice["id"], recheck_hash);
+        assert_eq!(notice["count"], "unreadable");
+        assert_eq!(notice["approvers"], json!(["person:owner"]));
     }
 }

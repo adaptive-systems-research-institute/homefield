@@ -18,7 +18,7 @@ use crate::{
         approvals::{approvers, replay_request},
         canonical::{document_hash, null_unrepresentable_numbers, request_hash},
         deadlines::FALLBACK_OF,
-        limits::INVALIDATED_ALLOW,
+        limits::{INVALIDATED_ALLOW, recheck_notice_reason},
         signatures::{AuthenticatedDocument, LedgerKey, SignerList},
     },
     estate::snapshot::Snapshot,
@@ -355,9 +355,8 @@ impl<'a> Ledger<'a> {
             request: RequestInput::Decoded(&request),
             runtime,
         };
-        let action_unchanged = gate_input
-            .checked_policy()
-            .ok()
+        let checked_policy = gate_input.checked_policy().ok();
+        let action_unchanged = checked_policy
             .and_then(|policy| policy.catalog().action(action))
             .is_some_and(|current| {
                 self.history.action_at(allow) == Some(current.document().value())
@@ -366,7 +365,7 @@ impl<'a> Ledger<'a> {
         let read_finding = |id: &str| -> Option<(&Document, &str)> { read_finding(id) };
         let mut evidence = Vec::new();
         let mut asking = None;
-        if gate_input.checked_policy().is_ok() {
+        if checked_policy.is_some() {
             for hash in original["approvals"]
                 .as_array()
                 .expect("validated approval hashes")
@@ -413,6 +412,15 @@ impl<'a> Ledger<'a> {
         // Persist a failed recheck without issuing new authority or a new
         // approval question. The signed decision terminates the reservation.
         if matches!(string(&current["outcome"]), "allow" | "require_approval") {
+            if let Some(reason) = recheck_notice_reason(&current, |id| {
+                checked_policy
+                    .is_some_and(|policy| policy.rate_limit(&format!("restriction:{id}")).is_some())
+            }) {
+                current["reasons"]
+                    .as_array_mut()
+                    .expect("gate decision reasons")
+                    .push(reason.into());
+            }
             for field in ["computed", "autonomy", "lease", "approval", "valid_until"] {
                 current[field] = Value::Null;
             }
