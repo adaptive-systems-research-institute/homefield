@@ -1,0 +1,90 @@
+{
+  "version": 1,
+  "source": "observer",
+  "route": {
+    "kind": "plexus",
+    "gateway_commit": "2d4a8c85072b2b7e90d5b1320bddfcacd0616c65",
+    "provider": "orcarouter",
+    "configured_model": "deepseek/deepseek-v4.1-flash-1214-free",
+    "catalog_revision": "orcarouter-catalog:deepseek/deepseek-v4.1-flash-1214",
+    "reported_model": "deepseek-v4-1-flash-261214",
+    "reported_resolution": null,
+    "model_proxies": 1
+  },
+  "observer_capture_files_verified": 4,
+  "audit": {
+    "installation_snapshot_differences": 0,
+    "live_decisions_added": 0,
+    "shadow_decisions_added": 1,
+    "shadow_outcome": "allow",
+    "actuator_calls": 0
+  },
+  "counts": {
+    "turns": 3,
+    "tool_free_turns": 1,
+    "attempts": 3,
+    "retried_attempts": 0,
+    "failures": 0,
+    "completed_streams": 0,
+    "interrupted_streams": 0,
+    "mcp_calls": 5,
+    "mcp_errors": 0,
+    "findings": 1,
+    "previews": 1,
+    "requests": 0,
+    "signed_decisions": 1
+  },
+  "inference": [
+    {
+      "role": "reader",
+      "turn": 0,
+      "attempt": 0,
+      "terminal": "success",
+      "streamed": false,
+      "duration_ms": 6949,
+      "ttft_ms": 6949,
+      "tokens_input": 121,
+      "tokens_output": 78,
+      "tokens_reasoning": 59,
+      "tokens_cached": 0,
+      "tokens_cache_write": 0,
+      "reported_cost": null
+    },
+    {
+      "role": "reader",
+      "turn": 1,
+      "attempt": 0,
+      "terminal": "success",
+      "streamed": false,
+      "duration_ms": 5332,
+      "ttft_ms": 5332,
+      "tokens_input": 91,
+      "tokens_output": 64,
+      "tokens_reasoning": 48,
+      "tokens_cached": 0,
+      "tokens_cache_write": 0,
+      "reported_cost": null
+    },
+    {
+      "role": "planner",
+      "turn": 0,
+      "attempt": 0,
+      "terminal": "success",
+      "streamed": false,
+      "duration_ms": 7931,
+      "ttft_ms": 7931,
+      "tokens_input": 122,
+      "tokens_output": 116,
+      "tokens_reasoning": 97,
+      "tokens_cached": 0,
+      "tokens_cache_write": 0,
+      "reported_cost": null
+    }
+  ],
+  "campaign": {
+    "hosted_probe_attempts": 1,
+    "hosted_slots_reserved": 4,
+    "hosted_slots_remaining_at_close": 0,
+    "spend_limit_usd": 0
+  }
+}

@@ -1,0 +1,80 @@
+{
+  "version": 1,
+  "source": "observer",
+  "route": {
+    "kind": "direct",
+    "model": "LoyalAI/Loyal-Puli-30B",
+    "weights_revision": "4050012f91e3fb088446b4938b4fbb3553564bc0",
+    "model_proxies": 0
+  },
+  "observer_capture_files_verified": 6,
+  "audit": {
+    "installation_snapshot_differences": 0,
+    "live_decisions_added": 0,
+    "shadow_decisions_added": 1,
+    "shadow_outcome": "allow",
+    "actuator_calls": 0
+  },
+  "counts": {
+    "turns": 3,
+    "tool_free_turns": 1,
+    "attempts": 3,
+    "retried_attempts": 0,
+    "failures": 0,
+    "completed_streams": 0,
+    "interrupted_streams": 0,
+    "mcp_calls": 5,
+    "mcp_errors": 0,
+    "findings": 1,
+    "previews": 1,
+    "requests": 0,
+    "signed_decisions": 1
+  },
+  "inference": [
+    {
+      "role": "reader",
+      "turn": 0,
+      "attempt": 0,
+      "terminal": "success",
+      "streamed": false,
+      "duration_ms": 25981,
+      "ttft_ms": null,
+      "tokens_input": 145,
+      "tokens_output": 198,
+      "tokens_reasoning": null,
+      "tokens_cached": null,
+      "tokens_cache_write": null,
+      "reported_cost": 0
+    },
+    {
+      "role": "reader",
+      "turn": 1,
+      "attempt": 0,
+      "terminal": "success",
+      "streamed": false,
+      "duration_ms": 23652,
+      "ttft_ms": null,
+      "tokens_input": 117,
+      "tokens_output": 152,
+      "tokens_reasoning": null,
+      "tokens_cached": null,
+      "tokens_cache_write": null,
+      "reported_cost": 0
+    },
+    {
+      "role": "planner",
+      "turn": 0,
+      "attempt": 0,
+      "terminal": "success",
+      "streamed": false,
+      "duration_ms": 24870,
+      "ttft_ms": null,
+      "tokens_input": 146,
+      "tokens_output": 178,
+      "tokens_reasoning": null,
+      "tokens_cached": null,
+      "tokens_cache_write": null,
+      "reported_cost": 0
+    }
+  ]
+}
