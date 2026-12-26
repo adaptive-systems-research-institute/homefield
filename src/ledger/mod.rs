@@ -166,6 +166,11 @@ impl<'a> Ledger<'a> {
         &self.history.records
     }
 
+    pub(crate) fn execution_allow(&self, decision: &str) -> io::Result<&Value> {
+        self.require_writable()?;
+        self.history.check_execution(decision)
+    }
+
     /// A durable allow without a durable result may have executed. This list
     /// is for reconciliation. Opening the ledger never runs an action.
     pub fn unresolved(&self) -> impl Iterator<Item = &Document> {

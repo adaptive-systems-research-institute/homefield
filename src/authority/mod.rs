@@ -3,6 +3,7 @@
 pub(crate) mod approvals;
 pub(crate) mod deadlines;
 
+pub mod broker;
 pub mod candidate;
 pub mod canonical;
 pub mod policy_digest;

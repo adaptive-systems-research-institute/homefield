@@ -486,6 +486,25 @@ impl AuthorityStore {
         .map_err(PolicyUnavailable::Compilation)
     }
 
+    /// Resolve a recorded, outstanding allow against the current signed
+    /// projection. Issuance cannot reuse an allow across a policy change.
+    pub(crate) fn execution_allow(
+        &self,
+        estate_ledger: &LedgerKey,
+        decision: &str,
+        now: DateTime<Utc>,
+    ) -> Option<(&Value, &Value)> {
+        if !self.ledger_key.matches(estate_ledger) {
+            return None;
+        }
+        let allow = self.ledger.execution_allow(decision).ok()?;
+        if allow["policy_digest"] != self.policy_digest(now).ok()? {
+            return None;
+        }
+        let action = self.version(Kind::ActionType, allow["action_type"].as_str()?)?;
+        (action.value()["changes_state"] == true).then_some((allow, action.value()))
+    }
+
     pub(crate) fn policy_digest(&self, now: DateTime<Utc>) -> Result<String, PolicyUnavailable> {
         self.current_signers()
             .map_err(|_| PolicyUnavailable::Signers)?;

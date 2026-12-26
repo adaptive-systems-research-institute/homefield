@@ -20,6 +20,10 @@ const UNDO: &str = "restore_configuration";
 
 fn install(fixture: &Fixture) {
     success(fixture.install(&fixture.owner));
+    activate(fixture);
+}
+
+pub(super) fn activate(fixture: &Fixture) {
     let signers = fixture.sign_draft("signers");
     success(fixture.use_install("bootstrap", &[signers.as_os_str()]));
     for name in [

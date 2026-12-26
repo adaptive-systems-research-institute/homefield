@@ -88,6 +88,10 @@ impl LedgerKey {
         Ok(Self(public_key(key)?))
     }
 
+    pub(crate) fn matches(&self, other: &Self) -> bool {
+        self.0.key_data() == other.0.key_data()
+    }
+
     pub fn verify_evidence(&self, evidence: &Document) -> Result<(), SignatureError> {
         require_kind(evidence, Kind::Evidence)?;
         let content = canonical_document(evidence.value())?;
