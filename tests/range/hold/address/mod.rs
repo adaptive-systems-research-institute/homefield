@@ -2,7 +2,6 @@ use std::{
     cell::Cell,
     io,
     net::IpAddr,
-    os::unix::fs::MetadataExt,
     panic::{AssertUnwindSafe, catch_unwind, panic_any},
     sync::{
         Arc,
@@ -293,7 +292,7 @@ fn check_access(service: &Service, address: IpAddr, accessible: bool) {
 fn run_case(case: Case, live: bool) {
     if live {
         assert!(
-            in_qualification_payload(),
+            super::in_qualification_payload(),
             "real-clock Hold controls require the disconnected qualification payload"
         );
     }
@@ -655,29 +654,6 @@ fn run_case(case: Case, live: bool) {
     drop(store);
     fixture.verify(&signers, &head);
     service.finish();
-}
-
-/// The pinned controller verifies fresh stop, revocation, reset and monitor
-/// receipts before launching /case. Check the payload boundary again here
-/// so an ignored test invoked directly on the host fails before any setup.
-fn in_qualification_payload() -> bool {
-    use std::env;
-
-    cfg!(all(
-        target_os = "linux",
-        target_arch = "aarch64",
-        target_env = "musl"
-    )) && env::args_os().next().as_deref() == Some(OsStr::new("/case"))
-        && rustix::process::geteuid().as_raw() == 1201
-        && rustix::process::getegid().as_raw() == 1201
-        && env::current_dir().is_ok_and(|cwd| cwd == Path::new("/"))
-        && env::temp_dir() == Path::new("/tmp")
-        && matches!(Path::new("/proc").try_exists(), Ok(false))
-        && ["/case", "/bin/ssh-keygen"].into_iter().all(|path| {
-            fs::symlink_metadata(path).is_ok_and(|metadata| {
-                metadata.is_file() && metadata.uid() == 0 && metadata.mode() & 0o777 == 0o555
-            })
-        })
 }
 
 #[test]
