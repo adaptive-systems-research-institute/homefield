@@ -160,7 +160,7 @@ impl FactSchema {
                 }
             }}),
         );
-        let cedar = Schema::from_json_value(json!({"": {
+        let schema = json!({"": {
             "entityTypes": {
                 "Agent": {},
                 "Asset": {"shape": {"type": "Record", "attributes": attributes}}
@@ -184,8 +184,16 @@ impl FactSchema {
                     }}
                 }}
             }
-        }}))
-        .map_err(|error| FactError(error.to_string()))?;
+        }});
+        #[cfg(feature = "l5")]
+        let schema = {
+            let mut schema = schema;
+            schema[""]["actions"]["policy"]["appliesTo"]["context"]["attributes"]["lowest_confidence"] =
+                json!({"type": "Long", "required": false});
+            schema
+        };
+        let cedar =
+            Schema::from_json_value(schema).map_err(|error| FactError(error.to_string()))?;
         Ok(Self { cedar, named })
     }
 

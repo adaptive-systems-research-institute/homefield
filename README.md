@@ -35,6 +35,10 @@ If the cache is missing or holds another VERSION, rerun the fetch command above.
 The [core qualification guide](docs/implementation/core-qualification.md) gives
 the acceptance counts and decision reference commands for the core-only build.
 
+The optional Cargo feature `l5` enables the ADF confidence floor on grants.
+The [L5 fixtures](tests/vectors/later/l5/README.md) cover confidence, strength,
+and the shared-corpus threshold checks.
+
 Install and run the executable after preparing dependencies.
 
 ```sh

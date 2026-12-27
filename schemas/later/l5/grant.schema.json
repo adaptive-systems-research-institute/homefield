@@ -1,0 +1,6 @@
+{
+  "type": "object",
+  "properties": {
+    "minimum_confidence": {"type": "integer", "minimum": 0, "maximum": 100}
+  }
+}

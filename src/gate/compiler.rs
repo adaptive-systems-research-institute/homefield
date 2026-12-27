@@ -133,6 +133,8 @@ pub struct PolicyFacts<'a> {
     pub band: Band,
     pub strength: Strength,
     pub reach_known: bool,
+    #[cfg(feature = "l5")]
+    pub lowest_confidence: Option<i64>,
     /// Count for this action type from the appropriate live or shadow ledger.
     pub hourly_count: Option<u64>,
 }
@@ -223,17 +225,23 @@ impl<const SHADOW: bool> CompiledPolicy<'_, SHADOW> {
                 .then_some(id)
             })
             .collect();
-        self.facts.policy_request(
-            requester,
-            json!({
-                "level": level,
-                "action_type": facts.action_type,
-                "band": facts.band as i64,
-                "strength": facts.strength as i64,
-                "reach_known": facts.reach_known,
-                "reached_limits": reached,
-            }),
-        )
+        let context = json!({
+            "level": level,
+            "action_type": facts.action_type,
+            "band": facts.band as i64,
+            "strength": facts.strength as i64,
+            "reach_known": facts.reach_known,
+            "reached_limits": reached,
+        });
+        #[cfg(feature = "l5")]
+        let context = {
+            let mut context = context;
+            if let Some(confidence) = facts.lowest_confidence {
+                context["lowest_confidence"] = json!(confidence);
+            }
+            context
+        };
+        self.facts.policy_request(requester, context)
     }
 
     pub(super) fn authorize(&self, target: &FactSnapshot<'_>, request: &Request) -> Response {
@@ -594,13 +602,18 @@ impl<'schema> Rules<'schema> {
                     },
                     |name| format!("context.strength >= {}", strength(name) as i64),
                 );
+                let condition = format!(
+                    "context.level <= {} && context.reach_known && {} && context.band <= {} && {strength}",
+                    level as i64,
+                    action_selector(&value["action_types"]),
+                    band as i64,
+                );
+                #[cfg(feature = "l5")]
+                let condition = condition + &crate::later::l5::grant_condition(value);
                 self.rule(
                     format!("grant:{}", string(&value["id"])),
                     origin(&hash, RuleKind::Grant, level),
-                    format!(
-                        "context.level <= {} && context.reach_known && {} && context.band <= {} && {strength}",
-                        level as i64, action_selector(&value["action_types"]), band as i64
-                    ),
+                    condition,
                     Some(string(&value["scope"])),
                     None,
                 )?;

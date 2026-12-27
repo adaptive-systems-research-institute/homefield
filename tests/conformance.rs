@@ -2,6 +2,9 @@
 
 #[path = "support/decisions.rs"]
 mod decisions;
+#[cfg(feature = "l5")]
+#[path = "support/l5.rs"]
+mod l5;
 #[path = "support/vector_inputs.rs"]
 mod vector_inputs;
 #[path = "support/vectors/mod.rs"]
