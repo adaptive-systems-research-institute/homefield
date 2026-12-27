@@ -10,6 +10,17 @@ use crate::{
 
 use super::{ActivationReceipt, AuthorityStore, StoreError, policy_time, text};
 
+enum ToolCheckError {
+    UnreadableState,
+    Actuation(ActuationError),
+}
+
+impl From<ActuationError> for ToolCheckError {
+    fn from(error: ActuationError) -> Self {
+        Self::Actuation(error)
+    }
+}
+
 impl AuthorityStore {
     /// Review the first difference that withdrew the current signed version.
     /// This local view is for a person. Definitions never enter planner input.
@@ -26,13 +37,30 @@ impl AuthorityStore {
         &mut self,
         schema: &FactSchema,
         document: &Document,
-        definition: &Value,
+        definition: Option<std::io::Result<Value>>,
         now: DateTime<Utc>,
         witnesses: &[super::WitnessSeed<'_>],
     ) -> Result<ActivationReceipt, StoreError> {
-        let check = self.check(schema, document, None, policy_time(now), witnesses)?;
         let value = document.value();
-        let canonical = canonical_definition(definition)?;
+        // Record drift against a readable predecessor before considering any
+        // candidate. An unreadable state already blocks use of that version.
+        // A validated successor will stage its own file under a new hash.
+        match self.inspect_tool(
+            text(&value["adapter"]),
+            text(&value["tool"]),
+            definition.as_ref(),
+            None,
+        ) {
+            Ok(_)
+            | Err(ToolCheckError::UnreadableState)
+            | Err(ToolCheckError::Actuation(ActuationError::Unauthorized)) => {}
+            Err(ToolCheckError::Actuation(_)) => {
+                return Err(StoreError::Rejected("current tool state unavailable"));
+            }
+        }
+        let definition = definition.ok_or(StoreError::Rejected("unknown tool instance"))??;
+        let check = self.check(schema, document, None, policy_time(now), witnesses)?;
+        let canonical = canonical_definition(&definition)?;
         if definition["name"] != value["tool"]
             || sha256(canonical.as_bytes()) != value["definition_hash"]
         {
@@ -59,9 +87,23 @@ impl AuthorityStore {
         definition: Option<&std::io::Result<Value>>,
         allow: Option<&str>,
     ) -> Result<Option<CheckedPin>, ActuationError> {
+        self.inspect_tool(adapter, tool, definition, allow)
+            .map_err(|error| match error {
+                ToolCheckError::UnreadableState => ActuationError::Unavailable,
+                ToolCheckError::Actuation(error) => error,
+            })
+    }
+
+    fn inspect_tool(
+        &mut self,
+        adapter: &str,
+        tool: &str,
+        definition: Option<&std::io::Result<Value>>,
+        allow: Option<&str>,
+    ) -> Result<Option<CheckedPin>, ToolCheckError> {
         let Some(pin) = self.state.tool_pin(adapter, tool) else {
             return if definition.is_some() {
-                Err(ActuationError::Unauthorized)
+                Err(ActuationError::Unauthorized.into())
             } else {
                 Ok(None)
             };
@@ -73,9 +115,9 @@ impl AuthorityStore {
         let state = self
             .tool_states
             .read(&pin.hash, expected)
-            .map_err(|_| ActuationError::Unavailable)?;
+            .map_err(|_| ToolCheckError::UnreadableState)?;
         if state.withdrawal.is_some() {
-            return Err(ActuationError::Unauthorized);
+            return Err(ActuationError::Unauthorized.into());
         }
         let observed = definition
             .and_then(|result| result.as_ref().ok())
@@ -91,10 +133,10 @@ impl AuthorityStore {
             self.tool_states
                 .withdraw(&pin.hash, state, reason, observed)
                 .map_err(|_| ActuationError::Unavailable)?;
-            return Err(ActuationError::Unauthorized);
+            return Err(ActuationError::Unauthorized.into());
         }
         if allow.is_some_and(|allow| !self.ledger.tool_pin_bound(allow, &pin.document)) {
-            return Err(ActuationError::Unauthorized);
+            return Err(ActuationError::Unauthorized.into());
         }
         Ok(Some(CheckedPin {
             pin: pin.hash.clone(),

@@ -369,3 +369,76 @@ fn proposal_unreadable_pin_withdraws_only_its_tool() {
     assert_eq!(permitted.issued, 1);
     assert_eq!(tools.effects.load(Ordering::Relaxed), 1);
 }
+
+#[test]
+fn proposal_signed_successor_recovers_unreadable_predecessor_state() {
+    for corrupt in [None, Some(b"malformed".as_slice())] {
+        let fixture = Fixture::new();
+        let (decisions, now) = install(&fixture);
+        let (definition, replacement_definition) = definitions();
+        let tools = Arc::new(Tools::default());
+        *tools.definition.lock().unwrap() = Some(definition.clone());
+        let issuer = LocalIssuer::new(
+            ledger_key(&fixture),
+            ToolEstate(Arc::clone(&tools)),
+            move || now,
+        );
+        let mut store = open_store(&fixture);
+        let current = sign_pin(&fixture, draft(&definition, None));
+        load_pin(&issuer, &decisions, &mut store, &current).unwrap();
+        let stale = decisions.allow(&mut store, PRIMARY, now);
+        let current_hash = document_hash(current.value()).unwrap();
+        let state = fixture.root.join("tool-pins").join(format!(
+            "{}.json",
+            current_hash.strip_prefix("sha256:").unwrap()
+        ));
+        match corrupt {
+            Some(bytes) => fs::write(&state, bytes).unwrap(),
+            None => fs::remove_file(&state).unwrap(),
+        }
+        drop(store);
+        let mut store = open_store(&fixture);
+        let dispatch = decisions.dispatcher();
+        let mut adapter = ToolAdapter::<false>::default();
+        assert_eq!(
+            issuer.load_pinned_tool(&mut store, PINNED, TOOL),
+            Err(ActuationError::Unavailable)
+        );
+        assert_eq!(
+            dispatch.execute(&mut store, &issuer, request(&stale, None), &mut adapter),
+            Err(ActuationError::Unavailable)
+        );
+        assert_eq!(adapter.issued, 0);
+
+        *tools.definition.lock().unwrap() = Some(replacement_definition.clone());
+        let successor = draft(&replacement_definition, Some(&current_hash));
+        assert!(load_pin(&issuer, &decisions, &mut store, &parsed(&successor)).is_err());
+        let wrong_predecessor = sign_pin(&fixture, draft(&replacement_definition, None));
+        assert!(load_pin(&issuer, &decisions, &mut store, &wrong_predecessor).is_err());
+        assert_eq!(
+            store
+                .version(Kind::ToolPin, "repair-fixture")
+                .unwrap()
+                .value(),
+            current.value()
+        );
+
+        let successor = sign_pin(&fixture, successor);
+        load_pin(&issuer, &decisions, &mut store, &successor).unwrap();
+        assert_eq!(fs::read(&state).ok().as_deref(), corrupt);
+        drop(store);
+        let mut store = open_store(&fixture);
+        issuer.load_pinned_tool(&mut store, PINNED, TOOL).unwrap();
+        assert_eq!(
+            dispatch.execute(&mut store, &issuer, request(&stale, None), &mut adapter),
+            Err(ActuationError::Unauthorized)
+        );
+        assert_eq!(adapter.issued, 0);
+        let fresh = decisions.allow(&mut store, PRIMARY, now);
+        dispatch
+            .execute(&mut store, &issuer, request(&fresh, None), &mut adapter)
+            .unwrap();
+        assert_eq!(adapter.issued, 1);
+        assert_eq!(tools.effects.load(Ordering::Relaxed), 1);
+    }
+}

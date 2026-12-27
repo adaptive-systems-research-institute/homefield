@@ -190,15 +190,7 @@ impl<E: LocalEstate> LocalIssuer<E> {
             .map_err(|_| io::Error::other(Unavailable))?;
         let now = self.time(&mut state).map_err(io::Error::other)?;
         let definition = state.estate.tool_definition(adapter, tool);
-        // Inspect any effective pin before considering a replacement. A
-        // failed replacement cannot erase an observed withdrawal.
-        if let Err(ActuationError::Unavailable) =
-            store.check_tool(adapter, tool, definition.as_ref(), None)
-        {
-            return Err(StoreError::Rejected("current tool state unavailable"));
-        }
-        let definition = definition.ok_or(StoreError::Rejected("unknown tool instance"))??;
-        store.admit_tool_pin(schema, pin, &definition, now, witnesses)
+        store.admit_tool_pin(schema, pin, definition, now, witnesses)
     }
 
     /// Check an already signed version when the issuer loads a tool, including

@@ -63,9 +63,11 @@ applying the effect. It records the signed pin hash and definition hash with
 the dispatch claim. Use `homefield tool-review <dir> <adapter-id> <tool>` to see
 which definition fields changed. A replacement supplies the preceding pin hash
 in `replaces` and requires a new decision. For A1, the approval question must
-also follow activation of the replacement. Vigil binds approval to the call
-arguments and tool definition hash. Homefield binds the request and approval
-to their ledger decision and checks the signed pin version at execution.
+also follow activation of the replacement. When the preceding version's local
+state is unreadable, the issuer keeps that version unavailable and stages a
+separate state file after validating the signed successor. Vigil binds approval
+to the call arguments and tool definition hash. Homefield binds the request and
+approval to their ledger decision and checks the signed pin version at execution.
 
 ## The gate's policy engine
 
