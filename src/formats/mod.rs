@@ -48,6 +48,8 @@ pub enum Kind {
     Signers,
     Restriction,
     Lift,
+    #[cfg(feature = "l7")]
+    Layer,
     #[cfg(feature = "l1")]
     Promotion,
 }
@@ -89,6 +91,8 @@ impl Kind {
             Self::Signers => "signers",
             Self::Restriction => "restriction",
             Self::Lift => "lift",
+            #[cfg(feature = "l7")]
+            Self::Layer => "layer",
             #[cfg(feature = "l1")]
             Self::Promotion => "promotion",
         }
@@ -105,6 +109,10 @@ impl FromStr for Kind {
     type Err = ();
 
     fn from_str(name: &str) -> Result<Self, Self::Err> {
+        #[cfg(feature = "l7")]
+        if name == "layer" {
+            return Ok(Self::Layer);
+        }
         #[cfg(feature = "l1")]
         if name == "promotion" {
             return Ok(Self::Promotion);
