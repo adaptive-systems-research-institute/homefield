@@ -46,8 +46,8 @@ impl Observation {
             ));
         }
         let observed = record.observed.parse().map_err(invalid)?;
-        let snapshot =
-            Snapshot::from_observation(record.assets, record.write_access).map_err(invalid)?;
+        let snapshot = Snapshot::from_observation(record.assets, record.write_access)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
         Ok((observed, value, snapshot))
     }
 }
@@ -140,6 +140,17 @@ impl EstateStore {
             observed.to_rfc3339_opts(SecondsFormat::AutoSi, true)
         ))
     }
+}
+
+#[cfg(unix)]
+pub(crate) fn unsupported_asset(error: &io::Error) -> bool {
+    error
+        .get_ref()
+        .and_then(|cause| cause.downcast_ref::<crate::formats::FormatError>())
+        .is_some_and(|cause| {
+            cause.kind == Some(crate::formats::Kind::Asset)
+                && cause.problem == crate::formats::Problem::Unsupported
+        })
 }
 
 fn invalid(error: impl std::fmt::Display) -> io::Error {

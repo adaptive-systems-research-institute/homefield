@@ -1,0 +1,9 @@
+kind: finding_class
+spec: adf/0.1
+id: decoy.contact
+subject: [host, service, identity, store, data, network, agent, source, ip_address]
+producers:
+  - id: rule:decoy-contact
+    deterministic: true
+replaces: null
+signatures: []
