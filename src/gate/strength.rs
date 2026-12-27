@@ -32,6 +32,8 @@ impl Strength {
 #[derive(Debug)]
 pub struct CountedFindings<'a> {
     findings: BTreeMap<&'a str, BoundFinding<'a>>,
+    #[cfg(feature = "l12")]
+    pub(super) cited_classes: Option<BTreeSet<&'a str>>,
 }
 
 /// Read the validated request's citations against the current catalog after
@@ -52,19 +54,41 @@ pub fn count_findings<'a>(
         .iter()
         .map(|id| id.as_str().expect("validated finding ID"))
         .collect();
+    #[cfg(feature = "l12")]
+    let mut cited_classes = (!citations.is_empty()).then(BTreeSet::new);
     let findings = citations
         .into_iter()
         .filter_map(|id| {
-            let (document, producer) = read_finding(id)?;
-            let finding = catalog.bind_finding(document, producer).ok()?;
-            let stored_id = document.value()["id"]
+            let citation = read_finding(id).and_then(|(document, producer)| {
+                let finding = catalog.bind_finding(document, producer).ok()?;
+                (document.value()["id"] == id).then_some(finding)
+            });
+            #[cfg(feature = "l12")]
+            match (&mut cited_classes, &citation) {
+                (Some(classes), Some(finding)) => {
+                    classes.insert(
+                        finding.document().value()["class"]
+                            .as_str()
+                            .expect("validated finding class"),
+                    );
+                }
+                (_, None) => cited_classes = None,
+                (None, Some(_)) => {}
+            }
+            let finding = citation?;
+            let stored_id = finding.document().value()["id"]
                 .as_str()
                 .expect("validated finding ID");
-            (stored_id == id && finding.counts_for(target, resolved_asset))
+            finding
+                .counts_for(target, resolved_asset)
                 .then_some((stored_id, finding))
         })
         .collect();
-    CountedFindings { findings }
+    CountedFindings {
+        findings,
+        #[cfg(feature = "l12")]
+        cited_classes,
+    }
 }
 
 impl<'a> CountedFindings<'a> {

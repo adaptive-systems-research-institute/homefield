@@ -3,17 +3,23 @@ use std::{collections::BTreeSet, sync::LazyLock};
 use regex::Regex;
 use serde_json::Map;
 
-use super::{FormatError, Kind, Problem, Value, child, scalars};
+use super::{FormatError, Kind, L12_GRANT_FIELD, Problem, Value, child, scalars};
 
 static SCHEMA: LazyLock<Value> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../schemas/core/documents.schema.json"))
         .expect("built-in Appendix A schema")
 });
 
+static L12_GRANT_FIELD_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../schemas/later/l12/finding_classes.json"))
+        .expect("built-in L12 grant field schema")
+});
+
 #[derive(Clone, Copy)]
 pub(super) enum Mode {
     Operational,
     EstateObservation,
+    ActivationHistory,
     #[cfg(test)]
     Illustration,
 }
@@ -21,7 +27,7 @@ pub(super) enum Mode {
 impl Mode {
     pub(super) fn allows_abbreviations(self) -> bool {
         match self {
-            Self::Operational | Self::EstateObservation => false,
+            Self::Operational | Self::EstateObservation | Self::ActivationHistory => false,
             #[cfg(test)]
             Self::Illustration => true,
         }
@@ -317,8 +323,24 @@ fn validate_fields(
     }
     for (name, value) in object {
         let field = child(path, name);
+        if doc_kind == Some(Kind::Grant)
+            && name == L12_GRANT_FIELD
+            && (cfg!(feature = "l12") || matches!(mode, Mode::ActivationHistory))
+        {
+            validate(&L12_GRANT_FIELD_SCHEMA, value, kind, &field, mode)?;
+            continue;
+        }
         if let Some(rule) = properties.and_then(|fields| fields.get(name)) {
-            validate(rule, value, kind, &field, mode)?;
+            let field_mode = if kind == Kind::Evidence
+                && object.get("event").and_then(Value::as_str) == Some("activated")
+                && name == "document"
+                && !mode.allows_abbreviations()
+            {
+                Mode::ActivationHistory
+            } else {
+                mode
+            };
+            validate(rule, value, kind, &field, field_mode)?;
         } else if schema["additionalProperties"] == false {
             return Err(FormatError::new(
                 Some(kind),

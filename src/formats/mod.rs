@@ -149,10 +149,20 @@ pub struct Document {
     value: Value,
 }
 
+pub(crate) const L12_GRANT_FIELD: &str = "finding_classes";
+
 impl Document {
     pub(crate) fn from_value(value: Value, expected: Kind) -> Result<Self, FormatError> {
         let kind =
             schema::validate_document(&value, Some(expected), "", schema::Mode::Operational)?;
+        Ok(Self { kind, value })
+    }
+
+    /// Replay an authenticated activation without granting authority to fields
+    /// that this build cannot evaluate.
+    pub(crate) fn from_activated_value(value: Value, expected: Kind) -> Result<Self, FormatError> {
+        let kind =
+            schema::validate_document(&value, Some(expected), "", schema::Mode::ActivationHistory)?;
         Ok(Self { kind, value })
     }
 

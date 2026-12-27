@@ -444,3 +444,95 @@ fn compare_artifact(name: &str, value: &Value) {
         assert_eq!(std::fs::read_to_string(path).unwrap(), expected, "{name}");
     }
 }
+
+#[cfg(feature = "l12")]
+#[test]
+fn proposed_kodeblue_class_filter_vectors() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../tests/vectors/later/l12/kodeblue.json"
+    ))
+    .unwrap();
+    let translation = Kodeblue.translate_l12(&POLICY).unwrap();
+    let policy = Policy::parse(&POLICY).unwrap();
+    assert_eq!(fixture["detection"], policy.rule.detection);
+    assert_eq!(fixture["source_rule_count_cap"], policy.rule.max_per_hour);
+    assert!(translation.gaps.contains_key("host-and-rule-caps"));
+    assert!(!translation.gaps.contains_key("detection-filter"));
+
+    let grant = translation.documents.last().unwrap().document().value();
+    let action = translation.documents[0].document().value();
+    assert_eq!(grant["id"], fixture["rule"]);
+    assert_eq!(grant["finding_classes"], json!([fixture["mapped_class"]]));
+    assert_eq!(grant["expires"], fixture["expires"]);
+    assert_eq!(grant["state"], "proposed");
+    assert_eq!(grant["signatures"], json!([]));
+    for field in ["lease", "rate_limit", "fallback", "approval"] {
+        assert!(grant.get(field).is_none(), "{field}");
+    }
+    assert_eq!(action["lease"], "none");
+    assert_eq!(action["rate_limit"], fixture["type_count_cap"]);
+
+    let requests: Vec<Case> = serde_json::from_str(REQUESTS).unwrap();
+    let source_case = requests
+        .iter()
+        .find(|case| case.id == "block-in-scope")
+        .unwrap();
+    let (mut vector, _) = candidate(&policy, action, source_case).unwrap();
+    let mut active = grant.clone();
+    active["state"] = json!("active");
+    vector["grants"] = json!([active]);
+    let producer = "rule:fixture-detection";
+    let mut classes = Vec::new();
+    let mut findings = Vec::new();
+    for (id, class, subject) in [
+        (
+            "f-matching",
+            "auth.bruteforce",
+            vector["request"]["target"].clone(),
+        ),
+        ("f-unlisted", "auth.other", json!("ip_address:192.0.2.42")),
+    ] {
+        classes.push(json!({
+            "kind": "finding_class", "spec": "adf/0.1", "id": class,
+            "subject": ["ip_address"], "producers": [{"id": producer, "deterministic": true}],
+            "replaces": null, "signatures": [],
+        }));
+        findings.push(json!({
+            "kind": "finding", "spec": "adf/0.1", "id": id, "class": class,
+            "subject": subject, "assets": [], "property": null,
+            "produced_by": producer, "sources": [], "observed": vector["state"]["now"],
+            "evidence_ref": sha256(id.as_bytes()),
+        }));
+    }
+    vector["finding_classes"] = json!(classes);
+    vector["findings"] = json!(findings);
+    vector["state"]["rechecks"] = json!({"f-matching": "holds"});
+    let rows = fixture["cases"].as_array().unwrap();
+    assert_eq!(rows.len(), 6);
+    for (index, row) in rows.iter().enumerate() {
+        vector["request"]["findings"] = row["citations"].clone();
+        vector["state"]["rate_limit_counts"]["block_address"] = row["type_count"].clone();
+        for band in ["low", "moderate", "high"] {
+            for strength in ["single", "corroborated", "mechanical"] {
+                vector["defaults"]["matrix"][band][strength] = row["default"].clone();
+            }
+        }
+
+        let input = serde_json::from_value(vector.clone()).unwrap();
+        let result = replay_vector(&input, id(index));
+        assert_decision(&result);
+        assert_eq!(result["outcome"], row["outcome"], "{}: {result}", row["id"]);
+        assert_eq!(result["autonomy"], row["autonomy"], "{}", row["id"]);
+        let has_grant = result["raised_by"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|rule| rule["grant"] == fixture["rule"]);
+        assert_eq!(has_grant, row["grant_applies"], "{}", row["id"]);
+        assert_eq!(result["lease"], fixture["lease"], "{}", row["id"]);
+    }
+    println!(
+        "{} proposed kodeblue L12 translation cases passed",
+        rows.len()
+    );
+}

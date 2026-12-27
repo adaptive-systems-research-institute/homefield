@@ -21,7 +21,7 @@ use crate::{
         signatures::AuthenticatedDocument,
     },
     catalog::{ActionType, Catalog},
-    formats::{Document, Kind, Value},
+    formats::{Document, Kind, L12_GRANT_FIELD, Value},
 };
 
 use super::{
@@ -128,6 +128,7 @@ struct RateLimit {
     threshold: BigUint,
 }
 
+#[derive(Clone)]
 pub struct PolicyFacts<'a> {
     pub action_type: &'a str,
     pub band: Band,
@@ -135,6 +136,9 @@ pub struct PolicyFacts<'a> {
     pub reach_known: bool,
     /// Count for this action type from the appropriate live or shadow ledger.
     pub hourly_count: Option<u64>,
+    /// Present when every citation was readable and at least one was supplied.
+    #[cfg(feature = "l12")]
+    pub cited_finding_classes: Option<BTreeSet<&'a str>>,
 }
 
 impl<const SHADOW: bool> CompiledPolicy<'_, SHADOW> {
@@ -223,17 +227,23 @@ impl<const SHADOW: bool> CompiledPolicy<'_, SHADOW> {
                 .then_some(id)
             })
             .collect();
-        self.facts.policy_request(
-            requester,
-            json!({
-                "level": level,
-                "action_type": facts.action_type,
-                "band": facts.band as i64,
-                "strength": facts.strength as i64,
-                "reach_known": facts.reach_known,
-                "reached_limits": reached,
-            }),
-        )
+        let context = json!({
+            "level": level,
+            "action_type": facts.action_type,
+            "band": facts.band as i64,
+            "strength": facts.strength as i64,
+            "reach_known": facts.reach_known,
+            "reached_limits": reached,
+        });
+        #[cfg(feature = "l12")]
+        let context = {
+            let mut context = context;
+            if let Some(classes) = &facts.cited_finding_classes {
+                context["cited_finding_classes"] = json!(classes);
+            }
+            context
+        };
+        self.facts.policy_request(requester, context)
     }
 
     pub(super) fn authorize(&self, target: &FactSnapshot<'_>, request: &Request) -> Response {
@@ -319,6 +329,18 @@ pub(crate) fn project<'a>(
         let document = grant.document.document();
         if document.kind() != Kind::Grant {
             return Err(CompileError::new("expected authenticated grant".into()));
+        }
+        if !cfg!(feature = "l12") && document.value().get(L12_GRANT_FIELD).is_some() {
+            continue;
+        }
+        #[cfg(feature = "l12")]
+        if crate::later::l12::unknown_class(document.value(), |class| {
+            documents.contains_key(&(Kind::FindingClass.as_str(), class))
+        })
+        .is_some()
+        {
+            // A grant with an invalid catalog reference is unreadable under B.6.
+            continue;
         }
         let (_, id) = key(document);
         let state = grant_state(document, grant.status, inputs.restrictions, decided)?;
@@ -455,6 +477,15 @@ pub(crate) fn compile_projection<'schema, const SHADOW: bool>(
     .map_err(|error| CompileError::new(error.to_string()))?;
     let mut builder = Rules::new(facts);
     for document in documents.values() {
+        #[cfg(feature = "l12")]
+        if document.kind() == Kind::Grant
+            && crate::later::l12::unknown_class(document.value(), |class| {
+                documents.contains_key(&(Kind::FindingClass.as_str(), class))
+            })
+            .is_some()
+        {
+            continue;
+        }
         // In shadow the B.4 membership can change without changing a
         // compiled rule (for example, a proposal for an unused property).
         builder.document(document, (!SHADOW).then_some(projection.digest.as_str()))?;
@@ -594,13 +625,25 @@ impl<'schema> Rules<'schema> {
                     },
                     |name| format!("context.strength >= {}", strength(name) as i64),
                 );
+                let predicate = format!(
+                    "context.level <= {} && context.reach_known && {} && context.band <= {} && {strength}",
+                    level as i64,
+                    action_selector(&value["action_types"]),
+                    band as i64
+                );
+                #[cfg(feature = "l12")]
+                let predicate = match crate::later::l12::classes(value) {
+                    Some(classes) if classes.is_empty() => return Ok(()),
+                    Some(_) => format!(
+                        "{predicate} && context has cited_finding_classes && {}.containsAll(context.cited_finding_classes)",
+                        value[L12_GRANT_FIELD],
+                    ),
+                    None => predicate,
+                };
                 self.rule(
                     format!("grant:{}", string(&value["id"])),
                     origin(&hash, RuleKind::Grant, level),
-                    format!(
-                        "context.level <= {} && context.reach_known && {} && context.band <= {} && {strength}",
-                        level as i64, action_selector(&value["action_types"]), band as i64
-                    ),
+                    predicate,
                     Some(string(&value["scope"])),
                     None,
                 )?;

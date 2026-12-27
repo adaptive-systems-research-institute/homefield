@@ -430,7 +430,7 @@ fn check_rule(
         for &(count, reached) in &counts {
             let facts = PolicyFacts {
                 hourly_count: count,
-                ..inputs.facts
+                ..inputs.facts.clone()
             };
             let mut witness = RuleWitness {
                 rule_id: id.clone(),

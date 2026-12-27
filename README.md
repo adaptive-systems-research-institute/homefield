@@ -35,6 +35,10 @@ If the cache is missing or holds another VERSION, rerun the fetch command above.
 The [core qualification guide](docs/implementation/core-qualification.md) gives
 the acceptance counts and decision reference commands for the core-only build.
 
+Build with `--no-default-features --features l12` to enable finding-class
+filters on grants. Every cited finding must be readable and belong to a
+class listed by the grant. [L12 candidate vectors](tests/vectors/later/l12/README.md)
+
 Install and run the executable after preparing dependencies.
 
 ```sh

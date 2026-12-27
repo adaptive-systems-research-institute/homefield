@@ -1,0 +1,11 @@
+kind: grant
+spec: adf/0.1
+id: block-ssh-bruteforce
+state: active
+signers: [person:owner]
+signatures: []
+expires: '2027-06-30T00:00:00Z'
+scope: resource.type == "ip_address"
+action_types: [block_ip]
+level: A3
+finding_classes: [auth.bruteforce]

@@ -137,6 +137,8 @@ fn read_facts(band: Band, strength: Strength) -> PolicyFacts<'static> {
         strength,
         reach_known: true,
         hourly_count: None,
+        #[cfg(feature = "l12")]
+        cited_finding_classes: None,
     }
 }
 
@@ -736,6 +738,8 @@ fn a2_exclusion_uses_declared_lease_and_restore() {
         strength: Strength::Mechanical,
         reach_known: true,
         hourly_count: Some(0),
+        #[cfg(feature = "l12")]
+        cited_finding_classes: None,
     };
     let leased = owner.versions(&defaults, &[&action]);
     let inputs = PolicyInputs {
