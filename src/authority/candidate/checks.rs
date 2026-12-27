@@ -56,6 +56,8 @@ pub struct RuleWitness {
     pub band: &'static str,
     pub strength: &'static str,
     pub hourly_count: Option<u64>,
+    #[cfg(feature = "l6")]
+    pub position: crate::later::l6::PositionEvidence,
     pub allowed_levels: Vec<Level>,
 }
 
@@ -421,7 +423,13 @@ fn check_rule(
         if !rule.applies_to(&inputs.facts) {
             continue;
         }
-        if let Some(scope) = &scope {
+        #[cfg(feature = "l6")]
+        let position_matches = rule.selectors["positions"]
+            .as_array()
+            .is_none_or(|positions| inputs.facts.position.lock_matches(positions));
+        #[cfg(not(feature = "l6"))]
+        let position_matches = true;
+        if position_matches && let Some(scope) = &scope {
             let result = scope
                 .evaluate(&inputs.target, Level::A0)
                 .map_err(|error| error.to_string())?;
@@ -429,7 +437,7 @@ fn check_rule(
                 continue;
             }
         }
-        matched = true;
+        matched |= position_matches;
         for &(count, reached) in &counts {
             let facts = PolicyFacts {
                 hourly_count: count,
@@ -442,6 +450,8 @@ fn check_rule(
                 band: facts.band.as_str(),
                 strength: facts.strength.as_str(),
                 hourly_count: count,
+                #[cfg(feature = "l6")]
+                position: facts.position,
                 allowed_levels: Vec::new(),
             };
             let mut diagnostics = Vec::new();
@@ -457,7 +467,7 @@ fn check_rule(
                     .map_err(|error| error.to_string())?;
                 let response =
                     Authorizer::new().is_authorized(&request, &policies, inputs.target.entities());
-                let denied = reached && number > rule.highest as i64;
+                let denied = position_matches && reached && number > rule.highest as i64;
                 let reason = if denied { &compiled_id } else { &permit_id };
                 let allowed = response.decision() == Decision::Allow;
                 if allowed && let Some(real_level) = real_level {

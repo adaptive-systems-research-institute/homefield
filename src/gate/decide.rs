@@ -568,6 +568,8 @@ pub(crate) fn rule_inputs<'a, const SHADOW: bool>(
             #[cfg(feature = "l4")]
             origin: crate::later::l4::Origin::read(request.value()),
             hourly_count: runtime.hourly_count,
+            #[cfg(feature = "l6")]
+            position: counted.position(),
         },
         computed,
         regret,
