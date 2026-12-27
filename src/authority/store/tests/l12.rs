@@ -27,7 +27,7 @@ fn core_only_reopens_history_but_ignores_the_l12_grant() {
 
     // This simulates an activation already committed by an L12 build. The
     // record and its signatures go through the ordinary ledger recovery.
-    let archived = Document::from_activated_value(raw, Kind::Grant).unwrap();
+    let archived = Document::from_recorded(raw, Kind::Grant).unwrap();
     let change = store
         .state
         .activation(archived.clone(), &store.installer, &store.ledger_key, at(1))

@@ -79,12 +79,8 @@ impl State {
             let kind = text(&value["document"]["kind"])
                 .parse()
                 .map_err(|()| invalid("unknown policy kind"))?;
-            let document = if event == "activated" {
-                Document::from_activated_value(value["document"].clone(), kind)
-            } else {
-                Document::from_value(value["document"].clone(), kind)
-            }
-            .map_err(invalid)?;
+            let document =
+                Document::from_recorded(value["document"].clone(), kind).map_err(invalid)?;
             let change = match event {
                 "activated" => state.activation(document, installer, key, recorded)?,
                 "restricted" => {

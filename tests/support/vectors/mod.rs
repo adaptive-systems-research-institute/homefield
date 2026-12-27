@@ -1,6 +1,6 @@
 //! The published Appendix C format and the boundary to a conformance evaluator.
 
-pub(crate) mod compare;
+pub(super) mod compare;
 
 use super::vector_inputs::Inputs;
 

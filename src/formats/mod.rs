@@ -23,6 +23,8 @@ pub(crate) fn supported_additions() -> &'static [&'static str] {
     &[
         #[cfg(feature = "l1")]
         "L1",
+        #[cfg(feature = "l3")]
+        "L3",
     ]
 }
 
@@ -184,12 +186,13 @@ impl Document {
         Ok(Self { kind, value })
     }
 
-    /// Replay an authenticated activation without granting authority to fields
-    /// that this build cannot evaluate.
-    pub(crate) fn from_activated_value(value: Value, expected: Kind) -> Result<Self, FormatError> {
-        let kind =
-            schema::validate_document(&value, Some(expected), "", schema::Mode::ActivationHistory)?;
+    pub(crate) fn from_recorded(value: Value, expected: Kind) -> Result<Self, FormatError> {
+        let kind = schema::validate_document(&value, Some(expected), "", schema::Mode::Recorded)?;
         Ok(Self { kind, value })
+    }
+
+    pub(crate) fn supported_policy_fields(&self) -> bool {
+        schema::supported_policy_fields(self.kind, &self.value)
     }
 
     pub fn kind(&self) -> Kind {

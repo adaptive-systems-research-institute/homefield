@@ -6,6 +6,9 @@ mod l12;
 
 #[path = "support/decisions.rs"]
 mod decisions;
+#[cfg(feature = "l3")]
+#[path = "vectors/later/l3/replay.rs"]
+mod l3;
 #[path = "support/vector_inputs.rs"]
 mod vector_inputs;
 #[path = "support/vectors/mod.rs"]
