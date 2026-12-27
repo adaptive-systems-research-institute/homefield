@@ -187,7 +187,7 @@ impl RecordedSigners<'_> {
             }
             ("activated", "defaults") => {
                 let defaults =
-                    Document::from_value(value.clone(), Kind::Defaults).map_err(invalid)?;
+                    Document::from_recorded(value.clone(), Kind::Defaults).map_err(invalid)?;
                 signers
                     .verify_rules(&defaults, self.defaults.as_ref())
                     .map_err(invalid)?;
