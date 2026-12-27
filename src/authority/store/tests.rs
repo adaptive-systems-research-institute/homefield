@@ -854,6 +854,74 @@ fn unreadable_mandatory_policy_precedes_validation_and_pause_on_both_passes() {
 }
 
 #[test]
+fn unsupported_policy_fields_have_unreadable_outcomes() {
+    let f = Fixture::new();
+    let mut store = f.ready(1);
+    let asked = f.request(&mut store, 0);
+    let asking = text(&asked.value()["decision"]);
+    let grant = sign(grant("only-grant", &[OWNER], 30), &[(OWNER, 1)]);
+    store
+        .submit_grant(&f.schema, &grant, None, at(1), &[])
+        .unwrap();
+    assert_eq!(
+        f.request(&mut store, 2).value()["document"]["autonomy"],
+        "A3"
+    );
+
+    for (kind, id) in [
+        (Kind::ActionType, ACTION),
+        (Kind::Defaults, ""),
+        (Kind::Signers, ""),
+    ] {
+        let original = store.version(kind, id).unwrap().value().clone();
+        let path = f.path(&original);
+        let mut unsupported = original.clone();
+        unsupported["later_field"] = json!(true);
+        fs::write(&path, unsupported.to_string()).unwrap();
+        for pass in [None, Some(asking)] {
+            let refused = f
+                .decide(
+                    &mut store,
+                    at(3),
+                    RequestInput::Yaml("malformed: ["),
+                    true,
+                    pass,
+                )
+                .unwrap();
+            let decision = &refused.value()["document"];
+            assert_eq!(decision["refusal"], "policy_unreadable", "{kind}");
+            assert_eq!(decision["policy_digest"], Value::Null, "{kind}");
+            assert_eq!(decision["compiled_digest"], Value::Null, "{kind}");
+        }
+        fs::write(&path, original.to_string()).unwrap();
+    }
+
+    let mut unsupported = grant.value().clone();
+    unsupported["origins"] = json!(["person_started"]);
+    fs::write(f.path(grant.value()), unsupported.to_string()).unwrap();
+    drop(store);
+
+    let mut store = f.open().unwrap();
+    let decision = f.request(&mut store, 4);
+    assert_eq!(decision.value()["document"]["outcome"], "require_approval");
+    assert!(decision.value()["document"]["policy_digest"].is_string());
+    assert!(!f.members(&store, 4).contains(&hash(grant.value())));
+
+    let mut request = f.request.value().clone();
+    request["origin"] = json!("person_started");
+    let rejected = f
+        .decide(
+            &mut store,
+            at(5),
+            RequestInput::Decoded(&request),
+            false,
+            None,
+        )
+        .unwrap();
+    assert_eq!(rejected.value()["document"]["refusal"], "invalid_request");
+}
+
+#[test]
 fn restricts_with_locks_protections_and_lower_limits_before_signed_changes() {
     let f = Fixture::new();
     let mut store = f.ready(1);

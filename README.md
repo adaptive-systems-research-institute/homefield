@@ -32,6 +32,9 @@ cargo test --offline --workspace --locked --no-default-features
 
 If the cache is missing or holds another VERSION, rerun the fetch command above. Keep `.adf-spec/` read-only. The tests read 49 core vectors and 12 known answers, including the L10 tool-definition answer. CI verifies the pin by fetching the commit in `adf-spec.toml` with both fetch overrides cleared. A trial cache is for local tests.
 
+The [core qualification guide](docs/implementation/core-qualification.md) gives
+the acceptance counts and decision reference commands for the core-only build.
+
 Install and run the executable after preparing dependencies.
 
 ```sh

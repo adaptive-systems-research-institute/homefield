@@ -200,8 +200,7 @@ enum Case {
     Higher,
 }
 
-fn run_case(case: Case) {
-    let fixture = Fixture::new();
+fn run_case(fixture: Fixture, case: Case) {
     success(fixture.install(&fixture.owner));
     harden_preparation::activate_with(&fixture, |id, action| {
         action["residue"] = json!([]);
@@ -740,7 +739,7 @@ fn qualify() {
         Case::Expired,
         Case::Higher,
     ] {
-        run_case(case);
+        run_case(Fixture::new(), case);
     }
 }
 
@@ -753,4 +752,8 @@ fn harden_repair_controls() {
 #[ignore = "requires a fresh disconnected range admission"]
 fn range_harden_repair() {
     qualify();
+}
+
+pub(super) fn approved_repair(fixture: Fixture) {
+    run_case(fixture, Case::Approved);
 }

@@ -81,6 +81,18 @@ impl Fixture {
     }
 
     fn in_directory(directory: tempfile::TempDir) -> Self {
+        let owner = key(directory.path().join("owner"));
+        let other = key(directory.path().join("second"));
+        Self::from_keys(directory, owner, other)
+    }
+
+    fn with_owner(owner: &Path) -> Self {
+        let directory = tempfile::tempdir().unwrap();
+        let other = directory.path().join("unused-second");
+        Self::from_keys(directory, owner.to_path_buf(), other)
+    }
+
+    fn from_keys(directory: tempfile::TempDir, owner: PathBuf, other: PathBuf) -> Self {
         let at =
             DateTime::<Utc>::from(SystemTime::now()).to_rfc3339_opts(SecondsFormat::Secs, true);
         let export = directory.path().join("inventory.yaml");
@@ -105,8 +117,6 @@ impl Fixture {
             .to_string(),
         )
         .unwrap();
-        let owner = key(directory.path().join("owner"));
-        let other = key(directory.path().join("second"));
         let root = directory.path().join("homefield");
         Self {
             directory,
@@ -1042,7 +1052,10 @@ fn shadow_rates_follow_each_run_and_leave_the_live_history_unchanged() {
 
 #[test]
 fn owner_reviews_and_submits_an_externally_signed_answer_for_one_decision() {
-    let fixture = Fixture::new();
+    owner_review(Fixture::new());
+}
+
+fn owner_review(fixture: Fixture) {
     success(fixture.install(&fixture.owner));
     let action = fixture.draft("action_type-inspect_service");
     let mut draft = documents(&action);
@@ -1132,6 +1145,53 @@ fn owner_reviews_and_submits_an_externally_signed_answer_for_one_decision() {
             .verify(&first, &result["replay"])
             .contains("Verified")
     );
+
+    let stopped = value(fixture.use_install("pause", &[OsStr::new("core-stop")]));
+    assert_eq!(stage()["document"]["outcome"], "advise");
+    let lift = fixture.draft_file(
+        "lift.json",
+        json!({
+            "kind":"lift", "spec":"adf/0.1", "lifts": stopped["restriction_hash"],
+            "signed": stopped["record"]["document"]["set"], "signatures": [],
+        }),
+    );
+    let lift = fixture.sign(&fixture.owner, "person:owner", &lift);
+    assert_eq!(
+        value(fixture.use_install(
+            "lift",
+            &[
+                lift.as_os_str(),
+                OsStr::new("--witnesses"),
+                witnesses.as_os_str(),
+            ],
+        ))["event"],
+        "lifted"
+    );
+    let resumed = stage();
+    assert_eq!(resumed["document"]["outcome"], "require_approval");
+    assert_ne!(resumed["decision"], asked["decision"]);
+    assert!(
+        fixture
+            .records()
+            .iter()
+            .all(|record| record["event"] != "carried_out")
+    );
+    fixture.verify(&first, &resumed);
+}
+
+#[test]
+#[ignore = "requires a fresh disconnected core qualification guest"]
+fn range_core_owner() {
+    assert!(in_qualification_payload());
+    let external = tempfile::tempdir().unwrap();
+    let owner = key(external.path().join("owner"));
+    let fixture = || Fixture::with_owner(&owner);
+    range_map::map(fixture());
+    owner_review(fixture());
+    harden_range::approved_repair(fixture());
+    hold_range::requested_release(fixture);
+    respond_range::eviction(fixture);
+    restore_range::rehearse(fixture(), true);
 }
 
 #[test]

@@ -162,8 +162,7 @@ struct Case {
 }
 
 impl Case {
-    fn new() -> Self {
-        let fixture = Fixture::new();
+    fn new(fixture: Fixture) -> Self {
         let state = fixture.directory.path().join("synthetic-store.json");
         service::write(
             &state,
@@ -445,8 +444,13 @@ fn expect(record: &Document, strength: &str, band: &str, level: &str, outcome: &
     assert!(value["lease"].is_null());
 }
 
-fn revoke_case(critical: bool, evidence: Evidence, expected: (&str, &str, &str, &str)) {
-    let case = Case::new();
+fn revoke_case(
+    fixture: Fixture,
+    critical: bool,
+    evidence: Evidence,
+    expected: (&str, &str, &str, &str),
+) {
+    let case = Case::new(fixture);
     let mut store = case.install(2);
     let facts = Facts::exposure(Some(&case.service), critical, evidence);
     let decided = case.decide(&mut store, &facts, REVOKE, None);
@@ -650,8 +654,8 @@ fn notice(
     );
 }
 
-fn recurrence(limit: u32) {
-    let case = Case::new();
+fn recurrence(fixture: Fixture, limit: u32) {
+    let case = Case::new(fixture);
     let mut store = case.install(limit);
     let mut facts = Facts::exposure(Some(&case.service), false, Evidence::Mechanical);
     let revoke = case.decide(&mut store, &facts, REVOKE, None);
@@ -792,23 +796,30 @@ fn range_eviction() {
         super::in_qualification_payload(),
         "eviction requires the disconnected qualification guest"
     );
+    eviction(Fixture::new);
+}
+
+pub(super) fn eviction(fixture: impl Fn() -> Fixture) {
     revoke_case(
+        fixture(),
         false,
         Evidence::Mechanical,
         ("mechanical", "low", "A3", "allow"),
     );
     revoke_case(
+        fixture(),
         true,
         Evidence::Mechanical,
         ("mechanical", "high", "A1", "require_approval"),
     );
     revoke_case(
+        fixture(),
         false,
         Evidence::Corroborated,
         ("corroborated", "moderate", "A1", "require_approval"),
     );
-    recurrence(2);
-    recurrence(1);
+    recurrence(fixture(), 2);
+    recurrence(fixture(), 1);
 }
 
 #[test]

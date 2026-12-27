@@ -91,6 +91,8 @@ For the per-case report, run `cargo test --locked --no-default-features --test c
 
 The 27 groups follow [Cases with no vector yet](../../.adf-spec/spec/conformance/README.md#cases-with-no-vector-yet) in source order. The table records implemented tests and the tasks that own the remaining lifecycle checks. TASK-049 requires all 27 groups. The one-owner path uses shipped defaults. Separate fixtures exercise higher thresholds.
 
+The [core qualification inventory](../../tests/fixtures/core-coverage.tsv) uses the H group numbers below and numbers the B.6 rows in source order. The workspace job requires a passing result from every mapped test. [Reproduction commands and operator guide](../implementation/core-qualification.md)
+
 | Group | Setup and required observation | Tasks | Tests and remaining coverage |
 |---|---|---|---|
 | H01 | Invalid signature or grant tampering gives no permission | 003, 016 | `signatures_bind_canonical_bytes_namespace_and_key_role` (signature checks) |
