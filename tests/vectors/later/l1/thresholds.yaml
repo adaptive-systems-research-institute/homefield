@@ -1,0 +1,4 @@
+# Local candidate evidence. These are independent, completed human comparisons.
+illustration: {decisions: 200, agreement_percent: 95, agreed: 190}
+aisoc_agreement_projection: {decisions: 100, agreement_percent: 95, agreed: 95}
+vigil_synthetic_policy: {decisions: 20, agreement_percent: 90, agreed: 18}
