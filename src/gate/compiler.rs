@@ -469,6 +469,10 @@ pub(crate) fn compile_projection<'schema, const SHADOW: bool>(
 }
 
 pub(crate) fn versioned(kind: Kind) -> bool {
+    #[cfg(feature = "l1")]
+    if kind == Kind::Promotion {
+        return true;
+    }
     matches!(
         kind,
         Kind::Defaults | Kind::Signers | Kind::ActionType | Kind::FindingClass | Kind::Property

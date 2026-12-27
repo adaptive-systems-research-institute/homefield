@@ -106,7 +106,49 @@ async fn serve_with_harness(
         projector: Projector::new(config.reference_key.as_bytes()),
         shadow,
     });
-    Socket::bind(&socket).await?.serve(config, state).await
+    let socket = Socket::bind(&socket).await?;
+    #[cfg(feature = "l1")]
+    {
+        tokio::select! {
+            result = socket.serve(config, state.clone()) => result,
+            result = check_promotions(state) => result,
+        }
+    }
+    #[cfg(not(feature = "l1"))]
+    {
+        socket.serve(config, state).await
+    }
+}
+
+#[cfg(feature = "l1")]
+async fn check_promotions(state: Arc<State>) -> io::Result<()> {
+    let mut tick = tokio::time::interval(std::time::Duration::from_secs(1));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut last_error = None;
+    loop {
+        tick.tick().await;
+        let state = state.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            let mut authority = state
+                .authority
+                .lock()
+                .map_err(|_| io::Error::other("authority lock poisoned"))?;
+            let now = decision_time().map_err(io::Error::other)?;
+            authority
+                .recheck_promotions(now)
+                .map_err(io::Error::other)?;
+            Ok::<_, io::Error>(())
+        })
+        .await
+        .map_err(io::Error::other)?;
+        let error = result.err().map(|error| error.to_string());
+        if error != last_error {
+            if let Some(error) = &error {
+                eprintln!("homefield promotion check: {error}");
+            }
+            last_error = error;
+        }
+    }
 }
 
 /// Adapt a local Unix socket to an MCP harness that launches a stdio child.

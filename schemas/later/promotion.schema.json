@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ADF 0.1 L1 promotion",
+  "$ref": "#/$defs/promotion",
+  "$defs": {
+    "promotion": {
+      "type": "object",
+      "properties": {
+        "kind": {"const": "promotion"},
+        "spec": {"const": "adf/0.1"},
+        "id": {"$ref": "../core/documents.schema.json#/$defs/identifier"},
+        "action_type": {"$ref": "../core/documents.schema.json#/$defs/identifier"},
+        "supports": {
+          "type": "object",
+          "properties": {
+            "grants": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {"$ref": "../core/documents.schema.json#/$defs/identifier"}
+            },
+            "unlocked_version": {
+              "anyOf": [
+                {"$ref": "../core/documents.schema.json#/$defs/hash"},
+                {"type": "null"}
+              ]
+            }
+          },
+          "required": ["grants", "unlocked_version"],
+          "additionalProperties": false
+        },
+        "threshold": {"$ref": "#/$defs/promotion_measure"},
+        "measured": {"$ref": "#/$defs/promotion_measure"},
+        "undo_exercised_on": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {"$ref": "../core/documents.schema.json#/$defs/identifier"}
+        },
+        "model": {"type": "string", "pattern": "\\S"},
+        "harness": {"type": "string", "pattern": "\\S"},
+        "settings_digest": {"$ref": "../core/documents.schema.json#/$defs/hash"},
+        "checked_every": {"type": "string", "pattern": "^0*[1-9][0-9]*[smhd]$"},
+        "replaces": {
+          "anyOf": [
+            {"$ref": "../core/documents.schema.json#/$defs/hash"},
+            {"type": "null"}
+          ]
+        },
+        "signatures": {"$ref": "../core/documents.schema.json#/$defs/signatures"}
+      },
+      "required": [
+        "kind", "spec", "id", "action_type", "supports", "threshold", "measured",
+        "undo_exercised_on", "model", "harness", "settings_digest", "checked_every",
+        "replaces", "signatures"
+      ],
+      "additionalProperties": false
+    },
+    "promotion_measure": {
+      "type": "object",
+      "properties": {
+        "decisions": {"$ref": "../core/documents.schema.json#/$defs/count"},
+        "agreement_percent": {"type": "integer", "minimum": 0, "maximum": 100}
+      },
+      "required": ["decisions", "agreement_percent"],
+      "additionalProperties": false
+    }
+  }
+}

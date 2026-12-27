@@ -1,0 +1,18 @@
+# Operational adaptation of the published L1 illustration.
+# The example's abbreviated digest is expanded and the test supplies its key.
+kind: promotion
+spec: adf/0.1
+id: promote-isolate-host
+action_type: isolate_host
+supports:
+  grants: [isolate-workstations]
+  unlocked_version: null
+threshold: {decisions: 200, agreement_percent: 95}
+measured: {decisions: 240, agreement_percent: 97}
+undo_exercised_on: [workstation]
+model: model-v1
+harness: harness-v1
+settings_digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+checked_every: 7d
+replaces: null
+signatures: []
