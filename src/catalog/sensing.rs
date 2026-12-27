@@ -48,6 +48,8 @@ impl Catalog {
             finding,
             subject,
             deterministic: producer["deterministic"] == true,
+            #[cfg(feature = "l6")]
+            class,
         })
     }
 }
@@ -58,11 +60,18 @@ pub struct BoundFinding<'a> {
     finding: &'a Document,
     subject: &'a str,
     deterministic: bool,
+    #[cfg(feature = "l6")]
+    class: &'a Document,
 }
 
 impl<'a> BoundFinding<'a> {
     pub fn document(&self) -> &'a Document {
         self.finding
+    }
+
+    #[cfg(feature = "l6")]
+    pub(crate) fn class(&self) -> &'a Document {
+        self.class
     }
 
     /// The gate passes the request target and the ID it resolved in the estate.

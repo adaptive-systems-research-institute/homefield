@@ -47,6 +47,12 @@ static SCHEMA: LazyLock<Value> = LazyLock::new(|| {
         crate::later::l4::extend_schema(&mut schema);
         schema
     };
+    #[cfg(feature = "l6")]
+    let schema = {
+        let mut schema = schema;
+        crate::later::l6::extend_document_schema(&mut schema);
+        schema
+    };
     #[cfg(feature = "l11")]
     let schema = {
         let mut schema = schema;
