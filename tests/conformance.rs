@@ -1,5 +1,9 @@
 //! Runs the published Appendix C decision suite against the pure gate.
 
+#[cfg(feature = "l12")]
+#[path = "later/l12.rs"]
+mod l12;
+
 #[path = "support/decisions.rs"]
 mod decisions;
 #[cfg(feature = "l3")]

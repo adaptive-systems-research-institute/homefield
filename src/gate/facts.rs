@@ -186,6 +186,14 @@ impl FactSchema {
             crate::later::l6::add_context_schema(&mut policy_context);
             policy_context
         };
+        #[cfg(feature = "l12")]
+        let policy_context = {
+            let mut policy_context = policy_context;
+            policy_context["cited_finding_classes"] = json!({
+                "type": "Set", "element": {"type": "String"}, "required": false
+            });
+            policy_context
+        };
         let cedar = Schema::from_json_value(json!({"": {
             "entityTypes": {
                 "Agent": {},

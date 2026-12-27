@@ -538,6 +538,8 @@ pub(crate) fn rule_inputs<'a, const SHADOW: bool>(
             hourly_count: runtime.hourly_count,
             #[cfg(feature = "l6")]
             position: counted.position(),
+            #[cfg(feature = "l12")]
+            cited_finding_classes: counted.cited_classes,
         },
         computed,
         regret,

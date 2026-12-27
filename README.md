@@ -44,6 +44,10 @@ The optional Cargo feature `l5` enables the ADF confidence floor on grants.
 The [L5 fixtures](tests/vectors/later/l5/README.md) cover confidence, strength,
 and the shared-corpus threshold checks.
 
+Build with `--no-default-features --features l12` to enable finding-class
+filters on grants. Every cited finding must be readable and belong to a
+class listed by the grant. [L12 candidate vectors](tests/vectors/later/l12/README.md)
+
 Install and run the executable after preparing dependencies.
 
 ```sh
