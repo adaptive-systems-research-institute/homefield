@@ -153,6 +153,21 @@ async fn proposals_stay_out_of_policy_and_either_signed_candidate_can_claim_the_
                 .rejected("propose_grant", invalid, case["error"].as_str().unwrap())
                 .await;
         }
+        let tools = planner.rpc("tools/list", json!({})).await;
+        let tool = tools["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == "propose_grant")
+            .unwrap();
+        let schema = &tool["inputSchema"];
+        assert!(!schema.to_string().contains("\"$ref\""), "{schema}");
+        let properties = &schema["properties"]["grant"]["properties"];
+        assert_eq!(properties["id"]["type"], "string");
+        assert_eq!(properties["expires"]["format"], "adf-utc-second");
+        assert!(properties["minimum_strength"]["enum"].is_array());
+        assert!(properties["highest_band"]["enum"].is_array());
+
         let mut invalid = first.clone();
         invalid["findings"] = json!([future]);
         planner

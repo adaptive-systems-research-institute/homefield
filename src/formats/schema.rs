@@ -132,22 +132,21 @@ fn def(name: &str) -> &'static Value {
         .expect("built-in schema definition")
 }
 
-fn resolve(schema: &Value) -> &Value {
-    if let Some(reference) = schema["$ref"].as_str() {
+fn resolve(mut schema: &Value) -> &Value {
+    while let Some(reference) = schema["$ref"].as_str() {
         #[cfg(feature = "l8")]
         let reference = reference
             .strip_prefix("../../core/documents.schema.json")
             .unwrap_or(reference);
-        SCHEMA
+        schema = SCHEMA
             .pointer(
                 reference
                     .strip_prefix('#')
                     .expect("built-in schema reference"),
             )
-            .expect("built-in schema definition")
-    } else {
-        schema
+            .expect("built-in schema definition");
     }
+    schema
 }
 
 fn validate(

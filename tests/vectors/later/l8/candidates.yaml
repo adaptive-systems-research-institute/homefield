@@ -17,3 +17,7 @@ validation:
   - {field: '/grant/state', value: active, error: invalid_grant_proposal}
   - {field: '/grant/signatures', value: ['invented'], error: invalid_grant_proposal}
   - {field: '/grant/lease', value: '10m', error: invalid_grant_proposal}
+  - {field: '/grant/id', value: 42, error: invalid_grant_proposal}
+  - {field: '/grant/expires', value: 'not-a-time', error: invalid_grant_proposal}
+  - {field: '/grant/minimum_strength', value: 'unknown', error: invalid_grant_proposal}
+  - {field: '/grant/highest_band', value: 'unknown', error: invalid_grant_proposal}
