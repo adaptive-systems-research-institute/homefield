@@ -135,6 +135,31 @@ def review(pr, comments):
     return None, node["updatedAt"]
 
 
+def review_step(pr, comments, reason, runs, required):
+    """Read-only guidance. Never grant readiness or publish a check here."""
+    labels = {item["name"].lower() for item in pr["labels"]["nodes"]}
+    if pr["state"] != "OPEN" or pr["isDraft"] or labels & {"human-review", "do-not-merge"}:
+        return "hold"
+    if pr["isCrossRepository"] or pr["baseRefName"] != "develop":
+        return "operator policy required"
+    if reason == PENDING:
+        return "await review"
+    if reason not in (None, "stale review"):
+        return "resolve feedback or verify review evidence"
+    if pr["mergeStateStatus"] == "UNKNOWN":
+        return "verify mergeability"
+    if pr["mergeStateStatus"] in ("BEHIND", "DIRTY"):
+        return "integrate develop and revalidate before review"
+    if reason == "stale review":
+        requests = sum(c["body"].strip() == "@codex review" for c in comments)
+        if requests < 7:
+            return "check ledger for one fresh scan after integration or remediation"
+        if status(pr, None, runs, required):
+            return "scan ceiling reached, verify required CI"
+        return "scan ceiling reached, exact-head operator review required"
+    return "review complete, check remaining merge requirements"
+
+
 def protected(rules, required):
     """Require active, app-bound ruleset checks and resolved conversations."""
     checks = set()
@@ -271,6 +296,7 @@ def reconcile(repo, number, required, apply):
     if not apply:
         return {
             "head": head,
+            "next_step": review_step(pr, comments, reason, runs["check_runs"], required),
             "state": pr["state"],
             "review": reason or "clean",
             "checks": [r["name"] for r in runs["check_runs"] if r["conclusion"] == "success"],

@@ -1,6 +1,6 @@
 use std::{
     io::{Read, Write},
-    os::unix::net::UnixListener,
+    os::unix::net::{UnixListener, UnixStream},
     path::PathBuf,
     thread::{self, JoinHandle},
 };
@@ -62,15 +62,59 @@ fn reply(operation: &'static str, code: u8, value: Value) -> Step {
     (operation, code, serde_json::to_vec(&value).unwrap())
 }
 
+// A verifier may reject a receipt before it opens the observer socket.
+// Bound every expected connection so the test can still join its server.
+fn accept_request(
+    listener: &UnixListener,
+    expected: &str,
+    limit: Duration,
+) -> io::Result<UnixStream> {
+    listener.set_nonblocking(true)?;
+    let start = Instant::now();
+    loop {
+        match listener.accept() {
+            Ok((client, _)) => {
+                client.set_nonblocking(false)?;
+                client.set_read_timeout(Some(limit))?;
+                client.set_write_timeout(Some(limit))?;
+                return Ok(client);
+            }
+            Err(err) if err.kind() == io::ErrorKind::WouldBlock => {
+                let remaining = limit.saturating_sub(start.elapsed());
+                if remaining.is_zero() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        format!("mock controller timed out waiting for {expected}"),
+                    ));
+                }
+                thread::sleep(remaining.min(Duration::from_millis(5)));
+            }
+            Err(err) => return Err(err),
+        }
+    }
+}
+
+#[test]
+fn absent_controller_request_reports_the_missing_operation() {
+    let dir = tempfile::tempdir().unwrap();
+    let listener = UnixListener::bind(dir.path().join("s")).unwrap();
+    let err = accept_request(&listener, "policy-observe", Duration::from_millis(20)).unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+    assert!(err.to_string().contains("policy-observe"));
+}
+
 fn controller(steps: Vec<Step>) -> (tempfile::TempDir, PathBuf, JoinHandle<()>) {
     let dir = tempfile::tempdir().unwrap();
     let socket = dir.path().join("s");
     let listener = UnixListener::bind(&socket).unwrap();
     let server = thread::spawn(move || {
         for (expected, code, response) in steps {
-            let (mut client, _) = listener.accept().unwrap();
+            let mut client = accept_request(&listener, expected, Duration::from_secs(5)).unwrap();
             let mut operation = String::new();
-            client.read_to_string(&mut operation).unwrap();
+            (&client)
+                .take(expected.len() as u64 + 1)
+                .read_to_string(&mut operation)
+                .unwrap();
             assert_eq!(operation, expected);
             client.write_all(&[code]).unwrap();
             client.write_all(&response).unwrap();
@@ -441,20 +485,35 @@ fn disconnected_proof_rejects_drift_and_incomplete_observations_before_contact()
 
 #[test]
 fn disconnected_preflight_rejects_replay_and_new_network_access() {
-    let (bytes, m, proof) = disconnected_fixture();
-    for (pointer, value) in [
-        ("/sample/baseline/guest_interfaces", json!(["lo", "eth0"])),
-        ("/sample/observed_at", json!(now() - TimeDelta::minutes(1))),
-        ("/sample/baseline/boot_id", json!("different")),
-        ("/proof/denials/0/alert_id", json!("swapped")),
+    let drift = "stale or changed disconnected VM after reset";
+    for (pointer, value, reason) in [
+        (
+            "/sample/baseline/guest_interfaces",
+            json!(["lo", "eth0"]),
+            drift,
+        ),
+        (
+            "/sample/observed_at",
+            json!(now() - TimeDelta::minutes(1)),
+            drift,
+        ),
+        ("/sample/baseline/boot_id", json!("different"), drift),
+        (
+            "/proof/denials/0/alert_id",
+            json!("swapped"),
+            "controller and stored disconnected VM evidence differ",
+        ),
     ] {
+        let (bytes, m, proof) = disconnected_fixture();
         let mut live = json!({"sample":proof["restored"],"proof":proof});
         *live.pointer_mut(pointer).unwrap() = value;
         let (dir, socket, server) = controller(vec![reply("policy-observe", 0, live)]);
         let receipt = dir.path().join("receipt");
         fs::write(&receipt, serde_json::to_vec(&proof).unwrap()).unwrap();
-        assert!(verify(&bytes, &m, &receipt, &socket).is_err());
+        let result = verify(&bytes, &m, &receipt, &socket);
+        // A successful join proves the server received the expected operation.
         server.join().unwrap();
+        assert_eq!(result.unwrap_err().to_string(), reason, "{pointer}");
     }
 }
 

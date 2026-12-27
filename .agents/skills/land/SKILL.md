@@ -1,9 +1,9 @@
 ---
 name: land
 description:
-  Land a PR by monitoring conflicts, resolving them, waiting for checks, and
-  reconciling manual or automatic merges. Use when asked to shepherd a PR to
-  completion.
+  Land a PR by resolving conflicts, fixing failed checks, addressing feedback
+  and reconciling manual or automatic merges. Use when asked to shepherd a PR
+  to completion.
 ---
 
 # Land
@@ -16,6 +16,14 @@ description:
 - Confirm PR is ready for merge (green CI, no unresolved comments).
 - Leave merging to the operator or the trusted repository workflow. Never
   run a merge command, enable auto-merge or bypass branch protection.
+
+## Waiting
+
+OpenSymphony starts you only when something changed. If checks, a review, a
+person or the merge is all that remains, write
+`.opensymphony/worker-disposition.json` and end the turn. Follow the waiting contract and the review procedure in
+`WORKFLOW.md`. Never poll, sleep or run a watch command. Outside OpenSymphony,
+report what is pending and stop.
 
 ## Preconditions
 
@@ -36,21 +44,22 @@ description:
    and resolve conflicts, then use the `push` skill to publish the updated branch.
 6. Address any Linear issue comments and PR review comments before merging
    (see Review Handling below).
-7. Watch checks until complete.
+7. Read the current check results once. If any are still running and nothing
+   else is actionable, report the wait and end the turn.
 8. If checks fail, pull logs, fix the issue, commit with the `commit` skill,
-   push with the `push` skill, and re-run checks.
-9. After validation and review, check the PR state again. Monitor eligible
-   PRs in `In Progress`. For manual approval, use `Human Review` or preserve
-   an existing `Merging` decision. Reconcile a verified merge under
-   `WORKFLOW.md`.
+   push with the `push` skill, and read the new results as in step 7.
+9. After validation and review, check the PR state again. Keep eligible
+   PRs in `In Progress` and report the wait. For manual approval, use
+   `Human Review` or preserve an existing `Merging` decision. Reconcile a
+   verified merge under `WORKFLOW.md`.
 10. **Context guard:** Before implementing review feedback, confirm it does not
     conflict with the user's stated intent or task context. If it conflicts,
     respond inline with a justification and ask the user before changing code.
 11. **Pushback template:** When disagreeing, reply inline with: acknowledge +
     rationale + offer alternative.
 12. **Ambiguity gate:** When ambiguity blocks progress, use the clarification
-    flow (assign PR to current GH user, mention them, wait for response). Do not
-    implement until ambiguity is resolved.
+    flow (assign PR to current GH user, mention them, report a `human` wait and
+    end the turn). Do not implement until ambiguity is resolved.
     - If you are confident you know better than the reviewer, you may proceed
       without asking the user, but reply inline with your rationale.
 13. **Per-comment mode:** For each review comment, choose one of: accept,
@@ -90,34 +99,37 @@ if [ "$unresolved" = "REVIEW_REQUIRED" ]; then
   echo "Review required - address feedback before merging"
 fi
 
-# Watch checks
-if ! gh pr checks --watch; then
-  gh pr checks
+# Read check results once
+checks_status=0
+gh pr checks || checks_status=$?
+if [ "$checks_status" -eq 8 ]; then
+  echo "Checks are still running. Report the wait and end the turn."
+  exit 0
+elif [ "$checks_status" -ne 0 ]; then
   # Identify failing run and inspect logs
   # gh run list --branch "$branch"
   # gh run view <run-id> --log
   exit 1
 fi
 
-# Check for a merge while checks were running
+# Check whether the PR has merged
 gh pr view "$pr_number" --json state,baseRefName,headRefOid,mergeCommit,labels
-echo "Follow WORKFLOW.md for monitoring and merge reconciliation."
+echo "Follow WORKFLOW.md for waiting and merge reconciliation."
 ```
 
 ## Failure Handling
 
 - If checks fail, pull details with `gh pr checks` and `gh run view --log`, then
   fix locally, commit with the `commit` skill, push with the `push` skill, and
-  re-run the watch.
+  read the new results once.
 - Investigate flaky checks and confirm a passing rerun for the current head.
-- If CI pushes an auto-fix commit (authored by GitHub Actions), it does not
-  trigger a fresh CI run. Detect the updated PR head, pull locally, merge the
-  configured target branch if needed, add a real author commit, and force-push
-  to retrigger CI, then restart the checks loop.
+- If CI changes the PR head, sync the branch and verify review and checks
+  against the new SHA. Never rewrite history to obtain a scan.
 - If all jobs fail with corrupted pnpm lockfile errors on the merge commit, the
   remediation is to fetch latest `origin/<target-branch>`, merge, force-push,
   and rerun CI.
-- If mergeability is `UNKNOWN`, wait and re-check.
+- If mergeability is `UNKNOWN`, query it once more. If it is still `UNKNOWN`,
+  report an `until` wait and end the turn.
 - Do not merge while review comments are outstanding.
 - Keep `human-review` and `do-not-merge` holds in place. Withdraw
   `symphony-ready` on blocking feedback or before any branch update.
@@ -143,8 +155,8 @@ has no new GitHub comments.
 
 AI reviews are posted by GitHub Actions with `openhands-review` as the job
 name (openhands provider) or by the Codex connector bot
-(`chatgpt-codex-connector`, codex provider). They are advisory only and do not
-count as required approvals.
+(`chatgpt-codex-connector`, codex provider). Homefield requires the trusted current-head Codex check
+for review-gated merging.
 
 To address AI review feedback:
 1. Read the inline comment on the specific line
@@ -152,12 +164,14 @@ To address AI review feedback:
    is correct), or push back (disagree with reasoning)
 3. Reply inline to the review comment explaining your action
 4. If accepting, implement the fix, commit, and push
-5. Consult the workpad review ledger. A clean completed scan for the current
-   head ends automated review. Request another full scan only after remediation
-   changes the head and fewer than eight scans have completed. Count the
-   opening scan as scan 1.
-6. After scan 8, use exact-commit local review for later fixes or merge-conflict
-   resolution and never request a ninth automated scan.
+5. Follow [the review procedure](../../../docs/implementation/review-handoff.md).
+   Count the opening scan as scan 1. After required integration or remediation,
+   compare the full head SHA with the completed review and check the ledger.
+   Request one new scan only for a changed head with no pending scan and
+   remaining budget. Never repeat a clean scan of the same commit.
+6. At eight scans, verify subsequent changes locally against the exact commit
+   and all parents. Report the operator decision needed in the workpad.
+   Never request scan 9, mark a stale review green or bypass a required check.
 
 For an explicit OpenHands re-trigger, remove any existing `review-this` label
 and add it again. For Codex, post a comment that is exactly `@codex review`.

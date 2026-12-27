@@ -25,6 +25,7 @@ jobs:
           CARGO_NET_OFFLINE: "true"
         run: |
           set -o pipefail
+          python3 -IB -m unittest discover -s .github/scripts -p 'test_*.py'
           cargo metadata --locked --format-version 1 > /dev/null
           cargo fmt --all -- --check
           cargo clippy --workspace --all-targets --locked --no-default-features -- -D warnings
