@@ -23,9 +23,36 @@ const CLAIMS: &str = ".claims";
 pub(super) struct Storage {
     path: PathBuf,
     directory: File,
-    _lock: File,
+    lock: File,
     #[cfg(test)]
     pub(super) fail_at: Option<Fault>,
+}
+
+impl Drop for Storage {
+    fn drop(&mut self) {
+        // On Unix a child between fork and exec can still hold the file
+        // description. Release the writer lock when this writer is done.
+        let _ = self.lock.unlock();
+    }
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn closing_the_writer_releases_the_lock_while_a_descriptor_survives() {
+    use ssh_key::{PrivateKey, private::Ed25519Keypair};
+
+    let directory = tempfile::tempdir().unwrap();
+    let fixture = PrivateKey::new(Ed25519Keypair::from_seed(&[29; 32]).into(), "").unwrap();
+    let key = LedgerKey::from_openssh(&fixture.public_key().to_openssh().unwrap()).unwrap();
+    let (writer, _) = Storage::open(directory.path(), &key).unwrap();
+    let inherited = writer.lock.try_clone().unwrap();
+    assert_eq!(
+        Storage::open(directory.path(), &key).err().unwrap().kind(),
+        io::ErrorKind::WouldBlock
+    );
+    drop(writer);
+    let (_reopened, _) = Storage::open(directory.path(), &key).unwrap();
+    drop(inherited);
 }
 
 impl Storage {
@@ -50,7 +77,7 @@ impl Storage {
             Self {
                 path,
                 directory,
-                _lock: lock,
+                lock,
                 #[cfg(test)]
                 fail_at: None,
             },

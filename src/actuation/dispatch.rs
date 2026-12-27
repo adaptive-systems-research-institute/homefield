@@ -50,6 +50,49 @@ impl Profile {
     }
 }
 
+#[cfg(test)]
+#[test]
+fn core_profiles_carry_only_their_cumulative_action_functions() {
+    use serde_json::json;
+
+    for (function, first_profile) in [
+        ("model", None),
+        ("detect", None),
+        ("harden", Some(1)),
+        ("isolate", Some(2)),
+        ("evict", Some(3)),
+        ("restore", Some(3)),
+        ("deceive", None),
+    ] {
+        let action = json!({"function": function});
+        for (index, profile) in [
+            Profile::Map,
+            Profile::Harden,
+            Profile::Hold,
+            Profile::Respond,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            for (level, approved) in [("A1", false), ("A1", true), ("A2", false), ("A3", false)] {
+                let approvals = if approved {
+                    vec!["fixture-approval"]
+                } else {
+                    vec![]
+                };
+                let decision = json!({"autonomy": level, "approvals": approvals});
+                let expected = first_profile.is_some_and(|first| index >= first)
+                    && (index != 1 || (level == "A1" && approved));
+                assert_eq!(
+                    profile.permits(&action, &decision),
+                    expected,
+                    "{function} in profile {index} at {level} with approval={approved}"
+                );
+            }
+        }
+    }
+}
+
 /// Read from the trusted estate and sensing plane at the time of each check.
 /// Dispatch excludes its own allow from the durable rate count.
 pub trait ExecutionFacts {

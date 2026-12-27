@@ -296,7 +296,10 @@ fn verify_rechecks(fixture: &Fixture, root: &Path, expected: &BTreeMap<&str, &st
 
 #[test]
 fn seeded_one_owner_map() {
-    let mut fixture = Fixture::new();
+    map(Fixture::new());
+}
+
+pub(super) fn map(mut fixture: Fixture) {
     let range = fixture.directory.path().join("seed");
     // All state stays in a fresh disposable directory. The marker is the
     // existing inert exercise, whose fixed classifier provides no model evidence.

@@ -388,17 +388,16 @@ fn check_matrix(
 
 #[test]
 fn restore_authority_matrix() {
-    rehearse(false);
+    rehearse(Fixture::new(), false);
 }
 
 #[test]
 #[ignore = "requires admission by the disconnected disposable range runner"]
 fn range_restore_rehearsal() {
-    rehearse(true);
+    rehearse(Fixture::new(), true);
 }
 
-fn rehearse(disposable_effects: bool) {
-    let f = Fixture::new();
+pub(super) fn rehearse(f: Fixture, disposable_effects: bool) {
     let tmp = f.directory.path();
     let (disk, follower, image, forensic, stage) = (
         tmp.join("canary.json"),

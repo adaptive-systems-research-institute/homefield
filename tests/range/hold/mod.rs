@@ -561,12 +561,12 @@ fn assert_paths(management: &Service, workload: &Service, expected: &str) {
 }
 
 fn range_case(
+    fixture: Fixture,
     evidence: Evidence,
     reach: (u8, u8),
     expected: (&str, &str, &str, &str),
     expire: bool,
 ) {
-    let fixture = Fixture::new();
     let schema = schema();
     let (mut store, key) = install(&fixture, &schema, false);
     let target = if expire { CRITICAL } else { WORKSTATION };
@@ -769,28 +769,36 @@ fn range_case(
 #[test]
 #[ignore = "requires a fresh disconnected range admission and one real one-hour lease"]
 fn range_host_isolation() {
+    requested_release(Fixture::new);
     range_case(
+        Fixture::new(),
+        Evidence::Corroborated,
+        (1, 3),
+        ("corroborated", "high", "A3", "allow"),
+        true,
+    );
+}
+
+pub(super) fn requested_release(fixture: impl Fn() -> Fixture) {
+    range_case(
+        fixture(),
         Evidence::Mechanical,
         (1, 1),
         ("mechanical", "low", "A3", "allow"),
         false,
     );
     range_case(
+        fixture(),
         Evidence::Corroborated,
         (1, 1),
         ("corroborated", "moderate", "A2", "allow"),
         false,
     );
     range_case(
+        fixture(),
         Evidence::Single,
         (1, 1),
         ("single", "moderate", "A1", "require_approval"),
         false,
-    );
-    range_case(
-        Evidence::Corroborated,
-        (1, 3),
-        ("corroborated", "high", "A3", "allow"),
-        true,
     );
 }
