@@ -2,6 +2,9 @@
 
 #[path = "support/decisions.rs"]
 mod decisions;
+#[cfg(feature = "l3")]
+#[path = "vectors/later/l3/replay.rs"]
+mod l3;
 #[cfg(feature = "l5")]
 #[path = "support/l5.rs"]
 mod l5;
