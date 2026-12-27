@@ -21,15 +21,7 @@ CONTROLS = (
 )
 
 
-def main(log: Path) -> None:
-    results = Counter(
-        match.rsplit("::", 1)[-1]
-        for match in re.findall(
-            r"^test ([\w:]+)(?: - should panic)? \.\.\. ok$",
-            log.read_text(),
-            re.MULTILINE,
-        )
-    )
+def groups() -> list[list[str]]:
     expected = [f"H{row:02}" for row in range(1, 28)]
     expected += [f"B{row:02}" for row in range(1, 20)]
     rows = [
@@ -39,10 +31,22 @@ def main(log: Path) -> None:
     ]
     if [row[0] for row in rows] != expected:
         raise SystemExit("Incomplete, duplicate or misordered core coverage inventory")
+    return [*rows, ["separate controls", *CONTROLS]]
+
+
+def main(log: Path) -> None:
+    results = Counter(
+        match.rsplit("::", 1)[-1]
+        for match in re.findall(
+            r"^test ([\w:]+)(?: - should panic)? \.\.\. ok$",
+            log.read_text(),
+            re.MULTILINE,
+        )
+    )
 
     failures = [
         f"{group}: {test} must pass exactly once, observed {results[test]}"
-        for group, *tests in [*rows, ["separate controls", *CONTROLS]]
+        for group, *tests in groups()
         for test in tests or ["<missing test mapping>"]
         if results[test] != 1
     ]
@@ -55,5 +59,8 @@ def main(log: Path) -> None:
 
 if __name__ == "__main__":
     if len(sys.argv) != 2:
-        raise SystemExit("Usage: python3 scripts/check-core-coverage.py WORKSPACE_TEST_LOG")
-    main(Path(sys.argv[1]))
+        raise SystemExit("Usage: python3 scripts/check-core-coverage.py WORKSPACE_TEST_LOG | --list-tests")
+    if sys.argv[1] == "--list-tests":
+        print("\n".join(sorted({test for _, *tests in groups() for test in tests})))
+    else:
+        main(Path(sys.argv[1]))

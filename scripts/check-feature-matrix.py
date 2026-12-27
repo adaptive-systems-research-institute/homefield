@@ -10,6 +10,7 @@ from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+CORE_COVERAGE = [sys.executable, str(ROOT / "scripts/check-core-coverage.py")]
 ITEMS = tuple(f"l{item}" for item in range(1, 13))
 # Named test cases, including assertions over several fixture rows in a
 # single test. Match the names, so a skipped or renamed suite fails the run.
@@ -36,6 +37,8 @@ SUITES = (
         "proposed_truth_table_and_madrid_boundaries",
         "unavailable_schedule_fact_removes_only_its_grant_and_locks_still_lower",
         "proposed_schedule_crosswalk",
+        "l3_schema_rejects_unknown_conditions_and_invalid_local_schedules",
+        "l3_execution_reloads_the_required_facts_and_enforces_freshness",
     ),
     ("candidate_grant_masks_apply_only_to_authenticated_paths",),
     (
@@ -80,7 +83,12 @@ SUITES = (
         "contact_requires_assigned_source_and_current_registration",
         "decoy_lifecycle",
     ),
-    ("proposed_l12_citation_vectors", "approval_pass_checks_the_citations_again"),
+    (
+        "proposed_l12_citation_vectors",
+        "approval_pass_checks_the_citations_again",
+        "externally_signed_spec_grant_activates_against_the_signed_catalog",
+        "proposed_kodeblue_class_filter_vectors",
+    ),
 )
 TOOL_ANSWER = "published_tool_definition_matches_canonical_bytes_and_hash"
 DISABLED = {
@@ -93,6 +101,7 @@ DISABLED = {
     ),
     "l10": ("b6_tool_pin_is_unreadable_without_l10",),
     "l11": ("disabled_l11_recovers_signed_history_and_refuses_unreadable_catalog",),
+    "l12": ("core_only_reopens_history_but_ignores_the_l12_grant",),
 }
 
 
@@ -105,13 +114,7 @@ def configurations():
         yield f"without-{omitted}", tuple(item for item in ITEMS if item != omitted)
 
 
-def check_suites(log, features):
-    passed = Counter(
-        name.rsplit("::", 1)[-1]
-        for name in re.findall(
-            r"^test ([\w:]+)(?: - should panic)? \.\.\. ok$", log, re.MULTILINE
-        )
-    )
+def expected_tests(features):
     required = {
         "one_owner_bootstraps_checks_decides_and_preserves_a_stop_on_reinstall": 1,
         "disabled_inputs_retain_their_document_boundary": 1,
@@ -131,6 +134,9 @@ def check_suites(log, features):
         "timed_layer_lock_expires_with_its_signed_layer_still_in_force": int(
             {"l2", "l7"}.issubset(features)
         ),
+        "schedule_and_authenticated_origin_must_both_match": int(
+            {"l3", "l4"}.issubset(features)
+        ),
         "a_class_filtered_grant_keeps_the_disposition_lock_on_a_decoy": int(
             {"l9", "l11", "l12"}.issubset(features)
         ),
@@ -140,22 +146,37 @@ def check_suites(log, features):
         required.update(dict.fromkeys(suite, int(item in features)))
     for item, controls in DISABLED.items():
         required.update(dict.fromkeys(controls, int(item not in features)))
+    return required
+
+
+def check_suites(log, features):
+    passed = Counter(
+        name.rsplit("::", 1)[-1]
+        for name in re.findall(
+            r"^test ([\w:]+)(?: - should panic)? \.\.\. ok$", log, re.MULTILINE
+        )
+    )
     failures = [
         f"{test}: expected {count} passing cases, found {passed[test]}"
-        for test, count in required.items()
+        for test, count in expected_tests(features).items()
         if passed[test] != count
     ]
     if failures:
         raise ValueError("\n".join(failures))
 
 
-def test_configuration(cargo, target, log, features):
+def test_configuration(cargo, target, log, features, core_tests):
     selection = ",".join(features)
     flags = ["--no-default-features"]
     if features == ITEMS:
         flags = ["--all-features"]
     elif selection:
         flags += ["--features", selection]
+    # Exercise the full workspace at both endpoints. In the other builds,
+    # execute the fixed coverage inventory plus the applicable Later suites.
+    filters = []
+    if features and features != ITEMS:
+        filters = sorted(set(core_tests) | set(expected_tests(features)))
     env = os.environ | {
         "CARGO_TARGET_DIR": str(target),
         "CARGO_INCREMENTAL": "0",
@@ -166,13 +187,13 @@ def test_configuration(cargo, target, log, features):
     with log.open("w") as output:
         process = subprocess.run(
             [cargo, "test", "--locked", "--workspace", "--jobs", "4", *flags,
-             "--", "--test-threads=2"],
+             "--", "--test-threads=2", *filters],
             cwd=ROOT, env=env, stdout=output, stderr=subprocess.STDOUT,
         )
     if process.returncode:
         raise ValueError("\n".join(log.read_text().splitlines()[-40:]))
     subprocess.run(
-        [sys.executable, str(ROOT / "scripts/check-core-coverage.py"), str(log)],
+        [*CORE_COVERAGE, str(log)],
         cwd=ROOT, check=True,
     )
     check_suites(log.read_text(), features)
@@ -189,6 +210,9 @@ def main():
     arguments = parser.parse_args()
     logs = arguments.logs.resolve()
     logs.mkdir(parents=True, exist_ok=False)
+    core_tests = subprocess.check_output(
+        [*CORE_COVERAGE, "--list-tests"], cwd=ROOT, text=True
+    ).splitlines()
     scratch = ROOT / "target"
     scratch.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="feature-matrix-", dir=scratch) as target:
@@ -196,7 +220,7 @@ def main():
             log = logs / f"{name}.log"
             print(f"Running {name} ({log})", flush=True)
             try:
-                test_configuration(arguments.cargo, target, log, features)
+                test_configuration(arguments.cargo, target, log, features, core_tests)
             except (subprocess.CalledProcessError, ValueError) as error:
                 raise SystemExit(f"{name} failed ({log})\n{error}") from error
             suites = " ".join(

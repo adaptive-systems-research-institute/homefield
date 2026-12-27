@@ -23,6 +23,9 @@ count for each enabled item. A named test can cover several fixture rows.
 Each configuration also runs the 49 published vectors, the full ADA-52
 decision replay, 27 local core groups and eleven core known answers. The
 13 configurations that include L10 also check the tool-definition answer.
+The core-only and all-features builds run the entire workspace suite.
+Singleton and omission builds run the fixed core coverage inventory and the
+Later suite and boundary checks selected for that configuration.
 
 The matrix requires the named results from each enabled suite and the
 applicable checks for disabled inputs. The combined controls exercise
