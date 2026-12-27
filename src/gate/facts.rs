@@ -185,6 +185,13 @@ impl FactSchema {
                 }}
             }
         }});
+        #[cfg(feature = "l4")]
+        let schema = {
+            let mut schema = schema;
+            schema[""]["actions"]["policy"]["appliesTo"]["context"]["attributes"]["origin"] =
+                json!({"type": "String", "required": false});
+            schema
+        };
         #[cfg(feature = "l5")]
         let schema = {
             let mut schema = schema;

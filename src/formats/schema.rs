@@ -25,6 +25,12 @@ static SCHEMA: LazyLock<Value> = LazyLock::new(|| {
             .push(serde_json::json!({"$ref": "#/$defs/promotion"}));
         schema
     };
+    #[cfg(feature = "l4")]
+    let schema = {
+        let mut schema = schema;
+        crate::later::l4::extend_schema(&mut schema);
+        schema
+    };
     #[cfg(feature = "l5")]
     let schema = {
         let mut schema = schema;

@@ -37,6 +37,53 @@ impl DecisionId {
 pub enum RequestInput<'a> {
     Yaml(&'a str),
     Decoded(&'a Value),
+    #[cfg(feature = "l4")]
+    Bound(crate::later::l4::BoundRequest<'a>),
+}
+
+impl<'a> RequestInput<'a> {
+    pub(crate) fn decoded(&self) -> Option<&'a Value> {
+        match self {
+            Self::Yaml(_) => None,
+            Self::Decoded(request) => Some(request),
+            #[cfg(feature = "l4")]
+            Self::Bound(bound) => Some(bound.document),
+        }
+    }
+
+    pub(crate) fn decode(&self) -> Result<Value, FormatError> {
+        match self {
+            Self::Yaml(source) => decode_signing_draft(source),
+            _ => Ok(self.decoded().expect("decoded request input").clone()),
+        }
+    }
+
+    #[cfg(feature = "l4")]
+    pub(crate) fn bind(request: &'a Value, origin: Option<crate::later::l4::Origin>) -> Self {
+        match origin {
+            Some(origin) => Self::Bound(crate::later::l4::BoundRequest {
+                document: request,
+                origin,
+            }),
+            None => Self::Decoded(request),
+        }
+    }
+
+    /// Only use the origin from a decision in verified history.
+    pub(crate) fn from_record(request: &'a Value, _decision: &Value) -> Self {
+        #[cfg(feature = "l4")]
+        return Self::bind(request, crate::later::l4::Origin::read(_decision));
+        #[cfg(not(feature = "l4"))]
+        Self::Decoded(request)
+    }
+
+    #[cfg(feature = "l4")]
+    pub(crate) fn origin(&self) -> Option<crate::later::l4::Origin> {
+        match self {
+            Self::Bound(bound) => Some(bound.origin),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -216,10 +263,7 @@ fn decide_pass<'a, const SHADOW: bool>(
     let policy = input.checked_policy();
     // From here the request can be decoded for the evidence projection. A
     // failed policy read still takes precedence over any request failure.
-    let decoded = match input.request {
-        RequestInput::Yaml(source) => decode_signing_draft(source),
-        RequestInput::Decoded(value) => Ok(value.clone()),
-    };
+    let decoded = input.request.decode();
     let request = decoded.as_ref().unwrap_or(&Value::Null);
     let mut decision = json!({
         "kind": "decision",
@@ -247,6 +291,12 @@ fn decide_pass<'a, const SHADOW: bool>(
         "policy_digest": null,
         "compiled_digest": null,
         "reasons": []
+    });
+    #[cfg(feature = "l4")]
+    let decoded = decoded.and_then(|mut request| {
+        crate::later::l4::bind(&mut request, input.request.origin())?;
+        crate::later::l4::project(&request, &mut decision);
+        Ok(request)
     });
     let result = match policy {
         Err(reason) => Err(Refusal::PolicyUnreadable.with(reason)),
@@ -471,6 +521,8 @@ pub(crate) fn rule_inputs<'a, const SHADOW: bool>(
             band: regret.predicate.band(),
             strength,
             reach_known: reach.count().is_some(),
+            #[cfg(feature = "l4")]
+            origin: crate::later::l4::Origin::read(request.value()),
             #[cfg(feature = "l5")]
             lowest_confidence: crate::later::l5::lowest_confidence(&counted),
             hourly_count: runtime.hourly_count,

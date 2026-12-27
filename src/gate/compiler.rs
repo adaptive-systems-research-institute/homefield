@@ -133,6 +133,8 @@ pub struct PolicyFacts<'a> {
     pub band: Band,
     pub strength: Strength,
     pub reach_known: bool,
+    #[cfg(feature = "l4")]
+    pub origin: Option<crate::later::l4::Origin>,
     #[cfg(feature = "l5")]
     pub lowest_confidence: Option<i64>,
     /// Count for this action type from the appropriate live or shadow ledger.
@@ -233,6 +235,14 @@ impl<const SHADOW: bool> CompiledPolicy<'_, SHADOW> {
             "reach_known": facts.reach_known,
             "reached_limits": reached,
         });
+        #[cfg(feature = "l4")]
+        let context = {
+            let mut context = context;
+            if let Some(origin) = facts.origin {
+                context["origin"] = json!(origin.as_str());
+            }
+            context
+        };
         #[cfg(feature = "l5")]
         let context = {
             let mut context = context;
@@ -606,6 +616,8 @@ impl<'schema> Rules<'schema> {
                     },
                     |name| format!("context.strength >= {}", strength(name) as i64),
                 );
+                #[cfg(feature = "l4")]
+                let strength = strength + &crate::later::l4::grant_selector(value);
                 let condition = format!(
                     "context.level <= {} && context.reach_known && {} && context.band <= {} && {strength}",
                     level as i64,
