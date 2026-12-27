@@ -146,6 +146,35 @@ impl crate::actuation::dispatch::ExecutionFacts for Fixture {
 }
 
 #[test]
+fn rejection_requires_an_open_asking_decision_before_preparing_a_hold() {
+    let (f, vector) = fixture();
+    let mut store = f.ready(1);
+    update_defaults(&f, &mut store, 2, |defaults| {
+        defaults["after_human_reversal"] = vector["setting"].clone();
+    });
+    let mut request = f.request.value().clone();
+    request["target"] = Value::Null;
+    let refused = f
+        .decide(
+            &mut store,
+            at(3),
+            RequestInput::Decoded(&request),
+            false,
+            None,
+        )
+        .unwrap();
+    assert_eq!(refused.value()["document"]["outcome"], "refuse");
+    assert!(refused.value()["document"]["target"].is_null());
+    let count = store.records().len();
+    let digest = store.policy_digest(at(4)).unwrap();
+    let vote = deadlines::vote(&refused, OWNER, 1, "reject", at(4));
+    let error = store.answer(&vote, at(4)).unwrap_err();
+    assert_eq!(error.to_string(), "event needs an open asking decision");
+    assert_eq!(store.records().len(), count);
+    assert_eq!(store.policy_digest(at(4)).unwrap(), digest);
+}
+
+#[test]
 fn rejection_holds_only_the_reversed_pair_and_invalidates_queued_dispatch() {
     let (f, vector) = fixture();
     let mut store = f.ready(1);

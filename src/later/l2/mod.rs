@@ -50,9 +50,12 @@ pub(crate) fn restriction(
     let expires = deadline(setting, now)?;
     let digest = decision.strip_prefix("sha256:").expect("decision hash");
     let id = format!("l2-reversal-{sequence}-{digest}");
-    let target = original["target"]
-        .as_str()
-        .expect("validated decision target");
+    let target = original["target"].as_str().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            "reversal decision has no target",
+        )
+    })?;
     let scope = if let Some(address) = target.strip_prefix("ip_address:") {
         format!("resource.address == ip({})", json!(address))
     } else {

@@ -789,19 +789,29 @@ impl AuthorityStore {
                     .ok_or(StoreError::Policy(PolicyUnavailable::Signers))?,
             )
             .map_err(StoreError::Policy)?;
-        #[cfg(feature = "l2")]
-        let hold = if answer.value()["answer"] == "reject" {
-            self.prepare_reversal_hold(
-                text(&answer.value()["decision"]),
-                now,
-                self.next_evidence_sequence(),
-            )?
-        } else {
-            None
-        };
+        #[cfg(not(feature = "l2"))]
         let record = self.ledger.transition(Transition::Answer(answer), now)?;
         #[cfg(feature = "l2")]
-        self.commit_reversal_hold(hold)?;
+        let record = {
+            let (record, hold) = self.ledger.transition_with(
+                Transition::Answer(answer),
+                now,
+                |ledger, record| {
+                    let evidence = record.value();
+                    if evidence["event"] != "rejected" {
+                        return Ok(None);
+                    }
+                    self.state.prepare_reversal_hold(
+                        ledger,
+                        text(&evidence["decision"]),
+                        now,
+                        evidence["sequence"].as_u64().expect("validated sequence"),
+                    )
+                },
+            )?;
+            self.commit_reversal_hold(hold)?;
+            record
+        };
         Ok(record)
     }
 
