@@ -1,0 +1,13 @@
+{
+  "$defs": {
+    "l6_position": {"type": "string", "enum": ["outside", "foothold", "established"]},
+    "l6_positions": {"type": "array", "items": {"$ref": "#/$defs/l6_position"}}
+  },
+  "fields": {
+    "finding_class": {"position": {"$ref": "#/$defs/l6_position"}},
+    "finding": {"scoped": {"$ref": "#/$defs/typed_identifier"}},
+    "action_type": {"visibility": {"type": "boolean"}},
+    "grant": {"positions": {"$ref": "#/$defs/l6_positions"}},
+    "lock": {"positions": {"$ref": "#/$defs/l6_positions"}}
+  }
+}

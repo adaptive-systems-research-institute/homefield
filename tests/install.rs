@@ -467,6 +467,8 @@ fn one_owner_bootstraps_checks_decides_and_preserves_a_stop_on_reinstall() {
         "L1",
         #[cfg(feature = "l3")]
         "L3",
+        #[cfg(feature = "l6")]
+        "L6",
     ];
     assert_eq!(inspection["supported_additions"], json!(additions));
     assert_eq!(fs::read(&fixture.export).unwrap(), original_export);

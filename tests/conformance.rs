@@ -8,6 +8,9 @@ mod l3;
 #[cfg(feature = "l5")]
 #[path = "support/l5.rs"]
 mod l5;
+#[cfg(feature = "l6")]
+#[path = "later/l6.rs"]
+mod l6;
 #[path = "support/vector_inputs.rs"]
 mod vector_inputs;
 #[path = "support/vectors/mod.rs"]

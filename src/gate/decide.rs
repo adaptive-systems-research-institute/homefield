@@ -536,6 +536,8 @@ pub(crate) fn rule_inputs<'a, const SHADOW: bool>(
             #[cfg(feature = "l5")]
             lowest_confidence: crate::later::l5::lowest_confidence(&counted),
             hourly_count: runtime.hourly_count,
+            #[cfg(feature = "l6")]
+            position: counted.position(),
         },
         computed,
         regret,

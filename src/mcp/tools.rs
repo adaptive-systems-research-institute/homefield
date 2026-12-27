@@ -127,6 +127,10 @@ impl Operation {
             properties["confidence"] =
                 crate::later::l5::finding_schema()["properties"]["confidence"].take();
         }
+        #[cfg(feature = "l6")]
+        if matches!(self, Self::SubmitFinding) {
+            properties["scoped"] = string();
+        }
         if shadow && matches!(self, Self::PreviewAction | Self::RequestAction) {
             properties["cost"] = json!({
                 "type": "object",

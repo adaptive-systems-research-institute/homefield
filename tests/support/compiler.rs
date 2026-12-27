@@ -141,6 +141,8 @@ fn read_facts(band: Band, strength: Strength) -> PolicyFacts<'static> {
         #[cfg(feature = "l5")]
         lowest_confidence: None,
         hourly_count: None,
+        #[cfg(feature = "l6")]
+        position: Default::default(),
     }
 }
 
@@ -744,6 +746,8 @@ fn a2_exclusion_uses_declared_lease_and_restore() {
         #[cfg(feature = "l5")]
         lowest_confidence: None,
         hourly_count: Some(0),
+        #[cfg(feature = "l6")]
+        position: Default::default(),
     };
     let leased = owner.versions(&defaults, &[&action]);
     let inputs = PolicyInputs {
