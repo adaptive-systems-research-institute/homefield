@@ -23,6 +23,8 @@ pub(crate) fn supported_additions() -> &'static [&'static str] {
     &[
         #[cfg(feature = "l1")]
         "L1",
+        #[cfg(feature = "l2")]
+        "L2",
     ]
 }
 
