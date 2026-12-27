@@ -101,10 +101,54 @@ async fn serve_with_harness(
         authority: Mutex::new(authority),
         estate,
         findings: Findings::open(&root, shadow.is_some())?,
+        #[cfg(feature = "l8")]
+        grant_proposals: crate::later::l8::Proposals::open(&root, shadow.is_some())?,
         projector: Projector::new(config.reference_key.as_bytes()),
         shadow,
     });
-    Socket::bind(&socket).await?.serve(config, state).await
+    let socket = Socket::bind(&socket).await?;
+    #[cfg(feature = "l1")]
+    {
+        tokio::select! {
+            result = socket.serve(config, state.clone()) => result,
+            result = check_promotions(state) => result,
+        }
+    }
+    #[cfg(not(feature = "l1"))]
+    {
+        socket.serve(config, state).await
+    }
+}
+
+#[cfg(feature = "l1")]
+async fn check_promotions(state: Arc<State>) -> io::Result<()> {
+    let mut tick = tokio::time::interval(std::time::Duration::from_secs(1));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut last_error = None;
+    loop {
+        tick.tick().await;
+        let state = state.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            let mut authority = state
+                .authority
+                .lock()
+                .map_err(|_| io::Error::other("authority lock poisoned"))?;
+            let now = decision_time().map_err(io::Error::other)?;
+            authority
+                .recheck_promotions(now)
+                .map_err(io::Error::other)?;
+            Ok::<_, io::Error>(())
+        })
+        .await
+        .map_err(io::Error::other)?;
+        let error = result.err().map(|error| error.to_string());
+        if error != last_error {
+            if let Some(error) = &error {
+                eprintln!("homefield promotion check: {error}");
+            }
+            last_error = error;
+        }
+    }
 }
 
 /// Adapt a local Unix socket to an MCP harness that launches a stdio child.
@@ -189,6 +233,8 @@ struct State {
     authority: Mutex<AuthorityStore>,
     estate: EstateStore,
     findings: Findings,
+    #[cfg(feature = "l8")]
+    grant_proposals: crate::later::l8::Proposals,
     projector: Projector,
     shadow: Option<ShadowMode>,
 }
@@ -292,6 +338,8 @@ impl State {
                 refs,
                 matches!(operation, Operation::PreviewAction),
             ),
+            #[cfg(feature = "l8")]
+            Operation::ProposeGrant => self.propose_grant(arguments, identity, refs),
             Operation::ReadDecision => {
                 let id = arguments
                     .get("id")
@@ -323,6 +371,70 @@ impl State {
             }
             _ => Err("invalid_arguments"),
         }
+    }
+
+    #[cfg(feature = "l8")]
+    fn propose_grant(
+        &self,
+        arguments: Map<String, Value>,
+        identity: &str,
+        refs: &References,
+    ) -> ToolOutput {
+        let proposal = Document::from_value(Value::Object(arguments), Kind::GrantProposal)
+            .map_err(|_| "invalid_grant_proposal")?;
+        if proposal.value()["proposed_by"] != identity {
+            return Err("invalid_grant_proposal");
+        }
+        if self
+            .shadow
+            .as_ref()
+            .is_some_and(|mode| mode.harness.agent != identity)
+        {
+            return Err("shadow_harness_identity_mismatch");
+        }
+        let mut proposal = proposal.into_value();
+        let citations = proposal["findings"]
+            .as_array_mut()
+            .expect("proposal findings");
+        for citation in citations.iter_mut() {
+            let id = citation
+                .as_str()
+                .and_then(|reference| refs.resolve_finding(reference))
+                .ok_or("invalid_proposal_evidence")?;
+            *citation = id.into();
+        }
+        let authority = self.authority.lock().map_err(|_| "service_unavailable")?;
+        let now = decision_time()?;
+        let policy = self.finding_policy(&authority)?;
+        let findings = self.findings.cited(&proposal);
+        for id in proposal["findings"].as_array().expect("proposal findings") {
+            let entry = findings
+                .get(id.as_str().expect("finding ID"))
+                .ok_or("invalid_proposal_evidence")?;
+            let earlier = entry.document.value()["observed"]
+                .as_str()
+                .and_then(|time| DateTime::parse_from_rfc3339(time).ok())
+                .is_some_and(|observed| observed < now);
+            if !earlier
+                || !Self::admits(
+                    &authority,
+                    policy.as_ref(),
+                    &entry.document,
+                    &entry.producer,
+                )
+            {
+                return Err("invalid_proposal_evidence");
+            }
+        }
+        let proposal = Document::from_value(proposal, Kind::GrantProposal)
+            .map_err(|_| "invalid_grant_proposal")?;
+        self.grant_proposals
+            .submit(&proposal, now)
+            .map_err(|error| match error.kind() {
+                io::ErrorKind::AlreadyExists => "proposal_conflict",
+                _ => "service_unavailable",
+            })?;
+        Ok(json!({"id": proposal.value()["id"], "state": "proposed"}))
     }
 
     fn finding_policy(
