@@ -55,6 +55,10 @@ fn independent_inventory_and_unmasked_probe_reject_mutated_compilation() {
             .collect(),
         digest: sha256(b"synthetic compilation"),
         next_change: None,
+        #[cfg(feature = "l7")]
+        grant_layers: BTreeMap::new(),
+        #[cfg(feature = "l7")]
+        shadow_grants: Default::default(),
         documents,
     };
     let schema = FactSchema::new([("isolation_supported", FactType::Bool)]).unwrap();

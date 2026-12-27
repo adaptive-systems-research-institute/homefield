@@ -35,6 +35,16 @@ If the cache is missing or holds another VERSION, rerun the fetch command above.
 The [core qualification guide](docs/implementation/core-qualification.md) gives
 the acceptance counts and decision reference commands for the core-only build.
 
+The optional `l7` feature adds [signed policy layers](schemas/later/l7/layer.schema.json).
+Register delegated public keys in the organization signer list. The list's
+`rules` role confers organization-wide authority. A layer authorizes its named
+delegates within its scope and all ancestor scopes. The organization signs
+top-level layers and the named parent signs child layers. An active grant
+retains its admitting authority across signer rotation and uses the current
+scope chain. If a grant has only layer authority, its signatures must establish
+one layer quorum. Check the enabled build with
+`cargo test --locked --no-default-features --features l7`.
+
 Install and run the executable after preparing dependencies.
 
 ```sh

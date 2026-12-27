@@ -1030,3 +1030,12 @@ fn operational_intake_requires_full_signature_key_and_hash_shapes() {
     lift["lifts"] = HASH.into();
     parse_document(&lift.to_string()).unwrap();
 }
+
+#[test]
+#[cfg(not(feature = "l7"))]
+fn l7_layer_is_an_unsupported_policy_input_without_the_feature() {
+    let source = include_str!("../../tests/vectors/later/l7/layer.json");
+    let error = parse_document(source).unwrap_err();
+    assert_eq!(error.field, "/kind");
+    assert_eq!(error.problem, Problem::Unsupported);
+}

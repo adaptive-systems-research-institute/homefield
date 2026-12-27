@@ -65,7 +65,7 @@ pub(super) struct Ceiling<'a> {
     highest: Level,
     action: Option<&'a str>,
     selectors: &'a Value,
-    scope: Option<&'a str>,
+    scope: Option<std::borrow::Cow<'a, str>>,
     threshold: Option<BigUint>,
 }
 
@@ -87,6 +87,10 @@ pub(super) fn inventory<'a>(inputs: &PolicyInputs<'a>, now: DateTime<Utc>) -> Ve
 
 fn source_rules<'a>(documents: impl IntoIterator<Item = &'a Document>) -> Vec<Ceiling<'a>> {
     let mut rules = Vec::new();
+    #[cfg(feature = "l7")]
+    let documents = documents.into_iter().collect::<Vec<_>>();
+    #[cfg(feature = "l7")]
+    let layers = crate::later::l7::Layers::new(documents.iter().copied());
     for document in documents {
         let value = document.value();
         let digest = document_hash(value).expect("effective document hash");
@@ -120,7 +124,7 @@ fn source_rules<'a>(documents: impl IntoIterator<Item = &'a Document>) -> Vec<Ce
                         level(&lock["highest"]),
                     );
                     rule.selectors = lock;
-                    rule.scope = lock["scope"].as_str();
+                    rule.scope = lock["scope"].as_str().map(Into::into);
                     rules.push(rule);
                 }
                 for (index, scope) in value["protected"]
@@ -137,7 +141,48 @@ fn source_rules<'a>(documents: impl IntoIterator<Item = &'a Document>) -> Vec<Ce
                         RuleKind::Protection,
                         Level::A1,
                     );
-                    rule.scope = Some(text);
+                    rule.scope = Some(text.into());
+                    rules.push(rule);
+                }
+            }
+            #[cfg(feature = "l7")]
+            Kind::Layer => {
+                use crate::later::l7;
+                let name = l7::id(document);
+                for (index, lock) in value["locks"]
+                    .as_array()
+                    .expect("layer locks")
+                    .iter()
+                    .enumerate()
+                {
+                    let mut rule = ceiling(
+                        format!("layer_lock:{}", l7::lock_id(name, lock)),
+                        format!("/locks/{index}"),
+                        lock,
+                        RuleKind::Lock,
+                        level(&lock["highest"]),
+                    );
+                    rule.selectors = lock;
+                    rule.scope = layers
+                        .scope(name, lock["scope"].as_str())
+                        .ok()
+                        .map(Into::into);
+                    rules.push(rule);
+                }
+                for (index, scope) in value["protected"]
+                    .as_array()
+                    .expect("layer protections")
+                    .iter()
+                    .enumerate()
+                {
+                    let mut rule = ceiling(
+                        l7::protection_id(name, text(scope)),
+                        format!("/protected/{index}"),
+                        scope,
+                        RuleKind::Protection,
+                        Level::A1,
+                    );
+                    rule.scope = layers.scope(name, Some(text(scope))).ok().map(Into::into);
                     rules.push(rule);
                 }
             }
@@ -179,7 +224,7 @@ fn source_rules<'a>(documents: impl IntoIterator<Item = &'a Document>) -> Vec<Ce
                         level(&lock["highest"]),
                     );
                     rule.selectors = lock;
-                    rule.scope = lock["scope"].as_str();
+                    rule.scope = lock["scope"].as_str().map(Into::into);
                     rules.push(rule);
                 } else if let Some(scope) = restriction["protected"].as_str() {
                     let mut rule = ceiling(
@@ -189,7 +234,7 @@ fn source_rules<'a>(documents: impl IntoIterator<Item = &'a Document>) -> Vec<Ce
                         RuleKind::Protection,
                         Level::A1,
                     );
-                    rule.scope = Some(scope);
+                    rule.scope = Some(scope.into());
                     rules.push(rule);
                 } else if let Some(limit) = restriction.get("rate_limit") {
                     let mut rule = ceiling(
@@ -384,7 +429,7 @@ fn check_rule(
     let conditions = ast["conditions"]
         .as_array()
         .ok_or("missing compiled conditions")?;
-    if let Some(scope) = rule.scope {
+    if let Some(scope) = rule.scope.as_deref() {
         let (source, _) = condition::analyze(scope)?;
         if conditions.len() != 2 || conditions[1] != source["conditions"][0] {
             return Err("compiled scope differs from its source".into());
@@ -400,6 +445,7 @@ fn check_rule(
 
     let scope = rule
         .scope
+        .as_deref()
         .map(|scope| policy.schema().compile(scope, ConditionUse::Precondition))
         .transpose()?;
     // A permit above every real level isolates this forbid. Other locks,

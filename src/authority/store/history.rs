@@ -19,12 +19,19 @@ use super::{invalid, text, timestamp};
 pub(super) struct PolicyDocument {
     pub(super) document: Document,
     pub(super) hash: String,
+    #[cfg(feature = "l7")]
+    pub(super) layer: Option<String>,
 }
 
 impl PolicyDocument {
     pub(super) fn new(document: Document) -> io::Result<Self> {
         let hash = document_hash(document.value()).map_err(invalid)?;
-        Ok(Self { document, hash })
+        Ok(Self {
+            document,
+            hash,
+            #[cfg(feature = "l7")]
+            layer: None,
+        })
     }
 
     fn id(&self) -> &str {
@@ -119,12 +126,29 @@ impl State {
         now: DateTime<Utc>,
     ) -> io::Result<Change> {
         let entry = PolicyDocument::new(document)?;
+        #[cfg(feature = "l7")]
+        let mut entry = entry;
         let document = &entry.document;
         if document.kind() == Kind::Grant {
             let signers = self
                 .signers
                 .as_ref()
                 .ok_or_else(|| invalid("no current signer list"))?;
+            #[cfg(feature = "l7")]
+            {
+                let layers = self.layers();
+                let signatures = layers
+                    .grant_signatures(document, signers)
+                    .map_err(invalid)?;
+                let needed = crate::authority::signatures::signatures_needed(self.defaults())
+                    .map_err(invalid)?;
+                entry.layer = signatures
+                    .select(needed)
+                    .and_then(|authority| authority.require())
+                    .map_err(invalid)?
+                    .map(str::to_owned);
+            }
+            #[cfg(not(feature = "l7"))]
             signers
                 .verify_rules(document, self.defaults())
                 .map_err(invalid)?;
@@ -164,6 +188,13 @@ impl State {
                     .verify_successor(document, self.defaults())
                     .map_err(invalid)?,
             ),
+            #[cfg(feature = "l7")]
+            (Some(prior), Kind::Layer) => {
+                self.layers()
+                    .authority(document, prior, self.defaults())
+                    .map_err(invalid)?;
+                None
+            }
             (Some(prior), _) => {
                 prior
                     .verify_rules(document, self.defaults())
@@ -257,6 +288,11 @@ impl State {
 
     pub(super) fn signer_document(&self) -> Option<&PolicyDocument> {
         self.version(Kind::Signers, "")
+    }
+
+    #[cfg(feature = "l7")]
+    pub(super) fn layers(&self) -> crate::later::l7::Layers<'_> {
+        crate::later::l7::Layers::new(self.versions.values().map(|entry| &entry.document))
     }
 
     pub(super) fn restrictions(&self) -> Vec<Restriction<'_>> {

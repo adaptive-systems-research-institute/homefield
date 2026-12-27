@@ -135,10 +135,15 @@ fn change(
                     invalid("the local installer supports only a local evidence ledger").into(),
                 );
             }
-            let policy_content = matches!(
+            #[allow(unused_mut)]
+            let mut policy_content = matches!(
                 document.kind(),
                 Kind::Defaults | Kind::ActionType | Kind::FindingClass | Kind::Property
             );
+            #[cfg(feature = "l7")]
+            {
+                policy_content |= document.kind() == Kind::Layer;
+            }
             if policy_content && authority.version(Kind::Signers, "").is_some() {
                 shadow::first_run(&installation, &mut authority, &schema, now)?;
             }
@@ -600,16 +605,9 @@ fn attach_signature(draft: &Path, signer: &OsStr, signature: &Path) -> CliResult
         return Ok(());
     }
     let draft = parse_document(&source)?;
-    if !matches!(
-        draft.kind(),
-        Kind::Signers
-            | Kind::Defaults
-            | Kind::ActionType
-            | Kind::FindingClass
-            | Kind::Property
-            | Kind::Grant
-            | Kind::Lift
-    ) {
+    if !crate::gate::compiler::versioned(draft.kind())
+        && !matches!(draft.kind(), Kind::Grant | Kind::Lift)
+    {
         return Err(invalid("expected a rules document or approval").into());
     }
     let signatures = value["signatures"]

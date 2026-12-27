@@ -33,9 +33,12 @@ pub enum Kind {
     Signers,
     Restriction,
     Lift,
+    #[cfg(feature = "l7")]
+    Layer,
 }
 
 impl Kind {
+    /// All core document kinds.
     pub const ALL: [Self; 14] = [
         Self::ActionType,
         Self::Grant,
@@ -69,6 +72,8 @@ impl Kind {
             Self::Signers => "signers",
             Self::Restriction => "restriction",
             Self::Lift => "lift",
+            #[cfg(feature = "l7")]
+            Self::Layer => "layer",
         }
     }
 }
@@ -83,6 +88,10 @@ impl FromStr for Kind {
     type Err = ();
 
     fn from_str(name: &str) -> Result<Self, Self::Err> {
+        #[cfg(feature = "l7")]
+        if name == "layer" {
+            return Ok(Self::Layer);
+        }
         Self::ALL
             .into_iter()
             .find(|kind| kind.as_str() == name)

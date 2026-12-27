@@ -634,7 +634,7 @@ fn lowering(id: &str, rule: &RuleOrigin) -> Value {
     let (kind, name) = split_rule_id(id);
     let highest = rule.level.as_str();
     match kind {
-        "lock" => json!({"lock": name, "highest": highest}),
+        "lock" | "layer_lock" => json!({"lock": name, "highest": highest}),
         "action_lock" => json!({"action_type_lock": name, "highest": highest}),
         "protected" => json!({"protected": rule.condition_label, "highest": highest}),
         "restriction" => json!({"restriction": name, "highest": highest}),

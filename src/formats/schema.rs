@@ -6,8 +6,22 @@ use serde_json::Map;
 use super::{FormatError, Kind, Problem, Value, child, scalars};
 
 static SCHEMA: LazyLock<Value> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../schemas/core/documents.schema.json"))
-        .expect("built-in Appendix A schema")
+    let core: Value =
+        serde_json::from_str(include_str!("../../schemas/core/documents.schema.json"))
+            .expect("built-in Appendix A schema");
+    #[cfg(feature = "l7")]
+    let core = {
+        let mut core = core;
+        core["$defs"]["layer"] =
+            serde_json::from_str(include_str!("../../schemas/later/l7/layer.schema.json"))
+                .expect("built-in L7 schema");
+        core["$defs"]["evidence_activated"]["properties"]["document"]["anyOf"]
+            .as_array_mut()
+            .expect("activated document kinds")
+            .push(serde_json::json!({"$ref": "#/$defs/layer"}));
+        core
+    };
+    core
 });
 
 #[derive(Clone, Copy)]
@@ -100,6 +114,9 @@ fn def(name: &str) -> &'static Value {
 
 fn resolve(schema: &Value) -> &Value {
     if let Some(reference) = schema["$ref"].as_str() {
+        let reference = reference
+            .strip_prefix("../../core/documents.schema.json")
+            .unwrap_or(reference);
         def(reference
             .strip_prefix("#/$defs/")
             .expect("local schema reference"))
@@ -419,6 +436,41 @@ fn validate_relationships(
                         "expected a fact name, found a reserved asset field",
                     ));
                 }
+            }
+        }
+        #[cfg(feature = "l7")]
+        Kind::Layer => {
+            let check = |loc: &str, value: &Value| {
+                super::condition::validate(value.as_str().expect("validated layer scope"))
+                    .map_err(|error| FormatError::invalid(kind, &format!("{path}/{loc}"), error))
+            };
+            check("scope", &object["scope"])?;
+            let mut locks = BTreeSet::new();
+            for (index, lock) in object["locks"]
+                .as_array()
+                .expect("validated layer locks")
+                .iter()
+                .enumerate()
+            {
+                let id = lock["id"].as_str().expect("validated layer lock ID");
+                if !locks.insert(id) {
+                    return Err(FormatError::invalid(
+                        kind,
+                        &format!("{path}/locks/{index}/id"),
+                        "duplicate layer lock ID",
+                    ));
+                }
+                if let Some(scope) = lock.get("scope") {
+                    check(&format!("locks/{index}/scope"), scope)?;
+                }
+            }
+            for (index, scope) in object["protected"]
+                .as_array()
+                .expect("validated layer protections")
+                .iter()
+                .enumerate()
+            {
+                check(&format!("protected/{index}"), scope)?;
             }
         }
         Kind::Asset if !matches!(mode, Mode::EstateObservation) => {
