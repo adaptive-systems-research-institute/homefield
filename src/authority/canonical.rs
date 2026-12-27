@@ -34,7 +34,7 @@ pub fn canonical_document(document: &Value) -> Result<String, CanonicalError> {
         .map(|(key, value)| (key.as_str(), value))
         .filter(|(key, _)| !matches!(*key, "state" | "signatures" | "signature"));
     let mut output = String::new();
-    write_object(&mut output, members)?;
+    write_object(&mut output, members, write_integer)?;
     Ok(output)
 }
 
@@ -51,7 +51,7 @@ pub fn canonical_request(request: &Value) -> Result<String, CanonicalError> {
         })
         .collect::<Result<Vec<_>, _>>()?;
     let mut output = String::new();
-    write_object(&mut output, members)?;
+    write_object(&mut output, members, write_integer)?;
     Ok(output)
 }
 
@@ -96,9 +96,34 @@ pub fn sha256(bytes: &[u8]) -> String {
     hash
 }
 
+#[cfg(feature = "l10")]
+pub(crate) fn canonical_json(value: &Value) -> Result<String, CanonicalError> {
+    let mut output = String::new();
+    write_value(&mut output, value, write_json_number)?;
+    Ok(output)
+}
+
+#[cfg(feature = "l10")]
+fn write_json_number(output: &mut String, number: &Number) -> Result<(), CanonicalError> {
+    let value = number
+        .as_f64()
+        .filter(|value| value.is_finite())
+        .ok_or(CanonicalError::UnrepresentableInteger)?;
+    let mut buffer = ryu_js::Buffer::new();
+    output.push_str(if value == 0.0 {
+        "0"
+    } else {
+        buffer.format_finite(value)
+    });
+    Ok(())
+}
+
+type NumberWriter = fn(&mut String, &Number) -> Result<(), CanonicalError>;
+
 fn write_object<'a>(
     output: &mut String,
     members: impl IntoIterator<Item = (&'a str, &'a Value)>,
+    number: NumberWriter,
 ) -> Result<(), CanonicalError> {
     let mut members: Vec<_> = members.into_iter().collect();
     // RFC 8785 compares the unescaped UTF-16 code units of property names.
@@ -110,7 +135,7 @@ fn write_object<'a>(
         }
         write_string(output, key);
         output.push(':');
-        write_value(output, value)?;
+        write_value(output, value, number)?;
     }
     output.push('}');
     Ok(())
@@ -121,11 +146,15 @@ fn write_string(output: &mut String, value: &str) {
         .push_str(&serde_json::to_string(value).expect("a Rust string is valid JSON string data"));
 }
 
-fn write_value(output: &mut String, value: &Value) -> Result<(), CanonicalError> {
+fn write_value(
+    output: &mut String,
+    value: &Value,
+    number: NumberWriter,
+) -> Result<(), CanonicalError> {
     match value {
         Value::Null => output.push_str("null"),
         Value::Bool(value) => output.push_str(if *value { "true" } else { "false" }),
-        Value::Number(number) => write_integer(output, number)?,
+        Value::Number(value) => number(output, value)?,
         Value::String(value) => write_string(output, value),
         Value::Array(values) => {
             output.push('[');
@@ -133,7 +162,7 @@ fn write_value(output: &mut String, value: &Value) -> Result<(), CanonicalError>
                 if index != 0 {
                     output.push(',');
                 }
-                write_value(output, value)?;
+                write_value(output, value, number)?;
             }
             output.push(']');
         }
@@ -141,6 +170,7 @@ fn write_value(output: &mut String, value: &Value) -> Result<(), CanonicalError>
             write_object(
                 output,
                 values.iter().map(|(key, value)| (key.as_str(), value)),
+                number,
             )?;
         }
     }

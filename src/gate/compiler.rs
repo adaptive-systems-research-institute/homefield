@@ -620,6 +620,10 @@ pub(crate) fn versioned(kind: Kind) -> bool {
     if kind == Kind::Layer {
         return true;
     }
+    #[cfg(feature = "l10")]
+    if kind == Kind::ToolPin {
+        return true;
+    }
     matches!(
         kind,
         Kind::Defaults | Kind::Signers | Kind::ActionType | Kind::FindingClass | Kind::Property

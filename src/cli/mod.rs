@@ -202,6 +202,8 @@ fn usage() -> ExitCode {
     );
     #[cfg(feature = "l8")]
     eprintln!("       homefield review-proposal <installation> <proposal-id> [--shadow]");
+    #[cfg(all(unix, feature = "l10"))]
+    eprintln!("       homefield tool-review <dir> <adapter-id> <tool>");
     #[cfg(unix)]
     eprintln!(
         "       homefield mcp-serve <installation> <socket> [--shadow <harness>]\n       \

@@ -759,3 +759,7 @@ fn refusal_profile_target_pause_and_claim_failure_prevent_handoff() {
     );
     assert_eq!(adapter.calls, 0);
 }
+
+#[cfg(feature = "l10")]
+#[path = "dispatch/tool_pins.rs"]
+mod tool_pins;
