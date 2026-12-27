@@ -523,6 +523,10 @@ pub(crate) fn compile_projection<'schema, const SHADOW: bool>(
 }
 
 pub(crate) fn versioned(kind: Kind) -> bool {
+    #[cfg(feature = "l1")]
+    if kind == Kind::Promotion {
+        return true;
+    }
     #[cfg(feature = "l7")]
     if kind == Kind::Layer {
         return true;

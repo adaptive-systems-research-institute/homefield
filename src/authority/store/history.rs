@@ -129,6 +129,8 @@ impl State {
         #[cfg(feature = "l7")]
         let mut entry = entry;
         let document = &entry.document;
+        #[cfg(feature = "l1")]
+        self.validate_promotion_binding(&entry, now)?;
         if document.kind() == Kind::Grant {
             let signers = self
                 .signers

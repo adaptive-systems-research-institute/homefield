@@ -19,6 +19,13 @@ use std::{fmt, str::FromStr};
 
 pub use serde_json::Value;
 
+pub(crate) fn supported_additions() -> &'static [&'static str] {
+    &[
+        #[cfg(feature = "l1")]
+        "L1",
+    ]
+}
+
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Kind {
     ActionType,
@@ -39,6 +46,8 @@ pub enum Kind {
     Lift,
     #[cfg(feature = "l7")]
     Layer,
+    #[cfg(feature = "l1")]
+    Promotion,
 }
 
 impl Kind {
@@ -80,6 +89,8 @@ impl Kind {
             Self::Lift => "lift",
             #[cfg(feature = "l7")]
             Self::Layer => "layer",
+            #[cfg(feature = "l1")]
+            Self::Promotion => "promotion",
         }
     }
 }
@@ -97,6 +108,10 @@ impl FromStr for Kind {
         #[cfg(feature = "l7")]
         if name == "layer" {
             return Ok(Self::Layer);
+        }
+        #[cfg(feature = "l1")]
+        if name == "promotion" {
+            return Ok(Self::Promotion);
         }
         #[cfg(feature = "l8")]
         if name == "grant_proposal" {
