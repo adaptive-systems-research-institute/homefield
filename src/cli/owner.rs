@@ -337,10 +337,10 @@ fn decide(root: &Path, request: &Path, active: bool) -> CliResult<()> {
     let schema = first_estate::fact_schema()?;
     let now = now();
     let estate = installation.estate()?;
+    let findings = cfg!(feature = "l9").then(|| Findings::view(root, false));
     let evidence = if active {
         let policy = authority.compile_current(&schema, now);
         let request = request_source(request, policy.is_err())?;
-        let findings = cfg!(feature = "l9").then(|| Findings::view(root, false));
         record_decision(
             &mut authority,
             policy,
@@ -366,7 +366,7 @@ fn decide(root: &Path, request: &Path, active: bool) -> CliResult<()> {
             RequestInput::Yaml(&request),
             DecisionPass::First,
             now,
-            None,
+            findings.as_ref(),
         )?
     };
     print_json(evidence.value());
