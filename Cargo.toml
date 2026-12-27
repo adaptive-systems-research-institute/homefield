@@ -10,6 +10,8 @@ exclude = ["experiments/cedar-probe"]
 
 [features]
 l5 = []
+l8 = []
+l11 = []
 
 [[bin]]
 name = "homefield"
