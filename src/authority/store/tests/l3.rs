@@ -180,6 +180,58 @@ fn l3_execution_reloads_the_required_facts_and_enforces_freshness() {
     }
 }
 
+#[cfg(all(feature = "l3", feature = "l4"))]
+#[test]
+fn schedule_and_authenticated_origin_must_both_match() {
+    use crate::later::l4::Origin;
+
+    let fixture = Fixture::new();
+    let mut store = fixture.ready(1);
+    let mut defaults = store.version(Kind::Defaults, "").unwrap().value().clone();
+    defaults["replaces"] = json!(hash(&defaults));
+    defaults["working_hours"] = hours();
+    defaults["working_hours"]["to"] = json!("15:32");
+    store
+        .activate_version(&fixture.schema, &sign(defaults, &[(OWNER, 1)]), at(1), &[])
+        .unwrap();
+
+    let mut grant = grant("scheduled", &[OWNER], 300);
+    grant["conditions"] = json!(["working_hours"]);
+    grant["origins"] = json!(["person_started"]);
+    store
+        .submit_grant(
+            &fixture.schema,
+            &sign(grant, &[(OWNER, 1)]),
+            None,
+            at(1),
+            &[],
+        )
+        .unwrap();
+
+    for (seconds, origin, expected) in [
+        (50, Some(Origin::PersonStarted), "A3"),
+        (50, Some(Origin::UnattendedAgent), "A1"),
+        (50, None, "A1"),
+        (51, Some(Origin::PersonStarted), "A1"),
+        (51, Some(Origin::UnattendedAgent), "A1"),
+    ] {
+        let result = fixture
+            .decide(
+                &mut store,
+                at(seconds),
+                RequestInput::bind(fixture.request.value(), origin),
+                false,
+                None,
+            )
+            .unwrap();
+        assert_eq!(
+            result.value()["document"]["autonomy"],
+            expected,
+            "seconds={seconds}, origin={origin:?}"
+        );
+    }
+}
+
 #[cfg(not(feature = "l3"))]
 #[test]
 fn disabled_l3_retains_signed_history_and_applies_b6_by_kind() {

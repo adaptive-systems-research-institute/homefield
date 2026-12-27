@@ -10,3 +10,8 @@ Run `homefield validate path/to/document.yaml` or pass `-` to read standard inpu
 Homefield checks YAML syntax and its restricted data model before applying the schema. Its `adf-*` format checks cover B.5 names, UTC times and durations, SHA-256 values, and OpenSSH key and signature structure. Validation also checks field relationships such as event and approval agreement, duplicate and reserved asset facts, and catalog argument values against the selected action type. For external JSON Schema consumers, custom formats are annotations unless the validator registers them.
 
 Validation is local to the supplied documents. Signature verification, version continuity, issuing unique decision IDs, and gate policy ordering require context from their respective callers.
+
+With the `l4` Cargo feature, Homefield extends the core definitions for requests,
+decisions and grants with [the L4 fields](../later/l4/fields.schema.json).
+A nested decision in evidence uses the same extended definition. The core schema
+describes the build with every Later item absent.
