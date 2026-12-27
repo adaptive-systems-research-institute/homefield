@@ -20,6 +20,8 @@ use super::*;
 mod deadlines;
 mod l12;
 mod l3;
+#[cfg(feature = "l7")]
+mod layers;
 #[cfg(feature = "l1")]
 mod promotions;
 #[cfg(feature = "l2")]
