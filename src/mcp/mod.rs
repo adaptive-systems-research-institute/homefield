@@ -367,8 +367,8 @@ impl State {
         } else {
             None
         };
-        // The transport only adds identity and translates references it already
-        // issued. Policy, document validation and fact lookup belong to the gate.
+        // Translate references already issued to this session. Policy and
+        // request validation belong to the gate.
         let unexpected = arguments.keys().any(|key| {
             !matches!(
                 key.as_str(),
@@ -412,23 +412,50 @@ impl State {
             rechecks: &BTreeMap::new(),
         };
         let read_snapshot = || {
-            readings
+            let snapshot = readings
                 .get_or_init(|| {
                     self.estate
                         .snapshot_at(now)
                         .map(|entry| entry.map(|(_, snapshot)| snapshot))
-                        .map_err(|_| {
-                            FormatError::new(
+                        .or_else(|error| {
+                            if crate::estate::store::unsupported_asset(&error) {
+                                // B.6 treats an unsupported document as unreadable.
+                                return Ok(None);
+                            }
+                            Err(FormatError::new(
                                 Some(Kind::Asset),
                                 "",
                                 Problem::Invalid,
                                 "estate snapshot unreadable",
-                            )
+                            ))
                         })
                 })
                 .as_ref()
                 .map(Option::as_ref)
-                .map_err(Clone::clone)
+                .map_err(Clone::clone)?;
+            #[cfg(feature = "l11")]
+            if let Some(snapshot) = snapshot {
+                let is_decoy = |value: &Value| {
+                    value
+                        .as_str()
+                        .is_some_and(|target| snapshot.is_decoy_target(target, now))
+                };
+                if is_decoy(&request["target"])
+                    || request["arguments"]
+                        .as_object()
+                        .is_some_and(|arguments| arguments.values().any(is_decoy))
+                {
+                    // The routine planner's estate view excludes these
+                    // targets. B.3 loads that view after policy and pause.
+                    return Err(FormatError::new(
+                        Some(Kind::Asset),
+                        "",
+                        Problem::Invalid,
+                        "asset is excluded from routine work",
+                    ));
+                }
+            }
+            Ok(snapshot)
         };
         let read_finding = |id: &str| {
             let entry = citations
