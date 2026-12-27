@@ -14,6 +14,7 @@ pub mod harden;
     feature = "l4",
     feature = "l5",
     feature = "l6",
+    feature = "l7",
     feature = "l8",
     feature = "l11",
     feature = "l12"
