@@ -103,6 +103,11 @@ DISABLED = {
     "l11": ("disabled_l11_recovers_signed_history_and_refuses_unreadable_catalog",),
     "l12": ("core_only_reopens_history_but_ignores_the_l12_grant",),
 }
+CORE_TEST_TARGETS = (
+    "combined", "conditions", "conformance", "core_acceptance", "gate",
+    "install", "reach", "read_only", "signatures",
+    "l1_schema", "l8", "l10", "l11",
+)
 
 
 def configurations():
@@ -175,8 +180,17 @@ def test_configuration(cargo, target, log, features, core_tests):
     # Exercise the full workspace at both endpoints. In the other builds,
     # execute the fixed coverage inventory plus the applicable Later suites.
     filters = []
+    targets = []
     if features and features != ITEMS:
         filters = sorted(set(core_tests) | set(expected_tests(features)))
+        selected = list(CORE_TEST_TARGETS)
+        if "l4" in features or "l8" in features:
+            selected.append("mcp")
+        if "l9" in features:
+            selected.append("dispositions")
+        if "l12" in features:
+            selected.append("translation")
+        targets = ["--lib", *(arg for name in selected for arg in ("--test", name))]
     env = os.environ | {
         "CARGO_TARGET_DIR": str(target),
         "CARGO_INCREMENTAL": "0",
@@ -186,7 +200,7 @@ def test_configuration(cargo, target, log, features, core_tests):
     }
     with log.open("w") as output:
         process = subprocess.run(
-            [cargo, "test", "--locked", "--workspace", "--jobs", "4", *flags,
+            [cargo, "test", "--locked", "--workspace", "--jobs", "4", *flags, *targets,
              "--", "--test-threads=2", *filters],
             cwd=ROOT, env=env, stdout=output, stderr=subprocess.STDOUT,
         )
@@ -203,6 +217,31 @@ def test_configuration(cargo, target, log, features, core_tests):
     )
 
 
+def run_matrix(cargo, target, logs, rows):
+    core_tests = subprocess.check_output(
+        [*CORE_COVERAGE, "--list-tests"], cwd=ROOT, text=True
+    ).splitlines()
+
+    for name, features in rows:
+        log = logs / f"{name}.log"
+        print(f"Running {name} ({log})", flush=True)
+        try:
+            test_configuration(cargo, target, log, features, core_tests)
+        except (subprocess.CalledProcessError, ValueError) as error:
+            raise SystemExit(f"{name} failed ({log})\n{error}") from error
+        suites = " ".join(
+            f"{item.upper()}={len(suite)}" for item, suite in zip(ITEMS, SUITES, strict=True)
+            if item in features
+        )
+        additions = ",".join(item.upper() for item in features)
+        answers = 11 + ("l10" in features)
+        print(
+            f"{name}: supported_additions=[{additions}] B.4={answers}/{answers}"
+            f" Later tests [{suites}]",
+            flush=True,
+        )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--logs", required=True, type=Path, help="new directory for evidence logs")
@@ -210,30 +249,10 @@ def main():
     arguments = parser.parse_args()
     logs = arguments.logs.resolve()
     logs.mkdir(parents=True, exist_ok=False)
-    core_tests = subprocess.check_output(
-        [*CORE_COVERAGE, "--list-tests"], cwd=ROOT, text=True
-    ).splitlines()
     scratch = ROOT / "target"
     scratch.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="feature-matrix-", dir=scratch) as target:
-        for name, features in configurations():
-            log = logs / f"{name}.log"
-            print(f"Running {name} ({log})", flush=True)
-            try:
-                test_configuration(arguments.cargo, target, log, features, core_tests)
-            except (subprocess.CalledProcessError, ValueError) as error:
-                raise SystemExit(f"{name} failed ({log})\n{error}") from error
-            suites = " ".join(
-                f"{item.upper()}={len(suite)}" for item, suite in zip(ITEMS, SUITES, strict=True)
-                if item in features
-            )
-            additions = ",".join(item.upper() for item in features)
-            answers = 11 + ("l10" in features)
-            print(
-                f"{name}: supported_additions=[{additions}] B.4={answers}/{answers}"
-                f" Later tests [{suites}]",
-                flush=True,
-            )
+        run_matrix(arguments.cargo, target, logs, configurations())
 
 
 if __name__ == "__main__":
