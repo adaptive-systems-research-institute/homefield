@@ -1,0 +1,69 @@
+- kind: action_type
+  spec: adf/0.1
+  id: remove_decoy
+  verb: remove
+  target: service
+  arguments: {}
+  function: deceive
+  technique: Decoy File
+  preconditions: [resource.decoy_removable]
+  effect: Remove the managed marker from its owned local slot.
+  changes_state: true
+  reversibility:
+    restore: none
+    persistence: until_undone
+    undo: null
+    undo_effort: procedure
+    undo_window: none
+    tested_on: []
+  preparation: []
+  disruption: none
+  destroys_value: false
+  no_value_for: []
+  loss_while_in_force: None.
+  residue: [evidence]
+  reach: target
+  reach_count: null
+  verification: '!resource.decoy_present'
+  unverifiable: null
+  lease: none
+  rate_limit: 12
+  fallback: null
+  on_adf_failure: hold
+  replaces: null
+  signatures: []
+
+- kind: action_type
+  spec: adf/0.1
+  id: place_decoy
+  verb: place
+  target: service
+  arguments: {}
+  function: deceive
+  technique: Decoy File
+  preconditions: [resource.decoy_ready]
+  effect: Expose the fixed inert marker in its registered local workflow slot.
+  changes_state: true
+  reversibility:
+    restore: exact
+    persistence: until_undone
+    undo: remove_decoy
+    undo_effort: automatic
+    undo_window: 30s
+    tested_on: [service]
+  preparation: []
+  disruption: none
+  destroys_value: false
+  no_value_for: []
+  loss_while_in_force: None.
+  residue: [evidence]
+  reach: target
+  reach_count: null
+  verification: resource.decoy_present
+  unverifiable: null
+  lease: 30s
+  rate_limit: 12
+  fallback: null
+  on_adf_failure: hold
+  replaces: null
+  signatures: []
