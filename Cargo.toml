@@ -10,6 +10,8 @@ exclude = ["experiments/cedar-probe"]
 
 [features]
 l3 = ["dep:chrono-tz"]
+l8 = []
+l11 = []
 
 [[bin]]
 name = "homefield"

@@ -79,7 +79,7 @@ pub(super) fn first_run(
         .map_err(|error| invalid(error.reason()))?;
     let target = snapshot
         .iter()
-        .flat_map(|snapshot| snapshot.assets(now))
+        .flat_map(|snapshot| snapshot.routine_assets(now))
         .find(|asset| asset.id().starts_with("service:") && asset.is_fresh())
         .map_or("service:first-run", |asset| asset.id());
     properties::preview(policy.catalog(), schema, &snapshot, INVENTORY_SOURCE, now)?;

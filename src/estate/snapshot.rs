@@ -139,6 +139,31 @@ impl Snapshot {
             .filter_map(move |id| self.asset(id, now))
     }
 
+    /// The inventory for routine first-party work. Policy and sensing can
+    /// still resolve decoys through the complete snapshot.
+    pub fn routine_assets(&self, now: DateTime<Utc>) -> impl Iterator<Item = Asset<'_>> {
+        self.assets(now).filter(|asset| !asset.is_decoy())
+    }
+
+    #[cfg(all(unix, feature = "l11"))]
+    pub(crate) fn is_decoy_target(&self, target: &str, now: DateTime<Utc>) -> bool {
+        if self.asset(target, now).is_some_and(Asset::is_decoy) {
+            return true;
+        }
+        let address = target.strip_prefix("ip_address:").unwrap_or(target);
+        let Ok(address) = address.parse::<IpAddr>() else {
+            return false;
+        };
+        // Cover alternate address spellings and ambiguous address records.
+        self.assets(now).any(|asset| {
+            asset.is_decoy()
+                && asset.record()["address"]
+                    .as_str()
+                    .and_then(|text| text.parse().ok())
+                    == Some(address)
+        })
+    }
+
     /// Query a fresh owner, type or criticality, or membership in tags,
     /// reachable_by, identities or privileges. JSON null selects explicitly
     /// unknown criticality while that field's record is still fresh.
@@ -297,6 +322,11 @@ impl<'a> Asset<'a> {
     /// Identity remains available even after the record expires.
     pub fn id(self) -> &'a str {
         self.record["id"].as_str().expect("validated ID")
+    }
+
+    /// Even a stale or nonconforming marked record excludes routine visits.
+    pub fn is_decoy(self) -> bool {
+        cfg!(feature = "l11") && self.record["decoy"] == true
     }
 
     pub fn is_fresh(self) -> bool {
