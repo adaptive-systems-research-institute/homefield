@@ -37,6 +37,53 @@ impl DecisionId {
 pub enum RequestInput<'a> {
     Yaml(&'a str),
     Decoded(&'a Value),
+    #[cfg(feature = "l4")]
+    Bound(crate::later::l4::BoundRequest<'a>),
+}
+
+impl<'a> RequestInput<'a> {
+    pub(crate) fn decoded(&self) -> Option<&'a Value> {
+        match self {
+            Self::Yaml(_) => None,
+            Self::Decoded(request) => Some(request),
+            #[cfg(feature = "l4")]
+            Self::Bound(bound) => Some(bound.document),
+        }
+    }
+
+    pub(crate) fn decode(&self) -> Result<Value, FormatError> {
+        match self {
+            Self::Yaml(source) => decode_signing_draft(source),
+            _ => Ok(self.decoded().expect("decoded request input").clone()),
+        }
+    }
+
+    #[cfg(feature = "l4")]
+    pub(crate) fn bind(request: &'a Value, origin: Option<crate::later::l4::Origin>) -> Self {
+        match origin {
+            Some(origin) => Self::Bound(crate::later::l4::BoundRequest {
+                document: request,
+                origin,
+            }),
+            None => Self::Decoded(request),
+        }
+    }
+
+    /// Only use the origin from a decision in verified history.
+    pub(crate) fn from_record(request: &'a Value, _decision: &Value) -> Self {
+        #[cfg(feature = "l4")]
+        return Self::bind(request, crate::later::l4::Origin::read(_decision));
+        #[cfg(not(feature = "l4"))]
+        Self::Decoded(request)
+    }
+
+    #[cfg(feature = "l4")]
+    pub(crate) fn origin(&self) -> Option<crate::later::l4::Origin> {
+        match self {
+            Self::Bound(bound) => Some(bound.origin),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -216,10 +263,7 @@ fn decide_pass<'a, const SHADOW: bool>(
     let policy = input.checked_policy();
     // From here the request can be decoded for the evidence projection. A
     // failed policy read still takes precedence over any request failure.
-    let decoded = match input.request {
-        RequestInput::Yaml(source) => decode_signing_draft(source),
-        RequestInput::Decoded(value) => Ok(value.clone()),
-    };
+    let decoded = input.request.decode();
     let request = decoded.as_ref().unwrap_or(&Value::Null);
     let mut decision = json!({
         "kind": "decision",
@@ -247,6 +291,12 @@ fn decide_pass<'a, const SHADOW: bool>(
         "policy_digest": null,
         "compiled_digest": null,
         "reasons": []
+    });
+    #[cfg(feature = "l4")]
+    let decoded = decoded.and_then(|mut request| {
+        crate::later::l4::bind(&mut request, input.request.origin())?;
+        crate::later::l4::project(&request, &mut decision);
+        Ok(request)
     });
     let result = match policy {
         Err(reason) => Err(Refusal::PolicyUnreadable.with(reason)),
@@ -343,7 +393,17 @@ fn evaluate<'a, const SHADOW: bool>(
     let responses = candidates
         .iter()
         .map(|(level, request)| (*level, policy.authorize(&target_facts, request)));
-    let level = evidence.collect(policy.rule_index(), &target_facts, responses);
+    let allowed = evidence.collect(policy.rule_index(), &target_facts, responses);
+    #[cfg(feature = "l3")]
+    evidence.check_time_conditions(
+        policy.rule_index(),
+        crate::later::l3::Schedule {
+            now,
+            working_hours: policy.working_hours.as_ref(),
+            estate,
+        },
+    );
+    let level = allowed.map(|allowed| evidence.level(policy.rule_index(), &allowed));
     let has_rate_limit = policy.has_rate_limit(action_id);
     let (mut errors, diagnostic_notes) = evidence.errors(policy.rule_index());
     if has_rate_limit && runtime.hourly_count.is_none() {
@@ -471,6 +531,8 @@ pub(crate) fn rule_inputs<'a, const SHADOW: bool>(
             band: regret.predicate.band(),
             strength,
             reach_known: reach.count().is_some(),
+            #[cfg(feature = "l4")]
+            origin: crate::later::l4::Origin::read(request.value()),
             hourly_count: runtime.hourly_count,
         },
         computed,
@@ -521,7 +583,7 @@ impl RuleEvidence {
         index: &BTreeMap<String, RuleOrigin>,
         target: &FactSnapshot<'_>,
         responses: impl IntoIterator<Item = (i64, Response)>,
-    ) -> Result<Level, String> {
+    ) -> Result<BTreeSet<i64>, String> {
         let mut allowed = BTreeSet::new();
         let mut unidentified = BTreeSet::new();
         for (level, response) in responses {
@@ -553,7 +615,29 @@ impl RuleEvidence {
                 unidentified.into_iter().collect::<Vec<_>>().join(", ")
             ));
         }
-        Ok([Level::A3, Level::A2, Level::A1]
+        Ok(allowed)
+    }
+
+    #[cfg(feature = "l3")]
+    fn check_time_conditions(
+        &mut self,
+        index: &BTreeMap<String, RuleOrigin>,
+        schedule: crate::later::l3::Schedule<'_>,
+    ) {
+        self.matched
+            .retain(|id| match schedule.matches(&index[id].time_conditions) {
+                Ok(holds) => holds,
+                Err(failure) => {
+                    self.failed.entry(id.clone()).or_insert(failure);
+                    false
+                }
+            });
+    }
+
+    fn level(&self, index: &BTreeMap<String, RuleOrigin>, allowed: &BTreeSet<i64>) -> Level {
+        // Cedar establishes the upper bound. Each surviving level also needs
+        // support from a matched raise after applying B.6 and optional tests.
+        [Level::A3, Level::A2, Level::A1]
             .into_iter()
             .find(|&level| {
                 allowed.contains(&(level as i64))
@@ -570,7 +654,7 @@ impl RuleEvidence {
                         }
                     })
             })
-            .unwrap_or(Level::A0))
+            .unwrap_or(Level::A0)
     }
 
     fn rules(&self, index: &BTreeMap<String, RuleOrigin>) -> (Vec<Value>, Vec<Value>) {
@@ -723,6 +807,8 @@ mod tests {
         let index = BTreeMap::from([(
             "default:low:single".into(),
             RuleOrigin {
+                #[cfg(feature = "l3")]
+                time_conditions: Vec::new(),
                 document_hash: String::new(),
                 kind: RuleKind::Default,
                 level: Level::A3,

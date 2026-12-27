@@ -19,6 +19,15 @@ use std::{fmt, str::FromStr};
 
 pub use serde_json::Value;
 
+pub(crate) fn supported_additions() -> &'static [&'static str] {
+    &[
+        #[cfg(feature = "l1")]
+        "L1",
+        #[cfg(feature = "l3")]
+        "L3",
+    ]
+}
+
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Kind {
     ActionType,
@@ -37,6 +46,8 @@ pub enum Kind {
     Signers,
     Restriction,
     Lift,
+    #[cfg(feature = "l1")]
+    Promotion,
 }
 
 impl Kind {
@@ -76,6 +87,8 @@ impl Kind {
             Self::Signers => "signers",
             Self::Restriction => "restriction",
             Self::Lift => "lift",
+            #[cfg(feature = "l1")]
+            Self::Promotion => "promotion",
         }
     }
 }
@@ -90,6 +103,10 @@ impl FromStr for Kind {
     type Err = ();
 
     fn from_str(name: &str) -> Result<Self, Self::Err> {
+        #[cfg(feature = "l1")]
+        if name == "promotion" {
+            return Ok(Self::Promotion);
+        }
         #[cfg(feature = "l8")]
         if name == "grant_proposal" {
             return Ok(Self::GrantProposal);
@@ -165,6 +182,15 @@ impl Document {
         let kind =
             schema::validate_document(&value, Some(expected), "", schema::Mode::Operational)?;
         Ok(Self { kind, value })
+    }
+
+    pub(crate) fn from_recorded(value: Value, expected: Kind) -> Result<Self, FormatError> {
+        let kind = schema::validate_document(&value, Some(expected), "", schema::Mode::Recorded)?;
+        Ok(Self { kind, value })
+    }
+
+    pub(crate) fn supported_policy_fields(&self) -> bool {
+        schema::supported_policy_fields(self.kind, &self.value)
     }
 
     pub fn kind(&self) -> Kind {

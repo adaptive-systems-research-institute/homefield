@@ -97,6 +97,8 @@ pub struct RuleOrigin {
     /// The level granted or the ceiling. For NoEndAtExpiry, the excluded level.
     pub level: Level,
     pub(super) condition_label: Option<String>,
+    #[cfg(feature = "l3")]
+    pub(super) time_conditions: Vec<crate::later::l3::Condition>,
 }
 
 impl RuleOrigin {
@@ -111,6 +113,8 @@ pub struct CompiledPolicy<'schema, const SHADOW: bool = false> {
     pub(super) facts: &'schema FactSchema,
     pub(super) catalog: Catalog,
     pub(super) defaults: Option<Document>,
+    #[cfg(feature = "l3")]
+    pub(super) working_hours: Option<crate::later::l3::WorkingHours>,
     pub(super) decided: DateTime<Utc>,
     policies: PolicySet,
     index: BTreeMap<String, RuleOrigin>,
@@ -133,6 +137,8 @@ pub struct PolicyFacts<'a> {
     pub band: Band,
     pub strength: Strength,
     pub reach_known: bool,
+    #[cfg(feature = "l4")]
+    pub origin: Option<crate::later::l4::Origin>,
     /// Count for this action type from the appropriate live or shadow ledger.
     pub hourly_count: Option<u64>,
 }
@@ -223,17 +229,23 @@ impl<const SHADOW: bool> CompiledPolicy<'_, SHADOW> {
                 .then_some(id)
             })
             .collect();
-        self.facts.policy_request(
-            requester,
-            json!({
-                "level": level,
-                "action_type": facts.action_type,
-                "band": facts.band as i64,
-                "strength": facts.strength as i64,
-                "reach_known": facts.reach_known,
-                "reached_limits": reached,
-            }),
-        )
+        let context = json!({
+            "level": level,
+            "action_type": facts.action_type,
+            "band": facts.band as i64,
+            "strength": facts.strength as i64,
+            "reach_known": facts.reach_known,
+            "reached_limits": reached,
+        });
+        #[cfg(feature = "l4")]
+        let context = {
+            let mut context = context;
+            if let Some(origin) = facts.origin {
+                context["origin"] = json!(origin.as_str());
+            }
+            context
+        };
+        self.facts.policy_request(requester, context)
     }
 
     pub(super) fn authorize(&self, target: &FactSnapshot<'_>, request: &Request) -> Response {
@@ -469,6 +481,10 @@ pub(crate) fn compile_projection<'schema, const SHADOW: bool>(
 }
 
 pub(crate) fn versioned(kind: Kind) -> bool {
+    #[cfg(feature = "l1")]
+    if kind == Kind::Promotion {
+        return true;
+    }
     matches!(
         kind,
         Kind::Defaults | Kind::Signers | Kind::ActionType | Kind::FindingClass | Kind::Property
@@ -594,9 +610,11 @@ impl<'schema> Rules<'schema> {
                     },
                     |name| format!("context.strength >= {}", strength(name) as i64),
                 );
+                #[cfg(feature = "l4")]
+                let strength = strength + &crate::later::l4::grant_selector(value);
                 self.rule(
                     format!("grant:{}", string(&value["id"])),
-                    origin(&hash, RuleKind::Grant, level),
+                    grant_origin(&hash, level, value),
                     format!(
                         "context.level <= {} && context.reach_known && {} && context.band <= {} && {strength}",
                         level as i64, action_selector(&value["action_types"]), band as i64
@@ -817,6 +835,13 @@ impl<'schema> Rules<'schema> {
         Ok(CompiledPolicy {
             facts: self.facts,
             catalog,
+            #[cfg(feature = "l3")]
+            working_hours: defaults
+                .as_ref()
+                .and_then(|document| document.value().get("working_hours"))
+                .map(|hours| {
+                    crate::later::l3::WorkingHours::parse(hours).expect("validated working hours")
+                }),
             defaults,
             decided,
             policies,
@@ -840,6 +865,16 @@ fn origin(hash: &str, kind: RuleKind, level: Level) -> RuleOrigin {
         kind,
         level,
         condition_label: None,
+        #[cfg(feature = "l3")]
+        time_conditions: Vec::new(),
+    }
+}
+
+fn grant_origin(hash: &str, level: Level, _grant: &Value) -> RuleOrigin {
+    RuleOrigin {
+        #[cfg(feature = "l3")]
+        time_conditions: crate::later::l3::Condition::from_grant(_grant),
+        ..origin(hash, RuleKind::Grant, level)
     }
 }
 

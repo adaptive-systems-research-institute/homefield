@@ -80,7 +80,7 @@ impl State {
                 .parse()
                 .map_err(|()| invalid("unknown policy kind"))?;
             let document =
-                Document::from_value(value["document"].clone(), kind).map_err(invalid)?;
+                Document::from_recorded(value["document"].clone(), kind).map_err(invalid)?;
             let change = match event {
                 "activated" => state.activation(document, installer, key, recorded)?,
                 "restricted" => {
@@ -120,6 +120,8 @@ impl State {
     ) -> io::Result<Change> {
         let entry = PolicyDocument::new(document)?;
         let document = &entry.document;
+        #[cfg(feature = "l1")]
+        self.validate_promotion_binding(&entry, now)?;
         if document.kind() == Kind::Grant {
             let signers = self
                 .signers

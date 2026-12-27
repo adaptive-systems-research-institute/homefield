@@ -13,6 +13,45 @@ In the private installation root, put a separately generated reference key and t
 | `reference_key` | The 64-character hexadecimal key used for opaque references |
 | `principals` | An array of objects with `role` (`reader` or `planner`), `identity` (`agent:…`), numeric Unix `uid`, and `token_digest` (`sha256:…`) |
 
+## L4 request origin
+
+Build with `--no-default-features --features l4` to enable origin restrictions.
+In `mcp.json`, a planner registration may include `origin`. The server uses
+the value from the registration selected by the peer UID and token check.
+The same registration supplies the requester ID. Tool arguments that supply
+either field are refused.
+
+| Origin | Credential custody |
+| --- | --- |
+| `person_started` | A launcher controlled by an operator supplies a session credential when a person starts the run. |
+| `unattended_agent` | The scheduled or continuously running harness holds its own credential. |
+| `operator_playbook` | The operator's playbook runner holds its own credential. |
+| `rule` | The deterministic rule runner holds its own credential. |
+
+Use a separate principal and token for each initiating path. Keep credentials
+for person-started runs and operator playbooks out of unattended harness
+accounts. If the launcher cannot attest how a run started through credential
+custody, omit origin from its registration. A bare CLI request file also
+carries no verified origin. Both can use unfiltered grants. Approval still
+requires a valid signature from an eligible person.
+
+A grant with `origins` applies only to the listed origins. An empty list
+matches none. The signed decision carries the verified origin. The request
+hash continues to cover action type, target, arguments and findings. Approval
+replay, an approval-deadline fallback and dispatch rechecks use the initiating
+origin from the recorded decision.
+
+L4 represents the distinction between a model draft and an operator playbook
+in aegis, and between agent requests and deterministic containment rules in
+kodeblue. [aegis comparison](../../tools/translators/aegis/README.md) ·
+[kodeblue comparison](../../tools/translators/kodeblue/README.md)
+
+Vigil's person-started write check uses the person's live role and an approval
+for the exact call. An unattended proposal that qualifies for release faces
+a separate execution check. Homefield rechecks the current gate policy against
+the recorded origin at dispatch. The grant's origin mask only selects which
+requests the grant covers. [Vigil comparison](../../tools/translators/vigil/README.md)
+
 ## Tool permissions
 
 | Tool | Reader | Planner | Input and result |
