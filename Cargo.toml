@@ -8,12 +8,13 @@ autobins = false
 [workspace]
 exclude = ["experiments/cedar-probe"]
 
+[features]
+l7 = []
+l11 = []
+
 [[bin]]
 name = "homefield"
 path = "src/main.rs"
-
-[features]
-l7 = []
 
 [dependencies]
 base64 = "0.23"
