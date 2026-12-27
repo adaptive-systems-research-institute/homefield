@@ -1,0 +1,12 @@
+{
+  "name": "repair_fixture",
+  "description": "Set the synthetic maintenance flag.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "state": {"enum": ["disabled", "enabled"]},
+      "signature": {"type": "string"},
+      "signatures": {"type": "array"}
+    }
+  }
+}

@@ -4,6 +4,8 @@ mod history;
 #[cfg(feature = "l1")]
 mod l1;
 mod storage;
+#[cfg(feature = "l10")]
+mod tool_pins;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -98,6 +100,8 @@ pub struct PolicyRequest<'a> {
 pub struct AuthorityStore {
     ledger: Ledger<'static>,
     files: Storage,
+    #[cfg(feature = "l10")]
+    tool_states: crate::later::l10::ToolStates,
     state: State,
     installer: String,
     components: BTreeSet<String>,
@@ -127,6 +131,8 @@ impl AuthorityStore {
         Ok(Self {
             ledger,
             files,
+            #[cfg(feature = "l10")]
+            tool_states: crate::later::l10::ToolStates::open(root)?,
             state,
             installer: installer.into(),
             components: components.into_iter().collect(),
@@ -262,6 +268,10 @@ impl AuthorityStore {
         let now = policy_time(now);
         #[cfg(feature = "l1")]
         self.recheck_promotions(now)?;
+        #[cfg(feature = "l10")]
+        if document.kind() == Kind::ToolPin {
+            return Err(StoreError::Rejected("load tool pins through the issuer"));
+        }
         if !compiler::versioned(document.kind()) {
             return Err(StoreError::Rejected("expected a versioned policy document"));
         }
@@ -913,7 +923,15 @@ impl AuthorityStore {
         self.promotion_deadline(now)?;
         let mut versions = Vec::new();
         for entry in self.state.versions.values() {
-            self.files.verify(entry)?;
+            #[cfg(feature = "l10")]
+            let is_tool_pin = entry.document.kind() == Kind::ToolPin;
+            #[cfg(not(feature = "l10"))]
+            let is_tool_pin = false;
+            // Tool pin versions come from the verified ledger. An unreadable
+            // pin file withdraws its tool at the issuer boundary.
+            if !is_tool_pin {
+                self.files.verify(entry)?;
+            }
             let document = AuthenticatedDocument::from_store(&entry.document);
             #[cfg(feature = "l7")]
             let document = if entry.document.kind() == Kind::Signers {

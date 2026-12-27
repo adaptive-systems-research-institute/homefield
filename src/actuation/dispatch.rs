@@ -158,6 +158,9 @@ pub struct Effect {
 #[derive(Deserialize, Serialize)]
 pub(crate) struct Claim {
     pub(super) undo_of: Option<String>,
+    #[cfg(feature = "l10")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    checked_tool: Option<crate::later::l10::CheckedPin>,
     pub(crate) state: ClaimState,
 }
 
@@ -280,6 +283,8 @@ impl Dispatch<'_> {
         {
             return Err(Unauthorized);
         }
+        #[cfg(feature = "l10")]
+        let checked_tool = issuer.check_tool(store, operation, allow)?;
         let requires_release = authority.action["on_adf_failure"] == "release";
         issuer.check_scope(operation, requires_release)?;
         if let Some(original) = undo_of {
@@ -289,6 +294,8 @@ impl Dispatch<'_> {
                 .map_err(|_| Unauthorized)?;
         }
         let mut claim = Claim {
+            #[cfg(feature = "l10")]
+            checked_tool,
             undo_of: undo_of.map(str::to_owned),
             state: ClaimState::Claimed,
         };
@@ -307,7 +314,7 @@ impl Dispatch<'_> {
             (expires, deadline),
             requires_release,
             adapter,
-            |starts| {
+            |starts, _estate| {
                 let mut change = self.recheck(store, &authority, starts)?;
                 if let Some(original) = undo_of
                     && let Some(window) = store
@@ -316,6 +323,20 @@ impl Dispatch<'_> {
                         .map_err(|_| Unauthorized)?
                 {
                     change = Some(change.map_or(window, |deadline| deadline.min(window)));
+                }
+                #[cfg(feature = "l10")]
+                {
+                    let checked = store.check_tool(
+                        operation.adapter,
+                        operation.verb,
+                        _estate
+                            .tool_definition(operation.adapter, operation.verb)
+                            .as_ref(),
+                        Some(allow),
+                    )?;
+                    if checked != claim.checked_tool {
+                        return Err(Unauthorized);
+                    }
                 }
                 claim.state = ClaimState::Started(starts);
                 store

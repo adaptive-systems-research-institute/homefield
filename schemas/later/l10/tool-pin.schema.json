@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ADF 0.1 L10 tool pin",
+  "type": "object",
+  "properties": {
+    "kind": {"const": "tool_pin"},
+    "spec": {"const": "adf/0.1"},
+    "id": {"$ref": "../../core/documents.schema.json#/$defs/identifier"},
+    "adapter": {"$ref": "../../core/documents.schema.json#/$defs/typed_identifier"},
+    "tool": {"type": "string", "minLength": 1},
+    "definition_hash": {"$ref": "../../core/documents.schema.json#/$defs/hash"},
+    "replaces": {"anyOf": [{"$ref": "../../core/documents.schema.json#/$defs/hash"}, {"type": "null"}]},
+    "signatures": {"$ref": "../../core/documents.schema.json#/$defs/signatures"}
+  },
+  "required": ["kind", "spec", "id", "adapter", "tool", "definition_hash", "replaces", "signatures"],
+  "additionalProperties": false
+}

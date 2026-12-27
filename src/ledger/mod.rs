@@ -399,6 +399,11 @@ impl<'a> Ledger<'a> {
         self.append_decision(document, attribution, now)
     }
 
+    #[cfg(feature = "l10")]
+    pub(crate) fn tool_pin_bound(&self, allow: &str, pin: &Document) -> bool {
+        self.history.tool_pin_bound(allow, pin)
+    }
+
     fn append_decision(
         &mut self,
         document: Value,
