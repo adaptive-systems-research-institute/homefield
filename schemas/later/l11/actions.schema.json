@@ -1,0 +1,37 @@
+{
+  "properties": {
+    "function": {"const": "deceive"},
+    "target": {"const": "service"},
+    "arguments": {"const": {}},
+    "changes_state": {"const": true},
+    "fallback": {"const": null},
+    "reach": {"const": "target"},
+    "on_adf_failure": {"const": "hold"}
+  },
+  "if": {"properties": {"id": {"const": "place_decoy"}}},
+  "then": {
+    "properties": {
+      "verb": {"const": "place"},
+      "lease": {"$ref": "#/$defs/duration"},
+      "reversibility": {
+        "properties": {
+          "restore": {"const": "exact"},
+          "undo": {"const": "remove_decoy"}
+        }
+      }
+    }
+  },
+  "else": {
+    "properties": {
+      "verb": {"const": "remove"},
+      "lease": {"const": "none"},
+      "reversibility": {
+        "properties": {
+          "restore": {"const": "none"},
+          "undo": {"const": null},
+          "undo_window": {"const": "none"}
+        }
+      }
+    }
+  }
+}
