@@ -520,17 +520,50 @@ fn one_owner_bootstraps_checks_decides_and_preserves_a_stop_on_reinstall() {
     assert_eq!(inspection["profile"], "Map");
     assert_eq!(inspection["default_mode"], "shadow");
     assert_eq!(inspection["actuators"], json!([]));
-    let additions: &[&str] = &[
-        #[cfg(feature = "l1")]
-        "L1",
-        #[cfg(feature = "l2")]
-        "L2",
-        #[cfg(feature = "l3")]
-        "L3",
-        #[cfg(feature = "l6")]
-        "L6",
-    ];
-    assert_eq!(inspection["supported_additions"], json!(additions));
+    let additions = match std::env::var("HOMEFIELD_MATRIX_FEATURES") {
+        Ok(selection) => selection
+            .split(',')
+            .filter(|feature| !feature.is_empty())
+            .map(str::to_ascii_uppercase)
+            .collect::<Vec<_>>(),
+        Err(std::env::VarError::NotPresent) => [
+            cfg!(feature = "l1"),
+            cfg!(feature = "l2"),
+            cfg!(feature = "l3"),
+            cfg!(feature = "l4"),
+            cfg!(feature = "l5"),
+            cfg!(feature = "l6"),
+            cfg!(feature = "l7"),
+            cfg!(feature = "l8"),
+            cfg!(feature = "l9"),
+            cfg!(feature = "l10"),
+            cfg!(feature = "l11"),
+            cfg!(feature = "l12"),
+        ]
+        .into_iter()
+        .enumerate()
+        .filter(|(_, enabled)| *enabled)
+        .map(|(index, _)| format!("L{}", index + 1))
+        .collect(),
+        Err(error) => panic!("invalid matrix feature selection: {error}"),
+    };
+    println!("supported-additions {}", inspection["supported_additions"]);
+    let expected = json!(additions);
+    let matches_selection = |result: &Value| result["supported_additions"] == expected;
+    assert!(
+        matches_selection(&inspection),
+        "inspect reported {}, expected {expected}",
+        inspection["supported_additions"]
+    );
+    let mut incomplete = inspection.clone();
+    if incomplete["supported_additions"]
+        .as_array_mut()
+        .unwrap()
+        .pop()
+        .is_some()
+    {
+        assert!(!matches_selection(&incomplete));
+    }
     assert_eq!(fs::read(&fixture.export).unwrap(), original_export);
     let ledger_key = fs::read(fixture.root.join("ledger")).unwrap();
     let owner_key = fs::read(fixture.owner).unwrap();

@@ -571,6 +571,24 @@ fn comparison_controls_use_an_actual_gate_decision() {
 }
 
 #[test]
+fn comparator_distinguishes_empty_lists_from_null() {
+    let vectors = cases();
+    let vector = case(&vectors, "isolate-workstation-mechanical");
+    let actual = replay_vector(&vector.inputs, id(0));
+    vector.compare(&actual).unwrap();
+    assert_eq!(actual["approval"], Value::Null);
+    assert_eq!(actual["approvals"], json!([]));
+
+    let mut changed = actual.clone();
+    changed.as_object_mut().unwrap().remove("approval");
+    vector.compare(&changed).unwrap();
+    changed["approvals"] = Value::Null;
+    assert_diff(vector, &changed, "/approvals");
+    changed.as_object_mut().unwrap().remove("approvals");
+    assert_diff(vector, &changed, "/approvals");
+}
+
+#[test]
 fn missing_map_entries_and_recorded_grant_state_are_preserved() {
     let cases = cases();
     let inputs = &case(&cases, "target-not-in-map").inputs;
