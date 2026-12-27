@@ -472,6 +472,8 @@ pub(crate) fn rule_inputs<'a, const SHADOW: bool>(
             strength,
             reach_known: reach.count().is_some(),
             hourly_count: runtime.hourly_count,
+            #[cfg(feature = "l6")]
+            position: counted.position(),
         },
         computed,
         regret,

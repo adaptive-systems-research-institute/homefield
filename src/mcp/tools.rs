@@ -108,6 +108,10 @@ impl Operation {
                 json!(["id"]),
             ),
         };
+        #[cfg(feature = "l6")]
+        if matches!(self, Self::SubmitFinding) {
+            properties["scoped"] = string();
+        }
         if shadow && matches!(self, Self::PreviewAction | Self::RequestAction) {
             properties["cost"] = json!({
                 "type": "object",

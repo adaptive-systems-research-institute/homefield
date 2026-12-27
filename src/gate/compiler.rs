@@ -135,6 +135,8 @@ pub struct PolicyFacts<'a> {
     pub reach_known: bool,
     /// Count for this action type from the appropriate live or shadow ledger.
     pub hourly_count: Option<u64>,
+    #[cfg(feature = "l6")]
+    pub position: crate::later::l6::PositionEvidence,
 }
 
 impl<const SHADOW: bool> CompiledPolicy<'_, SHADOW> {
@@ -223,17 +225,21 @@ impl<const SHADOW: bool> CompiledPolicy<'_, SHADOW> {
                 .then_some(id)
             })
             .collect();
-        self.facts.policy_request(
-            requester,
-            json!({
-                "level": level,
-                "action_type": facts.action_type,
-                "band": facts.band as i64,
-                "strength": facts.strength as i64,
-                "reach_known": facts.reach_known,
-                "reached_limits": reached,
-            }),
-        )
+        let context = json!({
+            "level": level,
+            "action_type": facts.action_type,
+            "band": facts.band as i64,
+            "strength": facts.strength as i64,
+            "reach_known": facts.reach_known,
+            "reached_limits": reached,
+        });
+        #[cfg(feature = "l6")]
+        let context = {
+            let mut context = context;
+            facts.position.add_context(&mut context);
+            context
+        };
+        self.facts.policy_request(requester, context)
     }
 
     pub(super) fn authorize(&self, target: &FactSnapshot<'_>, request: &Request) -> Response {
@@ -594,13 +600,24 @@ impl<'schema> Rules<'schema> {
                     },
                     |name| format!("context.strength >= {}", strength(name) as i64),
                 );
+                let selectors = format!(
+                    "context.level <= {} && context.reach_known && {} && context.band <= {} && {strength}",
+                    level as i64,
+                    action_selector(&value["action_types"]),
+                    band as i64
+                );
+                #[cfg(feature = "l6")]
+                let selectors = match value.get("positions") {
+                    Some(positions) => format!(
+                        "{selectors} && {}",
+                        crate::later::l6::grant_selector(positions)
+                    ),
+                    None => selectors,
+                };
                 self.rule(
                     format!("grant:{}", string(&value["id"])),
                     origin(&hash, RuleKind::Grant, level),
-                    format!(
-                        "context.level <= {} && context.reach_known && {} && context.band <= {} && {strength}",
-                        level as i64, action_selector(&value["action_types"]), band as i64
-                    ),
+                    selectors,
                     Some(string(&value["scope"])),
                     None,
                 )?;
@@ -673,6 +690,10 @@ impl<'schema> Rules<'schema> {
         }
         if let Some(actions) = lock.get("action_types") {
             selectors.push(action_selector(actions));
+        }
+        #[cfg(feature = "l6")]
+        if let Some(positions) = lock.get("positions") {
+            selectors.push(crate::later::l6::lock_selector(positions));
         }
         let mut provenance = origin(hash, RuleKind::Lock, ceiling);
         provenance.condition_label = lock["id"].as_str().map(str::to_owned);

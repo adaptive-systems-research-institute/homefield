@@ -68,6 +68,11 @@ pub fn count_findings<'a>(
 }
 
 impl<'a> CountedFindings<'a> {
+    #[cfg(feature = "l6")]
+    pub(super) fn position(&self) -> crate::later::l6::PositionEvidence {
+        crate::later::l6::PositionEvidence::derive(self.findings.values())
+    }
+
     pub fn documents(&self) -> impl Iterator<Item = &'a Document> + '_ {
         self.findings.values().map(BoundFinding::document)
     }
