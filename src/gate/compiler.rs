@@ -633,7 +633,7 @@ impl<'schema> Rules<'schema> {
                 );
                 #[cfg(feature = "l12")]
                 let predicate = match crate::later::l12::classes(value) {
-                    Some(classes) if classes.is_empty() => return Ok(()),
+                    Some([]) => return Ok(()),
                     Some(_) => format!(
                         "{predicate} && context has cited_finding_classes && {}.containsAll(context.cited_finding_classes)",
                         value[L12_GRANT_FIELD],
