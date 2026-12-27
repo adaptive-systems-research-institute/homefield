@@ -5,6 +5,18 @@ use super::*;
 fn core_only_reopens_history_but_ignores_the_l12_grant() {
     let fixture = Fixture::new();
     let mut store = fixture.ready(1);
+    let class = sign(
+        json!({
+            "kind": "finding_class", "spec": "adf/0.1", "id": "auth.bruteforce",
+            "subject": ["host"], "producers": [
+                {"id": "rule:fixture-detection", "deterministic": true}
+            ], "replaces": null,
+        }),
+        &[(OWNER, 1)],
+    );
+    store
+        .activate_version(&fixture.schema, &class, at(0), &[])
+        .unwrap();
     let mut raw = grant("archived-l12", &[OWNER], 300);
     raw["finding_classes"] = json!(["auth.bruteforce"]);
     raw["signatures"] = json!([{"signer": OWNER, "signature": signature(&raw, 1)}]);
@@ -35,7 +47,7 @@ fn core_only_reopens_history_but_ignores_the_l12_grant() {
     let mut store = fixture.open().unwrap();
     let decision = fixture.request(&mut store, 2);
     assert_eq!(
-        decision.value()["raised_by"],
+        decision.value()["document"]["raised_by"],
         json!([{"default": "low.single", "level": "A1"}])
     );
     assert!(!fixture.members(&store, 2).contains(&hash(archived.value())));
