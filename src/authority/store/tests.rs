@@ -954,18 +954,37 @@ fn unsupported_policy_fields_have_unreadable_outcomes() {
 #[cfg(not(feature = "l11"))]
 #[test]
 fn disabled_l11_recovers_signed_history_and_refuses_unreadable_catalog() {
+    let declarations: Vec<Value> =
+        serde_yaml_ng::from_str(include_str!("../../later/l11/actions.yaml")).unwrap();
+    assert_disabled_action_history(declarations);
+}
+
+#[cfg(not(feature = "l9"))]
+#[test]
+fn disabled_l9_recovers_signed_history_and_refuses_unreadable_catalog() {
+    let declarations = include_str!("../../../examples/catalogs/dispositions.yaml")
+        .split("\n---\n")
+        .map(|source| decode_signing_draft(source).unwrap());
+    assert_disabled_action_history(declarations);
+}
+
+#[cfg(any(not(feature = "l9"), not(feature = "l11")))]
+fn assert_disabled_action_history(declarations: impl IntoIterator<Item = Value>) {
     let fixture = Fixture::new();
     let mut store = fixture.ready(1);
     let asked = fixture.request(&mut store, 0);
     let asking = text(&asked.value()["decision"]);
-    let declarations: Vec<Value> =
-        serde_yaml_ng::from_str(include_str!("../../later/l11/actions.yaml")).unwrap();
+    let mut ids = Vec::new();
 
     for mut declaration in declarations {
         let now = at(1);
         declaration["signatures"] =
             json!([{"signer": OWNER, "signature": signature(&declaration, 1)}]);
+        let error = Document::from_value(declaration.clone(), Kind::ActionType).unwrap_err();
+        assert_eq!(error.problem, crate::formats::Problem::Unsupported);
         let document = Document::from_recorded(declaration, Kind::ActionType).unwrap();
+        assert!(!document.supported_policy_fields());
+        ids.push(text(&document.value()["id"]).to_owned());
         let change = store
             .state
             .activation(document.clone(), OWNER, &store.ledger_key, now)
@@ -986,8 +1005,8 @@ fn disabled_l11_recovers_signed_history_and_refuses_unreadable_catalog() {
     drop(store);
 
     let mut store = fixture.open().unwrap();
-    for id in ["remove_decoy", "place_decoy"] {
-        assert!(store.version(Kind::ActionType, id).is_some(), "{id}");
+    for id in ids {
+        assert!(store.version(Kind::ActionType, &id).is_some(), "{id}");
     }
     for pass in [None, Some(asking)] {
         let recorded = fixture
