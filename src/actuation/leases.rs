@@ -55,6 +55,7 @@ pub struct LeaseNotice {
 /// restore only the named attributes and must leave all unrelated values alone.
 #[derive(Clone, Copy)]
 pub struct ExpiryUndo<'a> {
+    pub now: DateTime<Utc>,
     pub decision: &'a str,
     /// The typed request target and the stable target resolved at authorization.
     pub requested_target: &'a str,

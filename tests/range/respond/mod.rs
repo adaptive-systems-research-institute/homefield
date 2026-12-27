@@ -348,9 +348,9 @@ impl Case {
         (store, recovered)
     }
 
-    fn check(&self, store: &mut AuthorityStore, facts: &Facts<'_>) -> Document {
+    fn check(&self, store: &mut AuthorityStore, facts: &Facts<'_>, profile: Profile) -> Document {
         let allowed = self.decide(store, facts, CHECK, None);
-        let dispatcher = self.dispatch(facts, Profile::Respond);
+        let dispatcher = self.dispatch(facts, profile);
         assert_eq!(decision(&allowed)["computed"]["band"], "low");
         let checked = dispatcher
             .check_eviction(store, allow(&allowed), IDENTITY, clock())
@@ -674,7 +674,7 @@ fn recurrence(fixture: Fixture, limit: u32) {
     assert_eq!(initial.value()["verified"], true);
     let quiet = Duration::seconds(2);
     assert!(eviction::recovery(&mut store, IDENTITY, quiet).is_none());
-    let first_check = case.check(&mut store, &facts);
+    let first_check = case.check(&mut store, &facts, Profile::Respond);
     assert_eq!(first_check.value()["verified"], true);
     assert!(eviction::recovery(&mut store, IDENTITY, quiet).is_none());
 
@@ -685,7 +685,7 @@ fn recurrence(fixture: Fixture, limit: u32) {
     let mut state = service::read(&case.state).unwrap();
     state["marker_present"] = json!(true);
     service::write(&case.state, &state).unwrap();
-    let recurrence_check = case.check(&mut store, &facts);
+    let recurrence_check = case.check(&mut store, &facts, Profile::Respond);
     assert_eq!(recurrence_check.value()["verified"], false);
     assert!(eviction::recovery(&mut store, IDENTITY, quiet).is_none());
 
@@ -742,7 +742,7 @@ fn recurrence(fixture: Fixture, limit: u32) {
         json!({"marker_present":true})
     );
     assert_eq!(case.calls.get(), 4);
-    let first_clean = case.check(&mut store, &facts);
+    let first_clean = case.check(&mut store, &facts, Profile::Respond);
     assert_eq!(first_clean.value()["verified"], true);
     assert!(eviction::recovery(&mut store, IDENTITY, quiet).is_none());
     let after = first_clean.value()["recorded"]
@@ -754,7 +754,7 @@ fn recurrence(fixture: Fixture, limit: u32) {
     while clock() < after {
         thread::sleep(std::time::Duration::from_millis(25));
     }
-    let repeat = case.check(&mut store, &facts);
+    let repeat = case.check(&mut store, &facts, Profile::Respond);
     assert_eq!(repeat.value()["verified"], true);
     let recovery = eviction::recovery(&mut store, IDENTITY, quiet).unwrap();
     assert_eq!(recovery.eviction, document_hash(cleaned.value()).unwrap());
@@ -820,6 +820,18 @@ pub(super) fn eviction(fixture: impl Fn() -> Fixture) {
     );
     recurrence(fixture(), 2);
     recurrence(fixture(), 1);
+}
+
+#[test]
+#[cfg(feature = "l11")]
+fn extended_respond_preserves_the_independent_eviction_check() {
+    let case = Case::new(Fixture::new());
+    let mut store = case.install(2);
+    let facts = Facts::exposure(Some(&case.service), false, Evidence::Mechanical);
+    let checked = case.check(&mut store, &facts, Profile::RespondWithDeceive);
+    assert_eq!(checked.value()["verified"], false);
+    assert_eq!(case.calls.get(), 0);
+    case.verify(store);
 }
 
 #[test]

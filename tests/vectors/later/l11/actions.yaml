@@ -1,0 +1,5 @@
+owned: service:marker
+unknown: service:unknown
+disputed: service:disputed
+third_party: service:third-party
+unregistered: service:unregistered

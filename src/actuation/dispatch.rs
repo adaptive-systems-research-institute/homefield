@@ -28,6 +28,8 @@ pub enum Profile {
     Harden,
     Hold,
     Respond,
+    #[cfg(feature = "l11")]
+    RespondWithDeceive,
 }
 
 impl Profile {
@@ -42,6 +44,13 @@ impl Profile {
                         .is_some_and(|approvals| !approvals.is_empty())
             }
             Self::Hold => matches!(action["function"].as_str(), Some("harden" | "isolate")),
+            #[cfg(feature = "l11")]
+            Self::RespondWithDeceive => {
+                use crate::later::l11::actions::{PLACE, REMOVE};
+                (action["function"] == "deceive"
+                    && matches!(action["id"].as_str(), Some(PLACE | REMOVE)))
+                    || Self::Respond.permits(action, decision)
+            }
             Self::Respond => matches!(
                 action["function"].as_str(),
                 Some("harden" | "isolate" | "evict" | "restore")
@@ -178,7 +187,13 @@ impl Dispatch<'_> {
         now: DateTime<Utc>,
     ) -> Result<Document, ActuationError> {
         let authority = Authorization::read(store, allow)?;
-        if !matches!(self.profile, Profile::Respond)
+        let supports_eviction_check = match self.profile {
+            Profile::Respond => true,
+            #[cfg(feature = "l11")]
+            Profile::RespondWithDeceive => true,
+            _ => false,
+        };
+        if !supports_eviction_check
             || !target.starts_with("identity:")
             || authority.decision["target"] != target
             || authority.decision["computed"]["target"] != target
