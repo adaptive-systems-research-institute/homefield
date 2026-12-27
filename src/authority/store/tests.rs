@@ -868,15 +868,24 @@ fn unsupported_policy_fields_have_unreadable_outcomes() {
         "A3"
     );
 
-    for (kind, id) in [
-        (Kind::ActionType, ACTION),
-        (Kind::Defaults, ""),
-        (Kind::Signers, ""),
+    for (kind, id, field, value) in [
+        (Kind::ActionType, ACTION, "later_field", json!(true)),
+        (Kind::Defaults, "", "later_field", json!(true)),
+        (Kind::Signers, "", "later_field", json!(true)),
+        #[cfg(not(feature = "l9"))]
+        (Kind::ActionType, ACTION, "keeps_expiry", json!(true)),
+        #[cfg(not(feature = "l9"))]
+        (
+            Kind::ActionType,
+            ACTION,
+            "closes",
+            json!(["host.intrusion"]),
+        ),
     ] {
         let original = store.version(kind, id).unwrap().value().clone();
         let path = f.path(&original);
         let mut unsupported = original.clone();
-        unsupported["later_field"] = json!(true);
+        unsupported[field] = value;
         fs::write(&path, unsupported.to_string()).unwrap();
         for pass in [None, Some(asking)] {
             let refused = f
@@ -1136,3 +1145,6 @@ fn staged_documents_and_proposed_bindings_recover_after_a_failed_ledger_append()
         "A1"
     );
 }
+
+#[cfg(feature = "l9")]
+mod dispositions;

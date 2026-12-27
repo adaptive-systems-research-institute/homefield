@@ -6,7 +6,7 @@ use serde_json::json;
 
 use crate::{
     authority::{
-        candidate::WitnessSeed,
+        candidate::{WitnessFinding, WitnessSeed},
         canonical::{canonical_document, document_hash, sha256},
         store::{AuthorityStore, GrantSubmission},
     },
@@ -54,6 +54,18 @@ pub(super) fn dispatch(command: &OsStr, args: &[std::ffi::OsString]) -> Option<C
         ("map", [root, export @ ..]) if export.len() <= 1 => map(root, export.first().copied()),
         ("check", [root, flags @ ..]) => check(root, active(flags)?),
         ("decide", [root, request, flags @ ..]) => decide(root, request, active(flags)?),
+        #[cfg(feature = "l9")]
+        ("disposition-execute", [root, allow, target]) => {
+            super::dispositions::execute(root, allow, target)
+        }
+        #[cfg(feature = "l9")]
+        ("disposition-draft", [root, allow, person]) => {
+            super::dispositions::draft(root, allow, person)
+        }
+        #[cfg(feature = "l9")]
+        ("disposition-confirm", [root, signed]) => super::dispositions::confirm(root, signed),
+        #[cfg(feature = "l9")]
+        ("disposition-expire", [root]) => super::dispositions::expire(root),
         ("review", [root, asking]) => review(root, asking.as_os_str()),
         ("answer", [root, asking, answer]) => {
             answer_approval(root, asking.as_os_str(), Some(answer))
@@ -105,7 +117,8 @@ fn change(
     let now = now();
     let witnesses = Witnesses::load(witness, &installation, now)?;
     let rechecks = BTreeMap::new();
-    let seeds = witnesses.seeds(&rechecks);
+    let citations = witnesses.citations();
+    let seeds = witnesses.seeds(&rechecks, &citations);
     let evidence = match command {
         "bootstrap" => {
             if canonical_document(document.value())?
@@ -164,6 +177,7 @@ fn change(
 struct Witnesses {
     snapshot: Option<Snapshot>,
     requests: Vec<(String, Document)>,
+    findings: BTreeMap<String, crate::mcp::findings::Entry>,
 }
 
 impl Witnesses {
@@ -188,17 +202,41 @@ impl Witnesses {
                     Document::from_value(request.clone(), Kind::ActionRequest)?,
                 ))
             })
-            .collect::<Result<_, crate::formats::FormatError>>()?;
+            .collect::<Result<Vec<_>, crate::formats::FormatError>>()?;
         let snapshot = installation
             .estate()?
             .snapshot_at(now)?
             .map(|(_, snapshot)| snapshot);
-        Ok(Self { snapshot, requests })
+        let findings = if cfg!(feature = "l9") {
+            let local = Findings::view(installation.root(), false);
+            requests
+                .iter()
+                .flat_map(|(_, request)| local.cited(request.value()))
+                .collect()
+        } else {
+            BTreeMap::new()
+        };
+        Ok(Self {
+            snapshot,
+            requests,
+            findings,
+        })
+    }
+
+    fn citations(&self) -> Vec<WitnessFinding<'_>> {
+        self.findings
+            .values()
+            .map(|entry| WitnessFinding {
+                document: &entry.document,
+                authenticated_producer: &entry.producer,
+            })
+            .collect()
     }
 
     fn seeds<'a>(
         &'a self,
         rechecks: &'a BTreeMap<String, crate::catalog::Recheck>,
+        findings: &'a [WitnessFinding<'a>],
     ) -> Vec<WitnessSeed<'a>> {
         self.requests
             .iter()
@@ -206,7 +244,7 @@ impl Witnesses {
                 id,
                 request,
                 estate: self.snapshot.as_ref(),
-                findings: &[],
+                findings,
                 rechecks,
             })
             .collect()
@@ -279,6 +317,7 @@ fn decide(root: &Path, request: &Path, active: bool) -> CliResult<()> {
     let evidence = if active {
         let policy = authority.compile(&schema, now);
         let request = request_source(request, policy.is_err())?;
+        let findings = cfg!(feature = "l9").then(|| Findings::view(root, false));
         record_decision(
             &mut authority,
             policy,
@@ -286,7 +325,7 @@ fn decide(root: &Path, request: &Path, active: bool) -> CliResult<()> {
             RequestInput::Yaml(&request),
             DecisionPass::First,
             now,
-            None,
+            findings.as_ref(),
         )?
     } else {
         let policy = installation
@@ -464,14 +503,19 @@ fn record_decision<const SHADOW: bool>(
         rechecks: &BTreeMap::new(),
     };
     let citations = std::cell::OnceCell::new();
-    let finding_request = match &request {
-        RequestInput::Decoded(value) => Some(*value),
-        RequestInput::Yaml(_) => None,
-    };
     let read_finding = |id: &str| {
         let findings = findings?;
-        let request = finding_request?;
-        let entry = citations.get_or_init(|| findings.cited(request)).get(id)?;
+        let entry = citations
+            .get_or_init(|| match &request {
+                RequestInput::Decoded(value) => findings.cited(value),
+                #[cfg(feature = "l9")]
+                RequestInput::Yaml(value) => decode_signing_draft(value)
+                    .map(|decoded| findings.cited(&decoded))
+                    .unwrap_or_default(),
+                #[cfg(not(feature = "l9"))]
+                RequestInput::Yaml(_) => BTreeMap::new(),
+            })
+            .get(id)?;
         Some((&entry.document, entry.producer.as_str()))
     };
     let policy = match compiled {
@@ -532,7 +576,7 @@ fn grant(
         &grant,
         statement.as_deref(),
         now,
-        &witnesses.seeds(&rechecks),
+        &witnesses.seeds(&rechecks, &witnesses.citations()),
     )?;
     match result {
         GrantSubmission::Activated(receipt) => print_json(receipt.evidence.value()),

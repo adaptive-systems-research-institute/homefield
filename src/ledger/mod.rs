@@ -585,6 +585,15 @@ impl<'a> Ledger<'a> {
         transition: Transition<'_>,
         recorded: DateTime<Utc>,
     ) -> io::Result<Document> {
+        #[cfg(feature = "l9")]
+        if let Transition::Confirmed { allow, .. } | Transition::Extended { allow, .. } =
+            &transition
+            && self.retains_disposition_expiry(allow)
+        {
+            return Err(invalid(
+                "a disposition lease requires a signed confirmation of its current end",
+            ));
+        }
         let copy_update = match &transition {
             Transition::Activated { document, .. }
                 if document.document().kind() == Kind::Defaults =>

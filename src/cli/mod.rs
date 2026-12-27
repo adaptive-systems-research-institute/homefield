@@ -1,3 +1,5 @@
+#[cfg(feature = "l9")]
+mod dispositions;
 pub(crate) mod install;
 mod owner;
 mod report;
@@ -204,6 +206,13 @@ fn usage() -> ExitCode {
     eprintln!(
         "       homefield mcp-serve <installation> <socket> [--shadow <harness>]\n       \
          homefield mcp-connect <socket> <token-file> <service-uid>"
+    );
+    #[cfg(feature = "l9")]
+    eprintln!(
+        "       homefield disposition-execute <dir> <decision-hash> <target>\n       \
+         homefield disposition-draft <dir> <decision-hash> <person>\n       \
+         homefield disposition-confirm <dir> <confirmation.json>\n       \
+         homefield disposition-expire <dir>"
     );
     ExitCode::from(2)
 }

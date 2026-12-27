@@ -260,10 +260,21 @@ impl State {
                 let authority = self.authority.lock().map_err(|_| "service_unavailable")?;
                 let policy = self.finding_policy(&authority)?;
                 let entries = self.findings.list().map_err(|_| "findings_unavailable")?;
+                #[cfg(feature = "l9")]
+                let dispositions =
+                    crate::later::l9::View::new(authority.records(), decision_time()?);
                 refs.clear_findings();
                 let findings: Vec<_> = entries
                     .iter()
                     .filter(|entry| {
+                        #[cfg(feature = "l9")]
+                        if self.shadow.is_none()
+                            && dispositions.hides(&entry.document, |id| {
+                                self.findings.read(id).map(|entry| entry.document)
+                            })
+                        {
+                            return false;
+                        }
                         Self::admits(
                             &authority,
                             policy.as_ref(),

@@ -29,17 +29,19 @@ pub struct Vector {
 }
 
 impl Vector {
-    fn load(path: PathBuf) -> Result<Self, String> {
+    fn load(path: PathBuf, uses: &str) -> Result<Self, String> {
         let describe = |error: &dyn Display| format!("{}: {error}", path.display());
         let text = fs::read_to_string(&path).map_err(|error| describe(&error))?;
         let data = decode_signing_draft(&text).map_err(|error| describe(&error))?;
         let mut vector: Self = serde_json::from_value(data).map_err(|error| describe(&error))?;
         if vector.kind != "vector"
             || vector.spec != "adf/0.1"
-            || vector.uses != "core"
+            || vector.uses != uses
             || vector.id.is_empty()
         {
-            return Err(describe(&"expected an adf/0.1 core vector with an ID"));
+            return Err(describe(&format!(
+                "expected an adf/0.1 {uses} vector with an ID"
+            )));
         }
         vector.path = path;
         Ok(vector)
@@ -70,10 +72,13 @@ impl Vector {
 }
 
 pub fn load_core(conformance: &Path) -> Result<Vec<Vector>, String> {
-    let core = conformance.join("core");
-    let describe = |error| format!("{}: {error}", core.display());
+    load_folder(&conformance.join("core"), "core")
+}
+
+pub fn load_folder(folder: &Path, uses: &str) -> Result<Vec<Vector>, String> {
+    let describe = |error| format!("{}: {error}", folder.display());
     let mut paths = Vec::new();
-    for entry in fs::read_dir(&core).map_err(describe)? {
+    for entry in fs::read_dir(folder).map_err(describe)? {
         let path = entry.map_err(describe)?.path();
         if path.extension().is_some_and(|ext| ext == "yaml") {
             paths.push(path);
@@ -84,7 +89,7 @@ pub fn load_core(conformance: &Path) -> Result<Vec<Vector>, String> {
     paths
         .into_iter()
         .map(|path| {
-            let vector = Vector::load(path)?;
+            let vector = Vector::load(path, uses)?;
             if !ids.insert(vector.id.clone()) {
                 return Err(format!("{}: duplicate vector ID", vector.label()));
             }

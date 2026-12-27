@@ -34,6 +34,7 @@ impl DecisionId {
     }
 }
 
+#[derive(Clone, Copy)]
 pub enum RequestInput<'a> {
     Yaml(&'a str),
     Decoded(&'a Value),
@@ -319,6 +320,8 @@ fn evaluate<'a, const SHADOW: bool>(
         facts: inputs,
         computed,
         regret,
+        #[cfg(feature = "l9")]
+        disposition_applies,
     } = rule_inputs(
         policy, action, &request, estate, runtime, findings.0, findings.1,
     )?;
@@ -338,6 +341,8 @@ fn evaluate<'a, const SHADOW: bool>(
         .map_err(|error| Refusal::Facts.with(error))?;
 
     check_preconditions(&target_facts, declaration)?;
+    #[cfg(feature = "l9")]
+    check_disposition(disposition_applies)?;
 
     let mut evidence = RuleEvidence::default();
     let responses = candidates
@@ -420,6 +425,18 @@ pub(crate) struct RuleInputs<'a> {
     pub(crate) facts: PolicyFacts<'a>,
     computed: Value,
     regret: Regret<'a>,
+    #[cfg(feature = "l9")]
+    pub(crate) disposition_applies: bool,
+}
+
+#[cfg(feature = "l9")]
+pub(crate) fn check_disposition(applies: bool) -> Result<(), (Refusal, String)> {
+    if applies {
+        Ok(())
+    } else {
+        Err(Refusal::Precondition
+            .with("the disposition requires one eligible finding for this asset and class"))
+    }
 }
 
 /// B.3 step 3 after request validation. Candidate checks exercise these same
@@ -447,6 +464,23 @@ pub(crate) fn rule_inputs<'a, const SHADOW: bool>(
         .snapshot(target)
         .map_err(|error| Refusal::Facts.with(error))?;
     let counted = count_findings(&policy.catalog, request, target, read_finding);
+    #[cfg(feature = "l9")]
+    let disposition_applies = {
+        use crate::later::l9::{CLOSE, is_disposition};
+        let declaration = action.document().value();
+        !is_disposition(&declaration["verb"])
+            || (request.value()["findings"]
+                .as_array()
+                .is_some_and(|ids| ids.len() == 1)
+                && counted.documents().next().is_some_and(|finding| {
+                    target.resolved_asset() == finding.value()["subject"].as_str()
+                        && finding.value()["subject"] == request.value()["target"]
+                        && (declaration["verb"] != CLOSE
+                            || policy
+                                .catalog
+                                .can_close(declaration, &finding.value()["class"]))
+                }))
+    };
     let rechecks = match checks {
         Some(checks) if checks.is_current(now) => Cow::Owned(counted.collect_rechecks(checks)),
         Some(_) => Cow::Owned(BTreeMap::new()),
@@ -475,6 +509,8 @@ pub(crate) fn rule_inputs<'a, const SHADOW: bool>(
         },
         computed,
         regret,
+        #[cfg(feature = "l9")]
+        disposition_applies,
     })
 }
 

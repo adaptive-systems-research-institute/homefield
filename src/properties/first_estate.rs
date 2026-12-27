@@ -9,6 +9,8 @@ pub const PROPOSALS: &str = include_str!("../../examples/properties/proposals.ya
 /// The named facts the example scopes and checks read from estate observations.
 pub fn fact_schema() -> Result<FactSchema, FactError> {
     FactSchema::new([
+        #[cfg(feature = "l9")]
+        (crate::later::l9::ACTIVE_FACT, FactType::Bool),
         ("access_delegates", FactType::StringSet),
         ("assigned_identity", FactType::String),
         ("dependency_lag_days", FactType::Long),

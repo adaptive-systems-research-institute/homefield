@@ -92,6 +92,11 @@ impl LedgerKey {
         self.0.key_data() == other.0.key_data()
     }
 
+    #[cfg(feature = "l9")]
+    pub fn disposition_scope(&self) -> String {
+        self.0.fingerprint(HashAlg::Sha256).to_string()
+    }
+
     pub fn verify_evidence(&self, evidence: &Document) -> Result<(), SignatureError> {
         require_kind(evidence, Kind::Evidence)?;
         let content = canonical_document(evidence.value())?;
@@ -314,6 +319,25 @@ impl SignerList {
             &person.key,
             &canonical_document(document)?,
             text(document, "signature"),
+        )
+    }
+
+    #[cfg(feature = "l9")]
+    pub(crate) fn verify_disposition_confirmation(
+        &self,
+        confirmation: &crate::later::l9::Confirmation,
+    ) -> Result<(), SignatureError> {
+        if confirmation.estate != self.ledger_key.disposition_scope() {
+            return Err(SignatureError::InvalidSignature);
+        }
+        let person = self
+            .people
+            .get(&confirmation.person)
+            .ok_or_else(|| SignatureError::UnauthorizedSigner(confirmation.person.clone()))?;
+        verify(
+            &person.key,
+            &confirmation.signing_text()?,
+            &confirmation.signature,
         )
     }
 

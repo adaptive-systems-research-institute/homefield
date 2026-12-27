@@ -161,6 +161,18 @@ impl AuthorityStore {
         Ok(self.ledger.confirm_lease(decision, person, now)?)
     }
 
+    #[cfg(feature = "l9")]
+    pub fn confirm_disposition(
+        &mut self,
+        confirmation: &crate::later::l9::Confirmation,
+        now: DateTime<Utc>,
+    ) -> Result<Document, StoreError> {
+        self.current_signers()?
+            .verify_disposition_confirmation(confirmation)
+            .map_err(|_| StoreError::Rejected("invalid human disposition confirmation"))?;
+        Ok(self.ledger.confirm_disposition(confirmation, now)?)
+    }
+
     pub fn copy_status(&self) -> Option<CopyStatus> {
         self.ledger.copy_status()
     }
@@ -515,6 +527,11 @@ impl AuthorityStore {
 
     pub(crate) fn matches_estate(&self, key: &LedgerKey) -> bool {
         self.ledger_key.matches(key)
+    }
+
+    #[cfg(feature = "l9")]
+    pub(crate) fn disposition_ledger_key(&self) -> LedgerKey {
+        self.ledger_key.clone()
     }
 
     pub(crate) fn ledger(&mut self) -> &mut Ledger<'static> {

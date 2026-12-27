@@ -6,8 +6,23 @@ use serde_json::Map;
 use super::{FormatError, Kind, Problem, Value, child, scalars};
 
 static SCHEMA: LazyLock<Value> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../schemas/core/documents.schema.json"))
-        .expect("built-in Appendix A schema")
+    let schema: Value =
+        serde_json::from_str(include_str!("../../schemas/core/documents.schema.json"))
+            .expect("built-in Appendix A schema");
+    #[cfg(feature = "l9")]
+    let schema = {
+        let mut schema = schema;
+        let fields: Map<String, Value> = serde_json::from_str(include_str!(
+            "../../schemas/later/l9/action-type-fields.json"
+        ))
+        .expect("built-in L9 action type fields");
+        schema["$defs"]["action_type"]["properties"]
+            .as_object_mut()
+            .expect("built-in action type properties")
+            .extend(fields);
+        schema
+    };
+    schema
 });
 
 #[derive(Clone, Copy)]
@@ -358,6 +373,26 @@ fn validate_relationships(
     let invalid = |field, message| FormatError::invalid(kind, &child(path, field), message);
     match kind {
         Kind::ActionType => {
+            #[cfg(feature = "l9")]
+            crate::later::l9::validate_action(object)
+                .map_err(|(field, reason)| invalid(field, reason))?;
+            #[cfg(not(feature = "l9"))]
+            if matches!(
+                object["verb"].as_str(),
+                Some(
+                    "close_finding"
+                        | "suppress_detection"
+                        | "add_allow_list_entry"
+                        | "remove_disposition"
+                )
+            ) {
+                return Err(FormatError::new(
+                    Some(kind),
+                    &child(path, "verb"),
+                    Problem::Unsupported,
+                    "requires the l9 feature",
+                ));
+            }
             if let Some(count) = object.get("reach_count").and_then(Value::as_str)
                 && object["arguments"][count] != "count"
             {

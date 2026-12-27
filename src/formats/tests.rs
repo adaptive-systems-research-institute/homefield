@@ -1030,3 +1030,21 @@ fn operational_intake_requires_full_signature_key_and_hash_shapes() {
     lift["lifts"] = HASH.into();
     parse_document(&lift.to_string()).unwrap();
 }
+
+#[cfg(not(feature = "l9"))]
+#[test]
+fn l9_fields_are_unreadable_in_their_containing_action_type() {
+    for (field, value) in [
+        ("keeps_expiry", json!(true)),
+        ("closes", json!(["host.intrusion"])),
+    ] {
+        let mut action = example(Kind::ActionType);
+        action[field] = value;
+        assert_error(
+            validate_example(&action, Kind::ActionType).unwrap_err(),
+            Kind::ActionType,
+            &format!("/{field}"),
+            Problem::Unsupported,
+        );
+    }
+}
