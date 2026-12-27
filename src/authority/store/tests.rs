@@ -862,6 +862,29 @@ fn unreadable_mandatory_policy_precedes_validation_and_pause_on_both_passes() {
 }
 
 #[test]
+#[cfg(feature = "l5")]
+fn l5_grant_survives_signed_activation_and_replay() {
+    let fixture = Fixture::new();
+    let mut store = fixture.ready(1);
+    let mut value = grant("confidence-grant", &[OWNER], 30);
+    value["minimum_confidence"] = json!(0);
+    let signed = sign(value, &[(OWNER, 1)]);
+    store
+        .submit_grant(&fixture.schema, &signed, None, at(1), &[])
+        .unwrap();
+    drop(store);
+
+    let mut reopened = fixture.open().unwrap();
+    assert!(
+        fixture
+            .members(&reopened, 2)
+            .contains(&hash(signed.value()))
+    );
+    let decision = fixture.request(&mut reopened, 2);
+    assert_eq!(decision.value()["document"]["outcome"], "require_approval");
+}
+
+#[test]
 fn unsupported_policy_fields_have_unreadable_outcomes() {
     let f = Fixture::new();
     let mut store = f.ready(1);
@@ -924,21 +947,34 @@ fn unsupported_policy_fields_have_unreadable_outcomes() {
         fs::write(&path, original.to_string()).unwrap();
     }
 
-    let mut unsupported = grant.value().clone();
-    if cfg!(feature = "l6") {
-        unsupported["origins"] = json!(["person_started"]);
-    } else {
-        unsupported["positions"] = json!(["outside"]);
-    }
-    fs::write(f.path(grant.value()), unsupported.to_string()).unwrap();
     drop(store);
+    let unsupported_fields = [
+        #[cfg(not(feature = "l4"))]
+        ("origins", json!(["person_started"])),
+        #[cfg(not(feature = "l5"))]
+        ("minimum_confidence", json!(0)),
+        #[cfg(not(feature = "l6"))]
+        ("positions", json!(["outside"])),
+        #[cfg(all(feature = "l4", feature = "l5", feature = "l6"))]
+        ("later_field", json!(true)),
+    ];
+    for (field, value) in unsupported_fields {
+        let mut unsupported = grant.value().clone();
+        unsupported[field] = value;
+        let error = parse_document(&unsupported.to_string()).unwrap_err();
+        assert_eq!(error.problem, crate::formats::Problem::Unsupported);
+        assert_eq!(error.field, format!("/{field}"));
+        fs::write(f.path(grant.value()), unsupported.to_string()).unwrap();
+        let mut reopened = f.open().unwrap();
+        let decision = f.request(&mut reopened, 4);
+        assert_eq!(decision.value()["document"]["outcome"], "require_approval");
+        assert!(decision.value()["document"]["policy_digest"].is_string());
+        assert!(!f.members(&reopened, 4).contains(&hash(grant.value())));
+        drop(reopened);
+        fs::write(f.path(grant.value()), grant.value().to_string()).unwrap();
+    }
 
     let mut store = f.open().unwrap();
-    let decision = f.request(&mut store, 4);
-    assert_eq!(decision.value()["document"]["outcome"], "require_approval");
-    assert!(decision.value()["document"]["policy_digest"].is_string());
-    assert!(!f.members(&store, 4).contains(&hash(grant.value())));
-
     let mut request = f.request.value().clone();
     request["origin"] = json!("person_started");
     let rejected = f

@@ -1,0 +1,12 @@
+[
+  {"id":"zero-equals-floor",   "strength":"single",       "reports":[0],        "floor":0,   "minimum_strength":"single",       "level":"A3"},
+  {"id":"hundred-equals-floor","strength":"corroborated", "reports":[100,100],  "floor":100, "minimum_strength":"corroborated", "level":"A3"},
+  {"id":"one-below-hundred",  "strength":"corroborated", "reports":[100,99],   "floor":100, "minimum_strength":"corroborated", "level":"A2"},
+  {"id":"missing-second",     "strength":"corroborated", "reports":[100,null], "floor":0,   "minimum_strength":"corroborated", "level":"A2"},
+  {"id":"no-counted-finding", "strength":"single",       "reports":[],         "floor":0,   "minimum_strength":"single",       "level":"A1"},
+  {"id":"unrelated-low",      "strength":"corroborated", "reports":[100,100],  "floor":100, "minimum_strength":"corroborated", "level":"A3", "extra":"unrelated"},
+  {"id":"unregistered-low",   "strength":"corroborated", "reports":[100,100],  "floor":100, "minimum_strength":"corroborated", "level":"A3", "extra":"unregistered"},
+  {"id":"model-at-hundred",   "strength":"single",       "reports":[100],      "floor":100, "minimum_strength":"corroborated", "level":"A1"},
+  {"id":"mechanical-mixed",   "strength":"mechanical",   "reports":[100,49],   "floor":50,  "minimum_strength":"mechanical",   "level":"A2"},
+  {"id":"unrestricted-grant", "strength":"single",       "reports":[null],     "floor":null,"minimum_strength":"single",       "level":"A3"}
+]

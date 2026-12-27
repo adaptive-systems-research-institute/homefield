@@ -122,6 +122,11 @@ impl Operation {
                 json!(["id"]),
             ),
         };
+        #[cfg(feature = "l5")]
+        if matches!(self, Self::SubmitFinding) {
+            properties["confidence"] =
+                crate::later::l5::finding_schema()["properties"]["confidence"].take();
+        }
         #[cfg(feature = "l6")]
         if matches!(self, Self::SubmitFinding) {
             properties["scoped"] = string();

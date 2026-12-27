@@ -138,6 +138,8 @@ fn read_facts(band: Band, strength: Strength) -> PolicyFacts<'static> {
         reach_known: true,
         #[cfg(feature = "l4")]
         origin: None,
+        #[cfg(feature = "l5")]
+        lowest_confidence: None,
         hourly_count: None,
         #[cfg(feature = "l6")]
         position: Default::default(),
@@ -785,6 +787,8 @@ fn a2_exclusion_uses_declared_lease_and_restore() {
         reach_known: true,
         #[cfg(feature = "l4")]
         origin: None,
+        #[cfg(feature = "l5")]
+        lowest_confidence: None,
         hourly_count: Some(0),
         #[cfg(feature = "l6")]
         position: Default::default(),

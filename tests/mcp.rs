@@ -639,6 +639,17 @@ async fn roles_project_safe_data_and_grade_only_readable_related_findings() {
 
     let mut first = fixture.finding(FINDING, TARGET, SOURCE);
     first["assets"] = json!([TARGET]);
+    #[cfg(feature = "l5")]
+    {
+        first["confidence"] = json!(100);
+        for invalid in [json!(-1), json!(50.5), json!(101)] {
+            let mut finding = first.clone();
+            finding["confidence"] = invalid;
+            reader
+                .rejected("submit_finding", finding, "invalid_finding")
+                .await;
+        }
+    }
     unauthorized_reader
         .rejected("submit_finding", first.clone(), "invalid_finding")
         .await;
@@ -721,6 +732,14 @@ async fn roles_project_safe_data_and_grade_only_readable_related_findings() {
     }
     let findings = planner.success("read_findings", json!({})).await;
     assert_eq!(findings["findings"].as_array().unwrap().len(), 4);
+    #[cfg(feature = "l5")]
+    assert!(
+        findings["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|finding| { finding["id"] == ids[0] && finding["confidence"] == 100 })
+    );
     assert!(
         findings["findings"]
             .as_array()
@@ -783,14 +802,18 @@ async fn roles_project_safe_data_and_grade_only_readable_related_findings() {
     );
 
     let file_key = sha256(b"complement");
-    fs::write(
-        fixture
-            .root
-            .join("findings")
-            .join(format!("{}.json", &file_key[7..])),
-        "secret-log-marker",
-    )
-    .unwrap();
+    let path = fixture
+        .root
+        .join("findings")
+        .join(format!("{}.json", &file_key[7..]));
+    #[cfg(feature = "l5")]
+    fs::write(&path, "secret-log-marker").unwrap();
+    #[cfg(not(feature = "l5"))]
+    {
+        let mut entry: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        entry["finding"]["confidence"] = json!(100);
+        fs::write(&path, entry.to_string()).unwrap();
+    }
     let unrelated = planner
         .success("request_action", fixture.request(target, &ids))
         .await;

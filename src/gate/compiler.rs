@@ -145,6 +145,8 @@ pub struct PolicyFacts<'a> {
     pub reach_known: bool,
     #[cfg(feature = "l4")]
     pub origin: Option<crate::later::l4::Origin>,
+    #[cfg(feature = "l5")]
+    pub lowest_confidence: Option<i64>,
     /// Count for this action type from the appropriate live or shadow ledger.
     pub hourly_count: Option<u64>,
     #[cfg(feature = "l6")]
@@ -253,6 +255,14 @@ impl<const SHADOW: bool> CompiledPolicy<'_, SHADOW> {
             let mut context = context;
             if let Some(origin) = facts.origin {
                 context["origin"] = json!(origin.as_str());
+            }
+            context
+        };
+        #[cfg(feature = "l5")]
+        let context = {
+            let mut context = context;
+            if let Some(confidence) = facts.lowest_confidence {
+                context["lowest_confidence"] = json!(confidence);
             }
             context
         };
@@ -790,6 +800,8 @@ impl<'schema> Rules<'schema> {
                     action_selector(&value["action_types"]),
                     band as i64
                 );
+                #[cfg(feature = "l5")]
+                let selectors = selectors + &crate::later::l5::grant_condition(value);
                 #[cfg(feature = "l6")]
                 let selectors = match value.get("positions") {
                     Some(positions) => format!(

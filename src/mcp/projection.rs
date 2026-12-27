@@ -86,7 +86,7 @@ impl Projector {
             refs.subjects
                 .insert(reference_to_subject.clone(), subject.to_owned());
         }
-        json!({
+        let projected = json!({
             "id": reference,
             "class": finding["class"],
             "subject": reference_to_subject,
@@ -97,7 +97,16 @@ impl Projector {
             "sources": self.references(&finding["sources"]),
             "observed": finding["observed"],
             "evidence_ref": self.opaque(&finding["evidence_ref"]),
-        })
+        });
+        #[cfg(feature = "l5")]
+        let projected = {
+            let mut projected = projected;
+            if let Some(confidence) = finding.get("confidence") {
+                projected["confidence"] = confidence.clone();
+            }
+            projected
+        };
+        projected
     }
 
     /// Preserve every A.4 field. Values taken from a request or containing

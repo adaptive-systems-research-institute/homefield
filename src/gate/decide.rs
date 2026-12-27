@@ -567,6 +567,8 @@ pub(crate) fn rule_inputs<'a, const SHADOW: bool>(
             reach_known: reach.count().is_some(),
             #[cfg(feature = "l4")]
             origin: crate::later::l4::Origin::read(request.value()),
+            #[cfg(feature = "l5")]
+            lowest_confidence: crate::later::l5::lowest_confidence(&counted),
             hourly_count: runtime.hourly_count,
             #[cfg(feature = "l6")]
             position: counted.position(),
