@@ -79,13 +79,22 @@ pub(super) fn inventory<'a>(inputs: &PolicyInputs<'a>, now: DateTime<Utc>) -> Ve
             let set = text(&restriction.document.value()["set"])
                 .parse::<DateTime<Utc>>()
                 .ok()?;
+            #[cfg(feature = "l2")]
+            if crate::later::l2::restriction_expiry(restriction.document)
+                .is_some_and(|expiry| now >= expiry)
+            {
+                return None;
+            }
             (set <= now && restriction.lifted.is_none_or(|lifted| now < lifted))
                 .then_some(restriction.document)
         }));
-    source_rules(documents)
+    source_rules(documents, now)
 }
 
-fn source_rules<'a>(documents: impl IntoIterator<Item = &'a Document>) -> Vec<Ceiling<'a>> {
+fn source_rules<'a>(
+    documents: impl IntoIterator<Item = &'a Document>,
+    _now: DateTime<Utc>,
+) -> Vec<Ceiling<'a>> {
     let mut rules = Vec::new();
     for document in documents {
         let value = document.value();
@@ -112,6 +121,10 @@ fn source_rules<'a>(documents: impl IntoIterator<Item = &'a Document>) -> Vec<Ce
                     .iter()
                     .enumerate()
                 {
+                    #[cfg(feature = "l2")]
+                    if crate::later::l2::lock_expiry(lock).is_some_and(|end| _now >= end) {
+                        continue;
+                    }
                     let mut rule = ceiling(
                         format!("lock:{}", lock["id"].as_str().unwrap()),
                         format!("/locks/{index}"),

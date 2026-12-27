@@ -6,8 +6,26 @@ use serde_json::Map;
 use super::{FormatError, Kind, Problem, Value, child, scalars};
 
 static SCHEMA: LazyLock<Value> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../schemas/core/documents.schema.json"))
-        .expect("built-in Appendix A schema")
+    let core = serde_json::from_str(include_str!("../../schemas/core/documents.schema.json"))
+        .expect("built-in Appendix A schema");
+    #[cfg(feature = "l2")]
+    {
+        let mut core: Value = core;
+        let extensions: Map<String, Value> =
+            serde_json::from_str(include_str!("../../schemas/later/l2.properties.json"))
+                .expect("built-in L2 schema extensions");
+        for (definition, properties) in extensions {
+            let fields = core["$defs"][definition]["properties"]
+                .as_object_mut()
+                .expect("core object definition");
+            for (field, shape) in properties.as_object().expect("additional properties") {
+                assert!(fields.insert(field.clone(), shape.clone()).is_none());
+            }
+        }
+        core
+    }
+    #[cfg(not(feature = "l2"))]
+    core
 });
 
 #[derive(Clone, Copy)]

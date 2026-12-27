@@ -177,6 +177,11 @@ impl<'a> Ledger<'a> {
         &self.history.records
     }
 
+    #[cfg(feature = "l2")]
+    pub(crate) fn decision(&self, hash: &str) -> io::Result<&Value> {
+        self.history.decision(hash)
+    }
+
     pub(crate) fn dispatch_documents(&self, allow: &str) -> io::Result<(&Value, &Value)> {
         let decision = self.history.allowed(allow)?;
         let action = self

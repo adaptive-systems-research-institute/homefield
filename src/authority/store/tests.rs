@@ -18,6 +18,8 @@ use crate::{
 use super::*;
 
 mod deadlines;
+#[cfg(feature = "l2")]
+mod reversal;
 
 const OWNER: &str = "person:owner";
 const SECOND: &str = "person:second";
@@ -919,6 +921,40 @@ fn unsupported_policy_fields_have_unreadable_outcomes() {
         )
         .unwrap();
     assert_eq!(rejected.value()["document"]["refusal"], "invalid_request");
+}
+
+#[cfg(not(feature = "l2"))]
+#[test]
+fn unsupported_l2_defaults_trigger_b6_before_request_and_pause() {
+    let f = Fixture::new();
+    let mut store = f.ready(1);
+    let original = store.version(Kind::Defaults, "").unwrap().value().clone();
+    let path = f.path(&original);
+    for (field, value) in [
+        (
+            "after_human_reversal",
+            json!({"hold_at": "A1", "for": "7d"}),
+        ),
+        (
+            "locks",
+            json!([{"id": "temporary", "highest": "A1", "expires": NOW}]),
+        ),
+    ] {
+        let mut unsupported = original.clone();
+        unsupported[field] = value;
+        fs::write(&path, unsupported.to_string()).unwrap();
+        let record = f
+            .decide(
+                &mut store,
+                at(2),
+                RequestInput::Yaml("malformed: ["),
+                true,
+                None,
+            )
+            .unwrap();
+        assert_eq!(record.value()["document"]["refusal"], "policy_unreadable");
+        assert_eq!(record.value()["document"]["policy_digest"], Value::Null);
+    }
 }
 
 #[test]

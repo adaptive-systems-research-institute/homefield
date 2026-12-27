@@ -35,6 +35,14 @@ If the cache is missing or holds another VERSION, rerun the fetch command above.
 The [core qualification guide](docs/implementation/core-qualification.md) gives
 the acceptance counts and decision reference commands for the core-only build.
 
+Build with `--no-default-features --features l2` to support timed reversal holds.
+Set `after_human_reversal: {hold_at: A1, for: 7d}` in signed defaults to enable
+the hold for that installation. After a person's rejection or applied undo,
+the ledger records a restriction scoped to the original action type and target.
+The restriction id names the source evidence sequence and original decision
+hash. Its `expires` timestamp ends the hold automatically. A signed lift can
+end it early. [L2 local verification](tests/vectors/later/l2/README.md)
+
 Install and run the executable after preparing dependencies.
 
 ```sh

@@ -794,6 +794,48 @@ fn unsupported_additions_fail_by_containing_kind() {
 }
 
 #[test]
+fn reversal_lock_fields_follow_l2_support() {
+    let mut defaults = example(Kind::Defaults);
+    defaults["after_human_reversal"] = json!({"hold_at": "A1", "for": "7d"});
+    let mut restriction = example(Kind::Restriction);
+    restriction["restricts"] = json!({"lock": {
+        "id": "temporary", "highest": "A1", "expires": TIME
+    }});
+
+    #[cfg(not(feature = "l2"))]
+    {
+        assert_error(
+            validate_example(&defaults, Kind::Defaults).unwrap_err(),
+            Kind::Defaults,
+            "/after_human_reversal",
+            Problem::Unsupported,
+        );
+        assert_error(
+            validate_example(&restriction, Kind::Restriction).unwrap_err(),
+            Kind::Restriction,
+            "/restricts/lock/expires",
+            Problem::Unsupported,
+        );
+    }
+    #[cfg(feature = "l2")]
+    {
+        validate_example(&defaults, Kind::Defaults).unwrap();
+        validate_example(&restriction, Kind::Restriction).unwrap();
+        defaults["locks"] = json!([restriction["restricts"]["lock"].clone()]);
+        validate_example(&defaults, Kind::Defaults).unwrap();
+        defaults["after_human_reversal"] = json!({"hold_at": "A1"});
+        assert_error(
+            validate_example(&defaults, Kind::Defaults).unwrap_err(),
+            Kind::Defaults,
+            "/after_human_reversal/for",
+            Problem::Missing,
+        );
+        restriction["restricts"]["lock"]["expires"] = json!("7d");
+        assert!(validate_example(&restriction, Kind::Restriction).is_err());
+    }
+}
+
+#[test]
 fn other_invalid_values_are_rejected_by_kind_and_field() {
     for (kind, path, bad) in [
         (Kind::ActionType, "/changes_state", "yes"),
