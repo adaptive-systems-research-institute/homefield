@@ -133,6 +133,8 @@ pub struct PolicyFacts<'a> {
     pub band: Band,
     pub strength: Strength,
     pub reach_known: bool,
+    #[cfg(feature = "l4")]
+    pub origin: Option<crate::later::l4::Origin>,
     /// Count for this action type from the appropriate live or shadow ledger.
     pub hourly_count: Option<u64>,
 }
@@ -223,17 +225,23 @@ impl<const SHADOW: bool> CompiledPolicy<'_, SHADOW> {
                 .then_some(id)
             })
             .collect();
-        self.facts.policy_request(
-            requester,
-            json!({
-                "level": level,
-                "action_type": facts.action_type,
-                "band": facts.band as i64,
-                "strength": facts.strength as i64,
-                "reach_known": facts.reach_known,
-                "reached_limits": reached,
-            }),
-        )
+        let context = json!({
+            "level": level,
+            "action_type": facts.action_type,
+            "band": facts.band as i64,
+            "strength": facts.strength as i64,
+            "reach_known": facts.reach_known,
+            "reached_limits": reached,
+        });
+        #[cfg(feature = "l4")]
+        let context = {
+            let mut context = context;
+            if let Some(origin) = facts.origin {
+                context["origin"] = json!(origin.as_str());
+            }
+            context
+        };
+        self.facts.policy_request(requester, context)
     }
 
     pub(super) fn authorize(&self, target: &FactSnapshot<'_>, request: &Request) -> Response {
@@ -628,6 +636,8 @@ impl<'schema> Rules<'schema> {
                     },
                     |name| format!("context.strength >= {}", strength(name) as i64),
                 );
+                #[cfg(feature = "l4")]
+                let strength = strength + &crate::later::l4::grant_selector(value);
                 self.rule(
                     format!("grant:{}", string(&value["id"])),
                     origin(&hash, RuleKind::Grant, level),

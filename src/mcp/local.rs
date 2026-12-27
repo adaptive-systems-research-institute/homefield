@@ -45,6 +45,8 @@ pub(super) enum Role {
 pub(super) struct Principal {
     pub(super) role: Role,
     pub(super) identity: String,
+    #[cfg(feature = "l4")]
+    pub(super) origin: Option<crate::later::l4::Origin>,
     uid: u32,
     token_digest: String,
 }

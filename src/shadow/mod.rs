@@ -14,8 +14,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     authority::store::AuthorityStore,
     estate::snapshot::Snapshot,
-    formats::{Document, FormatError, Value, decode_signing_draft},
-    gate::decide::RequestInput,
+    formats::{Document, FormatError, Value},
     ledger::{Attribution, GateRequest},
 };
 
@@ -72,12 +71,11 @@ impl Evaluation {
             return Err(invalid("shadow evaluation clock moved backwards"));
         }
         let decoded;
-        let request = match input.request {
-            RequestInput::Yaml(text) => {
-                decoded = decode_signing_draft(text).unwrap_or(Value::Null);
-                &decoded
-            }
-            RequestInput::Decoded(request) => request,
+        let request = if let Some(request) = input.request.decoded() {
+            request
+        } else {
+            decoded = input.request.decode().unwrap_or(Value::Null);
+            &decoded
         };
         let action = request["action_type"].as_str().filter(|id| {
             input

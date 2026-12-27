@@ -1072,3 +1072,38 @@ fn operational_intake_requires_full_signature_key_and_hash_shapes() {
     lift["lifts"] = HASH.into();
     parse_document(&lift.to_string()).unwrap();
 }
+
+#[test]
+fn l4_fields_are_readable_only_with_the_feature() {
+    for (kind, field, valid, invalid) in [
+        (Kind::ActionRequest, "origin", json!("rule"), json!(null)),
+        (
+            Kind::Decision,
+            "origin",
+            json!("person_started"),
+            json!("human"),
+        ),
+        (
+            Kind::Grant,
+            "origins",
+            json!(["operator_playbook"]),
+            json!(["unknown"]),
+        ),
+    ] {
+        let mut document = example(kind);
+        document[field] = valid;
+        if cfg!(feature = "l4") {
+            validate_example(&document, kind).unwrap();
+            document[field] = invalid;
+            let error = validate_example(&document, kind).unwrap_err();
+            assert_eq!((error.kind, error.problem), (Some(kind), Problem::Invalid));
+        } else {
+            assert_error(
+                validate_example(&document, kind).unwrap_err(),
+                kind,
+                &format!("/{field}"),
+                Problem::Unsupported,
+            );
+        }
+    }
+}
