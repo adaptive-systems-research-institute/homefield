@@ -8,6 +8,9 @@ autobins = false
 [workspace]
 exclude = ["experiments/cedar-probe"]
 
+[features]
+l11 = []
+
 [[bin]]
 name = "homefield"
 path = "src/main.rs"

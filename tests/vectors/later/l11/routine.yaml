@@ -1,0 +1,5 @@
+observed: 2026-12-27T12:00:00Z
+events:
+  - observed: 2026-12-27T12:00:00Z
+    evidence: sha256:d4735e3a265e16eee03f59718b9b5d03019c07d8b6c51f90da3a666eec13ab35
+    activity: {kind: host, asset: 'service:business'}
