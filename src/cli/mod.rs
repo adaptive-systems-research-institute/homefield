@@ -1,5 +1,6 @@
 pub(crate) mod install;
 mod owner;
+mod report;
 mod shadow;
 
 use std::{
@@ -32,6 +33,9 @@ pub fn run() -> ExitCode {
         [command] if command == "--help" || command == "-h" => {
             usage();
             return ExitCode::SUCCESS;
+        }
+        [command, path] if command == "report" => {
+            report::run(Path::new(path)).map(|()| ExitCode::SUCCESS)
         }
         [command, path] if command == "validate" || command == "canonicalize" => {
             run_format(command == "canonicalize", Path::new(path)).map(|()| ExitCode::SUCCESS)
@@ -192,6 +196,7 @@ fn usage() -> ExitCode {
          homefield inspect <dir>\n       \
          homefield attach-signature <file|-> <signer-id> <signature-file>\n       \
          homefield <validate|canonicalize> <file|->\n       \
+         homefield report <history.json|->\n       \
          homefield ledger-export <a9|ocsf> <directory> <ledger-public-key>\n       \
          homefield ledger-verify <directory> <ledger-public-key> <initial-signers> <installer> [--head <hash> | --copy <directory>]"
     );

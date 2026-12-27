@@ -87,7 +87,7 @@ The evaluation builds on published work and fills one gap in it. The CAGE challe
 | Cost | Tokens and dollars per run and per property held, beside the attack framework's cost in the same run |
 | Settings sensitivity | How much the measures above move when the harness settings change and the model stays fixed. Wiz measured a mean gap of 5.1 points between two harnesses across 22 models on its security benchmark, and Endor Labs measured 29% against 19% for one model under two harnesses on vulnerability fixes |
 
-Agent runs vary from one run to the next, so every comparison uses repeated runs and reports the spread.
+Agent runs vary from one run to the next, so every comparison uses repeated runs and reports the spread. The [local core measures report](implementation/core-measures.md) computes the eight ADF core measures from a frozen history and independent observations.
 
 ## Models, access and compute
 
