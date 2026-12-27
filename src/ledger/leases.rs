@@ -378,6 +378,7 @@ impl Ledger<'_> {
                         self.storage.save_effect(&allow, &effect)?;
                         let end = attempt(Expiry {
                             undo: ExpiryUndo {
+                                now,
                                 decision: &allow,
                                 requested_target: string(&original["target"]),
                                 target: target(original),
@@ -418,12 +419,48 @@ impl Ledger<'_> {
             .ok_or_else(|| invalid("no recorded action"))
     }
 
+    /// Project a verified, separately authorized removal from its existing
+    /// carried-out record. The exact prior placement and target must match.
+    #[cfg(feature = "l11")]
+    fn retire_removed_decoy(
+        &self,
+        actions: &mut BTreeMap<&str, Lifecycle<'_>>,
+        removal: &Value,
+        allow: &str,
+    ) {
+        use crate::later::l11::actions::{MARKER, PLACE, REMOVE};
+
+        let removed = &removal["state_before"][MARKER];
+        let Some(placement) = removed["decision"].as_str() else {
+            return;
+        };
+        if removal["result"] == "applied"
+            && removal["verified"] == true
+            && self
+                .effect(allow, removal)
+                .is_some_and(|effect| effect.values_set.get(MARKER) == Some(&Value::Null))
+            && let (Ok(placed), Ok(allowed)) =
+                (self.history.allowed(placement), self.history.allowed(allow))
+            && placed["action_type"] == PLACE
+            && allowed["action_type"] == REMOVE
+            && target(placed) == target(allowed)
+            && let Some(original) = actions.get_mut(placement)
+            && self
+                .effect(placement, original.execution)
+                .is_some_and(|effect| effect.values_set.get(MARKER) == Some(removed))
+        {
+            original.in_force = false;
+        }
+    }
+
     fn lifecycles(&self) -> BTreeMap<&str, Lifecycle<'_>> {
         let mut actions = BTreeMap::<_, Lifecycle<'_>>::new();
         for record in self.records().iter().map(Document::value) {
             let allow = string(&record["decision"]);
             match string(&record["event"]) {
                 "carried_out" => {
+                    #[cfg(feature = "l11")]
+                    self.retire_removed_decoy(&mut actions, record, allow);
                     let in_force = record["result"] == "applied"
                         || record["state_before"]
                             .as_object()

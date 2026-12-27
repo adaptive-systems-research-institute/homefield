@@ -18,3 +18,9 @@ process. An assigned source can then report a `decoy_contact` observation
 for an inert asset using the asset ID, a timestamp and an evidence digest.
 Routine host observations remain ordinary telemetry. Outside consumers
 with unverified skip behavior appear as inventory gaps.
+
+`actions.schema.json` checks the two local action types, `place_decoy` and
+`remove_decoy`, after the core A.1 checks. Their arguments are empty because
+the owner binds the slot and fixed content outside the request. Placement
+has a duration and names removal as its inverse. Removal has no lease or
+inverse. A core-only build treats L11 action declarations as unsupported.

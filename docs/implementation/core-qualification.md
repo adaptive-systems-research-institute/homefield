@@ -65,6 +65,9 @@ for installation, self-approval, pause, signed lift and audit.
 | Hold | Isolate | Verify A2 and A3 isolation, management availability, rate limits and the lease end or a separately approved release. |
 | Respond | Evict, Restore | Verify revocation and recurrence checks, then restore the approved canary and verify the result. Recheck high-band authority and undo. |
 
+With `l11`, the actuator can select [Respond with Deceive](l11-decoys.md).
+Qualify L11 separately from the core profile results.
+
 The installed CLI provides the Map operator flow. Use the installed executable
 and the profile adapters exercised by the disconnected integration fixtures for
 the range rehearsal. The combined `install range_core_owner` test uses a single
