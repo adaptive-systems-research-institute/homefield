@@ -44,6 +44,8 @@ pub use event::{
     Verification,
 };
 pub use export::{D3fendTactic, export_a9, export_ocsf};
+#[cfg(feature = "l9")]
+pub(crate) use leases::end_stops_action;
 pub(crate) use verify::telemetry_records;
 pub use verify::{Checkpoint, HeadComparison, VerifiedLedger, verify_ledger};
 

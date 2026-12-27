@@ -1,7 +1,11 @@
 use super::*;
 use crate::{
-    actuation::dispatch::{Dispatch, ExecutionFacts, Profile, Request},
+    actuation::{
+        dispatch::{Dispatch, ExecutionFacts, Profile, Request},
+        leases::EarlyEnd,
+    },
     later::l9::{Confirmation, LocalDispositions, View},
+    ledger::{ResultKind, UndoBy},
 };
 
 const TARGET: &str = "host:ws-0412";
@@ -314,6 +318,56 @@ fn signed_confirmations_extend_both_exceptions_and_expiry_reopens_evaluation() {
                 .ends
                 .is_empty()
         );
+    }
+}
+
+#[test]
+fn failed_or_unverified_undo_preserves_a_confirmed_disposition() {
+    let fixture = Fixture::new();
+    let schema = FactSchema::new([("disposition_active", FactType::Bool)]).unwrap();
+    let facts = Facts::new();
+    let mut store = setup(&fixture, &schema, &facts);
+    let backend = LocalDispositions::open(fixture.root.path()).unwrap();
+    let decision = facts.decide(&mut store, &schema, "suppress_detection", 1, None);
+    let allow = decision.value()["decision"].as_str().unwrap();
+    let executed = facts.execute(&mut store, &schema, &backend, allow, 2);
+    assert_eq!(executed.value()["verified"], true);
+    let end = store.lease_status(allow).unwrap().lease_until.unwrap();
+    store
+        .confirm_disposition(&confirmation(allow, OWNER, end, 1), at(3))
+        .unwrap();
+    let repeat = facts.finding_at("f-after-confirmation", 4, SOURCE);
+    assert!(facts.hidden(&store, &repeat, 4));
+
+    let mut asset = facts.asset.value().clone();
+    asset["facts"] = json!([{
+        "name": "disposition_active", "value": false, "source": "source:local-dispositions",
+        "confirmed": timestamp(at(5)), "fresh_for": "1m",
+    }]);
+    let observed = Snapshot::new([document(&asset)]).unwrap();
+    for (second, result, snapshot, verified, in_force) in [
+        (5, ResultKind::Failed, Some(&observed), json!(true), true),
+        (6, ResultKind::Applied, None, json!("unverifiable"), true),
+        (7, ResultKind::Applied, Some(&observed), json!(true), false),
+    ] {
+        let undo = store
+            .ledger()
+            .record_early_end(
+                allow,
+                UndoBy::Person(OWNER),
+                &schema,
+                EarlyEnd {
+                    result,
+                    executed_at: at(second),
+                    recorded_at: at(second),
+                    observed: snapshot,
+                },
+            )
+            .unwrap();
+        assert_eq!(undo.value()["event"], "undone");
+        assert_eq!(undo.value()["verified"], verified);
+        assert_eq!(store.lease_status(allow).unwrap().in_force, in_force);
+        assert_eq!(facts.hidden(&store, &repeat, second), in_force, "{undo:?}");
     }
 }
 

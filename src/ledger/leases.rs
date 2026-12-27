@@ -43,6 +43,11 @@ struct Lifecycle<'a> {
     expiry_recorded: bool,
 }
 
+/// Whether validated end evidence establishes that the action has stopped.
+pub(crate) fn end_stops_action(record: &Value) -> bool {
+    record["result"] != "failed" && record["verified"] == true
+}
+
 impl Lifecycle<'_> {
     fn lease_until(&self) -> Option<DateTime<Utc>> {
         self.lease["lease_until"]
@@ -529,8 +534,7 @@ impl Ledger<'_> {
                 }
                 "ended" | "undone" => {
                     if let Some(action) = actions.get_mut(allow) {
-                        action.in_force =
-                            record["result"] == "failed" || record["verified"] != true;
+                        action.in_force = !end_stops_action(record);
                         action.end = Some(record);
                         action.expiry_recorded |= record["event"] == "ended";
                     }

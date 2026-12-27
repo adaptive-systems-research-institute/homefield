@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 use crate::{
     authority::canonical::{CanonicalError, canonical_document},
     formats::Document,
-    ledger::timestamp,
+    ledger::{end_stops_action, timestamp},
 };
 
 pub use local::LocalDispositions;
@@ -199,7 +199,7 @@ impl<'a> View<'a> {
                         entry.lease_until = None;
                     }
                 }
-                Some("ended" | "undone") => {
+                Some("ended" | "undone") if end_stops_action(record) => {
                     if let Some(hash) = record["decision"].as_str() {
                         dispositions.remove(hash);
                     }
