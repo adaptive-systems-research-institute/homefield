@@ -1,3 +1,4 @@
+pub mod actions;
 pub mod inventory;
 
 pub(crate) mod contact;

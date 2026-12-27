@@ -978,6 +978,65 @@ fn unsupported_l2_defaults_trigger_b6_before_request_and_pause() {
     }
 }
 
+#[cfg(not(feature = "l11"))]
+#[test]
+fn disabled_l11_recovers_signed_history_and_refuses_unreadable_catalog() {
+    let fixture = Fixture::new();
+    let mut store = fixture.ready(1);
+    let asked = fixture.request(&mut store, 0);
+    let asking = text(&asked.value()["decision"]);
+    let declarations: Vec<Value> =
+        serde_yaml_ng::from_str(include_str!("../../later/l11/actions.yaml")).unwrap();
+
+    for mut declaration in declarations {
+        let now = at(1);
+        declaration["signatures"] =
+            json!([{"signer": OWNER, "signature": signature(&declaration, 1)}]);
+        let document = Document::from_recorded(declaration, Kind::ActionType).unwrap();
+        let change = store
+            .state
+            .activation(document.clone(), OWNER, &store.ledger_key, now)
+            .unwrap();
+        store.files.stage(change.activated_document()).unwrap();
+        store
+            .ledger
+            .transition(
+                Transition::Activated {
+                    document: AuthenticatedDocument::from_store(&document),
+                    statement: None,
+                },
+                now,
+            )
+            .unwrap();
+        store.state.apply(change);
+    }
+    drop(store);
+
+    let mut store = fixture.open().unwrap();
+    for id in ["remove_decoy", "place_decoy"] {
+        assert!(store.version(Kind::ActionType, id).is_some(), "{id}");
+    }
+    for pass in [None, Some(asking)] {
+        let recorded = fixture
+            .decide(
+                &mut store,
+                at(2),
+                RequestInput::Yaml("malformed: ["),
+                true,
+                pass,
+            )
+            .unwrap();
+        let decision = &recorded.value()["document"];
+        assert_eq!(decision["refusal"], "policy_unreadable");
+        assert_eq!(decision["policy_digest"], Value::Null);
+        assert_eq!(decision["compiled_digest"], Value::Null);
+        assert_eq!(
+            decision["reasons"],
+            json!(["the catalog could not be read"])
+        );
+    }
+}
+
 #[cfg(feature = "l6")]
 #[test]
 fn position_lock_witnesses_distinguish_unknown_unscoped_and_scoped() {
