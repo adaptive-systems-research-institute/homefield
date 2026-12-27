@@ -115,8 +115,15 @@ pub async fn connect(socket: &Path, token_file: &Path, server_uid: u32) -> io::R
 struct Session {
     state: Arc<State>,
     role: Role,
-    identity: Arc<str>,
+    caller: Caller,
     references: Arc<Mutex<References>>,
+}
+
+#[derive(Clone)]
+struct Caller {
+    identity: Arc<str>,
+    #[cfg(feature = "l4")]
+    origin: Option<crate::later::l4::Origin>,
 }
 
 impl Session {
@@ -124,7 +131,11 @@ impl Session {
         Self {
             state,
             role: principal.role,
-            identity: Arc::from(principal.identity.as_str()),
+            caller: Caller {
+                identity: Arc::from(principal.identity.as_str()),
+                #[cfg(feature = "l4")]
+                origin: principal.origin,
+            },
             references: Arc::default(),
         }
     }
@@ -161,13 +172,13 @@ impl ServerHandler for Session {
         };
         let state = self.state.clone();
         let references = self.references.clone();
-        let identity = self.identity.clone();
+        let caller = self.caller.clone();
         let result = tokio::task::spawn_blocking(move || {
             let mut references = references.lock().map_err(|_| "service_unavailable")?;
             state.call(
                 operation,
                 request.arguments.unwrap_or_default(),
-                &identity,
+                &caller,
                 &mut references,
             )
         })
@@ -226,9 +237,10 @@ impl State {
         &self,
         operation: Operation,
         arguments: Map<String, Value>,
-        identity: &str,
+        caller: &Caller,
         refs: &mut References,
     ) -> ToolOutput {
+        let identity = caller.identity.as_ref();
         match operation {
             Operation::SubmitFinding => {
                 let finding = Document::from_value(Value::Object(arguments), Kind::Finding)
@@ -277,7 +289,7 @@ impl State {
             }
             Operation::PreviewAction | Operation::RequestAction => self.request_action(
                 arguments,
-                identity,
+                caller,
                 refs,
                 matches!(operation, Operation::PreviewAction),
             ),
@@ -342,10 +354,11 @@ impl State {
     fn request_action(
         &self,
         mut arguments: Map<String, Value>,
-        identity: &str,
+        caller: &Caller,
         refs: &References,
         preview: bool,
     ) -> ToolOutput {
+        let identity = caller.identity.as_ref();
         let shadow = if let Some(shadow) = &self.shadow {
             if shadow.harness.agent != identity {
                 return Err("shadow_harness_identity_mismatch");
@@ -425,6 +438,9 @@ impl State {
                 .get(id)?;
             Some((&entry.document, entry.producer.as_str()))
         };
+        #[cfg(feature = "l4")]
+        let request = RequestInput::bind(&request, caller.origin);
+        #[cfg(not(feature = "l4"))]
         let request = RequestInput::Decoded(&request);
         let record = if preview || shadow.is_some() {
             let policy = match &self.shadow {

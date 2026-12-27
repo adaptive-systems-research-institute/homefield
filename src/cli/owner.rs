@@ -358,11 +358,12 @@ fn answer_approval(root: &Path, asking: &OsStr, path: Option<&Path>) -> CliResul
         let policy = authority.compile(&schema, now);
         let estate = installation.estate().ok();
         let findings = Findings::view(root, false);
+        let request = authority.ledger().replay_input(asking, &request)?;
         Some(record_decision(
             &mut authority,
             policy,
             estate.as_ref(),
-            RequestInput::Decoded(&request),
+            request,
             DecisionPass::Approval(asking),
             now,
             Some(&findings),
@@ -389,11 +390,12 @@ fn expire_approvals(root: &Path) -> CliResult<()> {
     for asking in &work {
         if let Some(request) = authority.expire_approval(asking, now)? {
             let policy = authority.compile(&schema, now);
+            let request = authority.ledger().replay_input(asking, &request)?;
             let decision = record_decision(
                 &mut authority,
                 policy,
                 estate.as_ref(),
-                RequestInput::Decoded(&request),
+                request,
                 DecisionPass::Fallback(asking),
                 now,
                 Some(&findings),
@@ -464,10 +466,7 @@ fn record_decision<const SHADOW: bool>(
         rechecks: &BTreeMap::new(),
     };
     let citations = std::cell::OnceCell::new();
-    let finding_request = match &request {
-        RequestInput::Decoded(value) => Some(*value),
-        RequestInput::Yaml(_) => None,
-    };
+    let finding_request = request.decoded();
     let read_finding = |id: &str| {
         let findings = findings?;
         let request = finding_request?;

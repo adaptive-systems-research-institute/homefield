@@ -6,8 +6,15 @@ use serde_json::Map;
 use super::{FormatError, Kind, Problem, Value, child, scalars};
 
 static SCHEMA: LazyLock<Value> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../schemas/core/documents.schema.json"))
-        .expect("built-in Appendix A schema")
+    let schema = serde_json::from_str(include_str!("../../schemas/core/documents.schema.json"))
+        .expect("built-in Appendix A schema");
+    #[cfg(feature = "l4")]
+    let schema = {
+        let mut schema = schema;
+        crate::later::l4::extend_schema(&mut schema);
+        schema
+    };
+    schema
 });
 
 #[derive(Clone, Copy)]

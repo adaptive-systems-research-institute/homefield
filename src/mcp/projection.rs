@@ -158,7 +158,7 @@ impl Projector {
                 )
             },
         );
-        json!({
+        let decision = json!({
             "kind": value["kind"],
             "spec": value["spec"],
             "id": value["id"],
@@ -186,7 +186,14 @@ impl Projector {
             "policy_digest": value["policy_digest"],
             "compiled_digest": value["compiled_digest"],
             "reasons": self.references(&value["reasons"]),
-        })
+        });
+        #[cfg(feature = "l4")]
+        let decision = {
+            let mut decision = decision;
+            crate::later::l4::project(value, &mut decision);
+            decision
+        };
+        decision
     }
 
     fn rules(&self, rules: &Value, fixed_fields: &[&str]) -> Vec<Value> {
