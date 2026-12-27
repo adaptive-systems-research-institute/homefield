@@ -88,6 +88,26 @@ impl History {
             })
     }
 
+    #[cfg(feature = "l10")]
+    pub(super) fn tool_pin_bound(&self, decision: &str, pin: &Document) -> bool {
+        let Some(&index) = self.decisions.get(decision) else {
+            return false;
+        };
+        let pin = pin.value();
+        let Some(activated) = self.records.iter().rposition(|record| {
+            let record = record.value();
+            record["event"] == "activated" && &record["document"] == pin
+        }) else {
+            return false;
+        };
+        let decision = &self.records[index].value()["document"];
+        activated < index
+            && (decision["approvals"].as_array().is_some_and(Vec::is_empty)
+                || replayed_pass(decision)
+                    .and_then(|(asking, _)| self.decisions.get(asking))
+                    .is_some_and(|asking| activated < *asking))
+    }
+
     pub(super) fn related_action_at(&self, decision: &str, action: &str) -> Option<&Value> {
         self.catalog_action_at(*self.decisions.get(decision)?, action)
     }

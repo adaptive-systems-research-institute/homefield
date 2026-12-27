@@ -6,9 +6,27 @@ use serde_json::Map;
 use super::{FormatError, Kind, Problem, Value, child, scalars};
 
 static SCHEMA: LazyLock<Value> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../schemas/core/documents.schema.json"))
-        .expect("built-in Appendix A schema")
+    let schema = serde_json::from_str(include_str!("../../schemas/core/documents.schema.json"))
+        .expect("built-in Appendix A schema");
+    #[cfg(feature = "l10")]
+    let schema = with_tool_pins(schema);
+    schema
 });
+
+#[cfg(feature = "l10")]
+fn with_tool_pins(mut schema: Value) -> Value {
+    // Resolve the standalone optional schema against the core definitions.
+    let source = include_str!("../../schemas/later/l10/tool-pin.schema.json");
+    let pin = serde_json::from_str(&source.replace("../../core/documents.schema.json#", "#"))
+        .expect("built-in tool pin schema");
+    let defs = &mut schema["$defs"];
+    defs["tool_pin"] = pin;
+    defs["evidence_activated"]["properties"]["document"]["anyOf"]
+        .as_array_mut()
+        .expect("activation schema lists document kinds")
+        .push(serde_json::json!({"$ref": "#/$defs/tool_pin"}));
+    schema
+}
 
 #[derive(Clone, Copy)]
 pub(super) enum Mode {
@@ -161,6 +179,16 @@ fn validate(
         if !re.is_match(value.as_str().expect("schema-checked string")) {
             return Err(invalid("invalid string format"));
         }
+    }
+    if let Some(minimum) = schema["minLength"].as_u64()
+        && (value
+            .as_str()
+            .expect("schema-checked string")
+            .chars()
+            .count() as u64)
+            < minimum
+    {
+        return Err(invalid("string is too short"));
     }
     if let Some(minimum) = schema["minimum"].as_u64() {
         let number = value.as_number().expect("schema-checked integer");

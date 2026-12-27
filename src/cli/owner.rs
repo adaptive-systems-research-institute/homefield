@@ -54,6 +54,10 @@ pub(super) fn dispatch(command: &OsStr, args: &[std::ffi::OsString]) -> Option<C
         ("map", [root, export @ ..]) if export.len() <= 1 => map(root, export.first().copied()),
         ("check", [root, flags @ ..]) => check(root, active(flags)?),
         ("decide", [root, request, flags @ ..]) => decide(root, request, active(flags)?),
+        #[cfg(feature = "l10")]
+        ("tool-review", [root, adapter, tool]) => {
+            tool_review(root, adapter.to_str()?, tool.to_str()?)
+        }
         ("review", [root, asking]) => review(root, asking.as_os_str()),
         ("answer", [root, asking, answer]) => {
             answer_approval(root, asking.as_os_str(), Some(answer))
@@ -316,6 +320,30 @@ fn request_source(path: &Path, unreadable_policy: bool) -> io::Result<String> {
         Err(_) if unreadable_policy => Ok(String::new()),
         result => result,
     }
+}
+
+#[cfg(feature = "l10")]
+fn tool_review(root: &Path, adapter: &str, tool: &str) -> CliResult<()> {
+    let store = Installation::read(root)?.open_store()?;
+    let review = store
+        .tool_review(adapter, tool)?
+        .ok_or_else(|| invalid("no withdrawal for this tool"))?;
+    let reviewed: Value = serde_json::from_str(&review.reviewed)?;
+    let observed = review
+        .observed
+        .as_deref()
+        .map(serde_json::from_str::<Value>)
+        .transpose()?;
+    let changed: Option<Vec<_>> = observed.as_ref().map(|after| {
+        ["name", "description", "inputSchema"].into_iter()
+            .filter(|field| reviewed[field] != after[field])
+            .map(|field| json!({"field": field, "reviewed": reviewed[field], "observed": after[field]}))
+            .collect()
+    });
+    print_json(
+        &json!({"adapter": adapter, "tool": tool, "reason": review.reason, "changes": changed}),
+    );
+    Ok(())
 }
 
 fn review(root: &Path, asking: &OsStr) -> CliResult<()> {
@@ -600,16 +628,7 @@ fn attach_signature(draft: &Path, signer: &OsStr, signature: &Path) -> CliResult
         return Ok(());
     }
     let draft = parse_document(&source)?;
-    if !matches!(
-        draft.kind(),
-        Kind::Signers
-            | Kind::Defaults
-            | Kind::ActionType
-            | Kind::FindingClass
-            | Kind::Property
-            | Kind::Grant
-            | Kind::Lift
-    ) {
+    if !draft.kind().uses_rule_signatures() {
         return Err(invalid("expected a rules document or approval").into());
     }
     let signatures = value["signatures"]

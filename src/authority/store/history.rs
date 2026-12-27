@@ -111,6 +111,15 @@ impl State {
         Ok(state)
     }
 
+    #[cfg(feature = "l10")]
+    pub(super) fn tool_pin(&self, adapter: &str, tool: &str) -> Option<&PolicyDocument> {
+        self.versions.values().find(|pin| {
+            pin.document.kind() == Kind::ToolPin
+                && pin.document.value()["adapter"] == adapter
+                && pin.document.value()["tool"] == tool
+        })
+    }
+
     pub(super) fn activation(
         &self,
         document: Document,
@@ -143,6 +152,17 @@ impl State {
 
         if !compiler::versioned(document.kind()) {
             return Err(invalid("expected a signed policy version"));
+        }
+        #[cfg(feature = "l10")]
+        if document.kind() == Kind::ToolPin {
+            let value = document.value();
+            let previous = self.version(Kind::ToolPin, entry.id());
+            let pair = self.tool_pin(text(&value["adapter"]), text(&value["tool"]));
+            if pair.map(PolicyDocument::id) != previous.map(PolicyDocument::id) {
+                return Err(invalid(
+                    "tool pin cannot change its adapter or tool or duplicate a binding",
+                ));
+            }
         }
         let previous = self
             .version(document.kind(), entry.id())

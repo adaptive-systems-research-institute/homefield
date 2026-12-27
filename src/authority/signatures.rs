@@ -266,16 +266,7 @@ impl SignerList {
         document: &'a Document,
     ) -> Result<BTreeMap<&'a str, &'a str>, SignatureError> {
         let kind = document.kind();
-        if !matches!(
-            kind,
-            Kind::ActionType
-                | Kind::FindingClass
-                | Kind::Grant
-                | Kind::Property
-                | Kind::Defaults
-                | Kind::Signers
-                | Kind::Lift
-        ) {
+        if !kind.uses_rule_signatures() {
             return Err(SignatureError::WrongDocumentKind(kind));
         }
         let candidates = signature_entries(document)?;

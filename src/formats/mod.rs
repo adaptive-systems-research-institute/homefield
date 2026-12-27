@@ -33,6 +33,8 @@ pub enum Kind {
     Signers,
     Restriction,
     Lift,
+    #[cfg(feature = "l10")]
+    ToolPin,
 }
 
 impl Kind {
@@ -53,6 +55,23 @@ impl Kind {
         Self::Lift,
     ];
 
+    pub(crate) fn uses_rule_signatures(self) -> bool {
+        #[cfg(feature = "l10")]
+        if self == Self::ToolPin {
+            return true;
+        }
+        matches!(
+            self,
+            Self::ActionType
+                | Self::FindingClass
+                | Self::Grant
+                | Self::Property
+                | Self::Defaults
+                | Self::Signers
+                | Self::Lift
+        )
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::ActionType => "action_type",
@@ -69,6 +88,8 @@ impl Kind {
             Self::Signers => "signers",
             Self::Restriction => "restriction",
             Self::Lift => "lift",
+            #[cfg(feature = "l10")]
+            Self::ToolPin => "tool_pin",
         }
     }
 }
@@ -83,6 +104,10 @@ impl FromStr for Kind {
     type Err = ();
 
     fn from_str(name: &str) -> Result<Self, Self::Err> {
+        #[cfg(feature = "l10")]
+        if name == Self::ToolPin.as_str() {
+            return Ok(Self::ToolPin);
+        }
         Self::ALL
             .into_iter()
             .find(|kind| kind.as_str() == name)

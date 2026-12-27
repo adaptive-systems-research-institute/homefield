@@ -2,6 +2,8 @@
 
 mod history;
 mod storage;
+#[cfg(feature = "l10")]
+mod tool_pins;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -96,6 +98,8 @@ pub struct PolicyRequest<'a> {
 pub struct AuthorityStore {
     ledger: Ledger<'static>,
     files: Storage,
+    #[cfg(feature = "l10")]
+    tool_states: crate::later::l10::ToolStates,
     state: State,
     installer: String,
     components: BTreeSet<String>,
@@ -125,6 +129,8 @@ impl AuthorityStore {
         Ok(Self {
             ledger,
             files,
+            #[cfg(feature = "l10")]
+            tool_states: crate::later::l10::ToolStates::open(root)?,
             state,
             installer: installer.into(),
             components: components.into_iter().collect(),
@@ -243,6 +249,10 @@ impl AuthorityStore {
         seeds: &[WitnessSeed<'_>],
     ) -> Result<ActivationReceipt, StoreError> {
         let now = policy_time(now);
+        #[cfg(feature = "l10")]
+        if document.kind() == Kind::ToolPin {
+            return Err(StoreError::Rejected("load tool pins through the issuer"));
+        }
         if !compiler::versioned(document.kind()) {
             return Err(StoreError::Rejected("expected a versioned policy document"));
         }
@@ -810,7 +820,15 @@ impl AuthorityStore {
     fn inputs(&self, now: DateTime<Utc>, strict: bool) -> Result<Inputs<'_>, PolicyUnavailable> {
         let mut versions = Vec::new();
         for entry in self.state.versions.values() {
-            self.files.verify(entry)?;
+            #[cfg(feature = "l10")]
+            let is_tool_pin = entry.document.kind() == Kind::ToolPin;
+            #[cfg(not(feature = "l10"))]
+            let is_tool_pin = false;
+            // Tool pin versions come from the verified ledger. An unreadable
+            // pin file withdraws its tool at the issuer boundary.
+            if !is_tool_pin {
+                self.files.verify(entry)?;
+            }
             versions.push(Version {
                 document: AuthenticatedDocument::from_store(&entry.document),
                 current: true,

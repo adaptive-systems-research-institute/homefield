@@ -469,6 +469,10 @@ pub(crate) fn compile_projection<'schema, const SHADOW: bool>(
 }
 
 pub(crate) fn versioned(kind: Kind) -> bool {
+    #[cfg(feature = "l10")]
+    if kind == Kind::ToolPin {
+        return true;
+    }
     matches!(
         kind,
         Kind::Defaults | Kind::Signers | Kind::ActionType | Kind::FindingClass | Kind::Property

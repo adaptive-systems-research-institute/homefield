@@ -22,6 +22,19 @@ use ActuationError::{
 /// arguments, without access to Homefield's ledger or policy storage.
 pub trait LocalEstate {
     fn accepts(&self, operation: Operation<'_>) -> bool;
+
+    /// Return the definition from this executing instance. `None` denotes a
+    /// native operation. A tool with a missing definition returns `Some(Err)`.
+    /// For pinned operations the registered verb identifies the tool. Lookup
+    /// and apply must resolve the same instance while the issuer holds its lock.
+    #[cfg(feature = "l10")]
+    fn tool_definition(
+        &self,
+        _adapter: &str,
+        _tool: &str,
+    ) -> Option<io::Result<serde_json::Value>> {
+        None
+    }
     /// True only for a target-side release that survives withdrawal of issuer
     /// access or loss of the Homefield process.
     fn releases_without_homefield(&self, _operation: Operation<'_>) -> bool {
@@ -153,6 +166,84 @@ impl<E: LocalEstate> LocalIssuer<E> {
         Ok(())
     }
 
+    /// Load a reviewed version from this issuer's own tool instance. The
+    /// signed pin attests to the exact bytes reviewed by the owner.
+    #[cfg(feature = "l10")]
+    pub fn load_tool_pin(
+        &self,
+        store: &mut super::store::AuthorityStore,
+        schema: &crate::gate::facts::FactSchema,
+        pin: &crate::formats::Document,
+        witnesses: &[super::candidate::WitnessSeed<'_>],
+    ) -> Result<super::store::ActivationReceipt, super::store::StoreError> {
+        use super::store::StoreError;
+        if pin.kind() != crate::formats::Kind::ToolPin || !store.matches_estate(self.ledger_key()) {
+            return Err(StoreError::Rejected(
+                "expected a tool pin for this issuer's estate",
+            ));
+        }
+        let adapter = pin.value()["adapter"].as_str().expect("validated adapter");
+        let tool = pin.value()["tool"].as_str().expect("validated tool");
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| io::Error::other(Unavailable))?;
+        let now = self.time(&mut state).map_err(io::Error::other)?;
+        let definition = state.estate.tool_definition(adapter, tool);
+        // Inspect any effective pin before considering a replacement. A
+        // failed replacement cannot erase an observed withdrawal.
+        if let Err(ActuationError::Unavailable) =
+            store.check_tool(adapter, tool, definition.as_ref(), None)
+        {
+            return Err(StoreError::Rejected("current tool state unavailable"));
+        }
+        let definition = definition.ok_or(StoreError::Rejected("unknown tool instance"))??;
+        store.admit_tool_pin(schema, pin, &definition, now, witnesses)
+    }
+
+    /// Check an already signed version when the issuer loads a tool, including
+    /// after restart. An observed mismatch withdraws the version durably.
+    #[cfg(feature = "l10")]
+    pub fn load_pinned_tool(
+        &self,
+        store: &mut super::store::AuthorityStore,
+        adapter: &str,
+        tool: &str,
+    ) -> Result<(), ActuationError> {
+        if !store.matches_estate(self.ledger_key()) {
+            return Err(Unauthorized);
+        }
+        let state = self.state.lock().map_err(|_| Unavailable)?;
+        store
+            .check_tool(
+                adapter,
+                tool,
+                state.estate.tool_definition(adapter, tool).as_ref(),
+                None,
+            )?
+            .ok_or(Unauthorized)?;
+        Ok(())
+    }
+
+    #[cfg(feature = "l10")]
+    pub(crate) fn check_tool(
+        &self,
+        store: &mut super::store::AuthorityStore,
+        operation: Operation<'_>,
+        allow: &str,
+    ) -> Result<Option<crate::later::l10::CheckedPin>, ActuationError> {
+        let state = self.state.lock().map_err(|_| Unavailable)?;
+        store.check_tool(
+            operation.adapter,
+            operation.verb,
+            state
+                .estate
+                .tool_definition(operation.adapter, operation.verb)
+                .as_ref(),
+            Some(allow),
+        )
+    }
+
     /// The caller must hold the ledger writer and consume the durable allow
     /// before entering this boundary. Only this method lends a capability.
     pub(crate) fn issue<A: Adapter>(
@@ -161,7 +252,7 @@ impl<E: LocalEstate> LocalIssuer<E> {
         window: (DateTime<Utc>, Option<DateTime<Utc>>),
         requires_release: bool,
         adapter: &mut A,
-        mut start: impl FnMut(DateTime<Utc>) -> Result<Option<DateTime<Utc>>, ActuationError>,
+        mut start: impl FnMut(DateTime<Utc>, &E) -> Result<Option<DateTime<Utc>>, ActuationError>,
         effect: &mut Option<Effect>,
     ) -> Result<(), ActuationError> {
         let Attempt {
@@ -208,7 +299,7 @@ impl<E: LocalEstate> LocalIssuer<E> {
                 return Err(Inactive);
             }
             claim.pending = false;
-            let next_change = start(now)?;
+            let next_change = start(now, &state.estate)?;
             let at = self.confirm_window(&mut state, expires_at, next_change)?;
             if requires_release && !state.estate.releases_without_homefield(operation) {
                 return Err(Unavailable);

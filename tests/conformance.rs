@@ -90,6 +90,38 @@ fn findings_inputs(inputs: &Inputs) -> (Catalog, BTreeMap<&str, Document>) {
     (catalog, findings)
 }
 
+#[cfg(feature = "l10")]
+#[test]
+fn published_tool_definition_matches_canonical_bytes_and_hash() {
+    use homefield::later::l10::{canonical_definition, definition_hash};
+
+    let fixture = hash_answers();
+    let answers = fixture["answers"].as_sequence().unwrap();
+    let answer = answers
+        .iter()
+        .find(|answer| answer["name"] == "tool-definition")
+        .unwrap();
+    assert_eq!(answer["of"], "tool_definition");
+    let definition = serde_json::to_value(&answer["input"]).unwrap();
+    for _ in 0..2 {
+        let canonical = canonical_definition(&definition).unwrap();
+        assert_eq!(
+            canonical.as_bytes(),
+            answer["canonical"].as_str().unwrap().as_bytes()
+        );
+        assert_eq!(
+            definition_hash(&definition).unwrap(),
+            answer["hash"].as_str().unwrap()
+        );
+        let payload: Value = serde_json::from_str(&canonical).unwrap();
+        assert_eq!(
+            payload["inputSchema"]["properties"]["state"],
+            definition["inputSchema"]["properties"]["state"]
+        );
+    }
+    println!("Published L10 hash answers: 1/1; core answers are checked separately");
+}
+
 #[test]
 fn published_core_decisions() {
     let vectors = cases();
