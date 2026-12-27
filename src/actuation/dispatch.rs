@@ -558,13 +558,15 @@ impl<'a> Authorization<'a> {
     }
 
     fn operation<A: Adapter>(&self) -> Result<Operation<'_>, ActuationError> {
-        if self.action["changes_state"] != true || self.decision["action_type"] != A::ACTION_TYPE {
+        let action_type = text(&self.decision["action_type"]);
+        let verb = text(&self.action["verb"]);
+        if self.action["changes_state"] != true || !A::accepts_action(action_type, verb) {
             return Err(ScopeMismatch);
         }
         Ok(Operation {
             adapter: A::ID,
-            action_type: A::ACTION_TYPE,
-            verb: text(&self.action["verb"]),
+            action_type,
+            verb,
             requested_target: text(&self.decision["target"]),
             target: self.decision["computed"]["target"]
                 .as_str()

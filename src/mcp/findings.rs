@@ -61,7 +61,7 @@ impl Findings {
         self.0.join(format!("{}.json", &hash[7..]))
     }
 
-    fn read(&self, id: &str) -> Option<Entry> {
+    pub(crate) fn read(&self, id: &str) -> Option<Entry> {
         let entry = read_file(&self.path(id))?;
         (entry.document.value()["id"] == id).then_some(entry)
     }

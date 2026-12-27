@@ -395,6 +395,9 @@ fn scenario<'a>(
     .map_err(|(kind, error)| format!("{}: {error}", kind.code()))?;
     check_preconditions(&inputs.target, action.document().value())
         .map_err(|(kind, error)| format!("{}: {error}", kind.code()))?;
+    #[cfg(feature = "l9")]
+    crate::gate::decide::check_disposition(inputs.disposition_applies)
+        .map_err(|(kind, error)| format!("{}: {error}", kind.code()))?;
     Ok(inputs)
 }
 

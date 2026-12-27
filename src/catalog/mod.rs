@@ -17,6 +17,24 @@ pub struct Catalog {
 }
 
 impl Catalog {
+    #[cfg(feature = "l9")]
+    pub(crate) fn can_close(&self, action: &Value, class: &Value) -> bool {
+        use crate::later::l9::CLOSE;
+
+        let lists = |value: &Value| {
+            value["closes"]
+                .as_array()
+                .is_some_and(|classes| classes.contains(class))
+        };
+        let locked = |value: &Value| matches!(value["lock"].as_str(), Some("A0" | "A1"));
+        (action["closes"].is_null() || lists(action))
+            && ((lists(action) && locked(action))
+                || !self.actions.values().any(|entry| {
+                    let value = entry.document().value();
+                    value["verb"] == CLOSE && locked(value) && lists(value)
+                }))
+    }
+
     /// Build a catalog from a policy snapshot whose documents have been authenticated.
     pub fn from_authenticated(
         documents: impl IntoIterator<Item = Document>,
@@ -89,6 +107,17 @@ impl Catalog {
             if let Some(undo) = value["reversibility"]["undo"].as_str() {
                 let inverse =
                     self.validate_action_reference(id, value, undo, "/reversibility/undo")?;
+                #[cfg(feature = "l9")]
+                if crate::later::l9::is_disposition(&value["verb"])
+                    && value["lease"] != "none"
+                    && inverse.document().value()["verb"] != crate::later::l9::REMOVE
+                {
+                    return Err(invalid(
+                        Kind::ActionType,
+                        "/reversibility/undo",
+                        "expected the disposition inverse",
+                    ));
+                }
                 if value["changes_state"] == true && inverse.0.value()["changes_state"] == false {
                     return Err(invalid(
                         Kind::ActionType,
@@ -118,6 +147,19 @@ impl Catalog {
                     return Err(invalid(
                         Kind::ActionType,
                         "/no_value_for",
+                        format!("{id} names unknown finding class {class}"),
+                    ));
+                }
+            }
+            #[cfg(feature = "l9")]
+            for class in value["closes"].as_array().into_iter().flatten() {
+                if !self
+                    .classes
+                    .contains_key(class.as_str().expect("validated class ID"))
+                {
+                    return Err(invalid(
+                        Kind::ActionType,
+                        "/closes",
                         format!("{id} names unknown finding class {class}"),
                     ));
                 }

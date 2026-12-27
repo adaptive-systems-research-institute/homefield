@@ -82,6 +82,13 @@ static DECOY_ACTIONS: LazyLock<Value> = LazyLock::new(|| {
         .expect("built-in L11 action schema")
 });
 
+static L9_ACTION_FIELDS: LazyLock<Map<String, Value>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../schemas/later/l9/action-type-fields.json"
+    ))
+    .expect("built-in L9 action type fields")
+});
+
 static L12_GRANT_FIELD_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../schemas/later/l12/finding_classes.json"))
         .expect("built-in L12 grant field schema")
@@ -96,10 +103,28 @@ pub(super) fn supported_policy_fields(kind: Kind, value: &Value) -> bool {
     if !cfg!(feature = "l11") && kind == Kind::ActionType && l11_action_field(value).is_some() {
         return false;
     }
+    if !cfg!(feature = "l9")
+        && kind == Kind::ActionType
+        && (is_l9_verb(&value["verb"])
+            || L9_ACTION_FIELDS
+                .keys()
+                .any(|name| value.get(name).is_some()))
+    {
+        return false;
+    }
     cfg!(feature = "l3")
         || L3_SCHEMA[kind.as_str()]
             .as_object()
             .is_none_or(|fields| fields.keys().all(|name| value.get(name).is_none()))
+}
+
+fn is_l9_verb(verb: &Value) -> bool {
+    matches!(
+        verb.as_str(),
+        Some(
+            "close_finding" | "suppress_detection" | "add_allow_list_entry" | "remove_disposition"
+        )
+    )
 }
 
 fn l11_action_field(value: &Value) -> Option<&'static str> {
@@ -514,6 +539,13 @@ fn validate_fields(
     }
     for (name, value) in object {
         let field = child(path, name);
+        if doc_kind == Some(Kind::ActionType)
+            && (cfg!(feature = "l9") || matches!(mode, Mode::Recorded))
+            && let Some(rule) = L9_ACTION_FIELDS.get(name)
+        {
+            validate(rule, value, kind, &field, mode)?;
+            continue;
+        }
         if doc_kind == Some(Kind::Grant)
             && name == L12_GRANT_FIELD
             && (cfg!(feature = "l12") || matches!(mode, Mode::Recorded))
@@ -591,6 +623,18 @@ fn validate_relationships(
             }
         }
         Kind::ActionType => {
+            #[cfg(feature = "l9")]
+            crate::later::l9::validate_action(object)
+                .map_err(|(field, reason)| invalid(field, reason))?;
+            #[cfg(not(feature = "l9"))]
+            if !matches!(mode, Mode::Recorded) && is_l9_verb(&object["verb"]) {
+                return Err(FormatError::new(
+                    Some(kind),
+                    &child(path, "verb"),
+                    Problem::Unsupported,
+                    "requires the l9 feature",
+                ));
+            }
             if let Some(count) = object.get("reach_count").and_then(Value::as_str)
                 && object["arguments"][count] != "count"
             {

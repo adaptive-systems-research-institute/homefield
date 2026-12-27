@@ -122,6 +122,10 @@ pub(super) fn initial_proposals() -> CliResult<Vec<Document>> {
 }
 
 impl<'a> Installation<'a> {
+    pub(super) fn root(&self) -> &Path {
+        self.root
+    }
+
     pub(crate) fn read(root: &'a Path) -> CliResult<Self> {
         let metadata = fs::symlink_metadata(root)?;
         if !metadata.is_dir() {
