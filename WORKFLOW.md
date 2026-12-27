@@ -169,7 +169,7 @@ workflow.
    - `Todo` -> immediately move to `In Progress`, then ensure bootstrap workpad comment exists (create if missing), then start execution flow.
      - If PR is already attached, start by reviewing the latest Linear issue comments and all open PR comments, then decide required changes vs explicit pushback responses.
    - `In Progress` -> continue execution flow from current scratchpad comment.
-   - `Human Review` -> wait and poll for decision/review updates.
+   - `Human Review` -> let OpenSymphony wait for the decision.
    - `Merging` -> on entry, open and follow `.agents/skills/land/SKILL.md`; do not call `gh pr merge` directly.
    - `Rework` -> run rework flow.
    - `Done` -> do nothing and shut down.
@@ -276,22 +276,19 @@ Active review provider: `codex`
      To switch providers later, edit the value above and follow
      https://github.com/kumanday/OpenSymphony/blob/main/docs/codex-code-review-setup.md -->
 
-Both providers post standard GitHub reviews with inline comments. Every PR gets
-at least one and at most eight completed full-PR scans when a provider is active:
-the automatic scan at PR creation, then only the re-triggers needed after the
-review finds issues and remediation changes the head. Treat findings from either
-provider identically under the PR feedback sweep protocol below.
+Count the automatic opening review as scan 1. Allow at most eight full
+scans per PR across all branch updates and rework. Keep one review ledger in
+the workpad with request IDs, reviewed commits, outcomes and resolutions.
+Use the [review procedure](docs/implementation/review-handoff.md) for every
+changed head, including required merges from develop. A clean scan ends the
+cycle for that exact commit. A reaction alone cannot establish readiness.
 
-Track completed scans in the single workpad with scan number, reviewed head SHA,
-status, and finding resolution. A full scan reviews the entire current PR, not
-only the commits since the prior scan. A completed clean review for the current
-head ends automated review: Codex 👍 or an explicit no-issues result counts as
-clean when the feedback sweep finds no unresolved actionable item; 👀 means only
-that review is still running. Never re-trigger a clean unchanged head, request a
-scan while the previous scan is running, or request a ninth automated scan.
-An exact-commit local review is read-only and covers only the named commit
-against its parent or parents; record its command and result in the workpad and
-do not post another automated-review trigger.
+First integrate the current base, resolve conflicts and validate. Before a
+request, read the latest PR head, review summary, outstanding requests and
+ledger. If a scan is pending, wait for it. If the evidence is uncertain,
+reconcile it before spending another scan. A new verified integration or
+remediation head with stale review evidence is eligible for one fresh scan
+within budget. Never request scan 9.
 
 Whenever this workflow says "re-trigger AI review", perform the action that
 matches the active provider:
@@ -365,21 +362,14 @@ When a ticket has an attached PR, run this protocol before moving to `Human Revi
    - After making code changes, reply in the thread: "Fixed in <commit-sha>: <brief description of change>" or "Pushback: <justification for not making the requested change>".
    - The goal is for the reviewer to see your response in context and easily track resolution status.
 5. Update the workpad plan/checklist to include each feedback item and its resolution status.
-6. For the current scan, batch accepted findings into one remediation push,
-   re-run validation, reply in the originating threads, and wait for checks.
-   Do not request a review merely because a push occurred.
-7. Record the completed scan and reviewed head SHA in the workpad review ledger.
-8. If the completed scan is clean for the current head and no actionable
-   feedback remains, end automated review. Do not re-trigger it.
-9. If findings caused remediation changes, and fewer than eight full scans have
-   completed, re-trigger one full review using `Automated AI PR review`, then
-   repeat this sweep for the new head.
-   - Do **not** re-trigger at PR creation; the automatic review is scan 1.
-   - Never have more than one requested scan running at a time.
-10. After scan 8, do not request another automated review. If scan 8 produces
-   accepted fixes, batch and validate them once, then run an exact-commit local
-   review of those final remediation commits. Address valid blocking findings
-   locally and repeat exact-commit review as needed; never start scan 9.
+6. Batch accepted fixes and required integration changes. Withdraw readiness
+   before pushing. Validate the new head and reply in the original threads.
+7. Follow the review procedure above. Wait for checks and review through
+   OpenSymphony. On a new conflict, integrate develop before requesting a scan.
+8. At the ceiling, record exact-commit local review and the operator handoff.
+   Local review never satisfies the Actions check. Keep the PR unready and
+   return a single human wait for a decision, with the specific reason, when
+   an operator exception is necessary. Do not wait for an impossible check.
 
 ## Blocked-access escape hatch (required behavior)
 
@@ -427,7 +417,7 @@ Use this only when completion is blocked by missing required tools or missing au
     - Do not include PR URL in the workpad comment; keep PR linkage on the issue via attachment/link fields.
     - Add a short `### Confusions` section at the bottom when any part of task execution was unclear/confusing, with concise bullets.
     - Do not post any additional completion summary comment.
-11. Before moving to `Human Review`, poll PR feedback and checks:
+11. Before moving to `Human Review`, inspect PR feedback and checks once.
     - Read the PR `Manual QA Plan` comment (when present) and use it to sharpen UI/runtime test coverage for the current change.
     - Run the full PR feedback sweep protocol.
     - Confirm PR checks are passing (green) after the latest changes.
@@ -445,13 +435,13 @@ Use this only when completion is blocked by missing required tools or missing au
 ## Step 3: Human Review and merge handling
 
 1. When the issue is in `Human Review`, do not code or change ticket content.
-2. On every `Human Review` poll cycle, fetch feedback in this order before doing anything else:
+2. When resumed for a review decision, fetch feedback in this order before doing anything else:
    - latest Linear issue comments
    - top-level PR comments (`gh pr view --comments`)
    - inline PR review comments (`gh api repos/<owner>/<repo>/pulls/<pr>/comments`)
    - PR review summaries/states (`gh pr view --json reviews,reviewDecision`)
    - PR check state (`gh pr view --json statusCheckRollup`)
-3. Poll silently by default while the issue remains in `Human Review`.
+3. Return control to OpenSymphony while the issue remains in `Human Review`.
    - Do not add a new Linear comment.
    - Do not rewrite the workpad comment just because a poll happened, the retry counter increased, or the PR is still waiting on the same human decision.
    - Only update the single workpad comment when something materially changes: new actionable feedback arrives, approval/review/check/mergeability state changes, the ticket leaves `Human Review`, or you need a one-time escalation after an unusually long stall.
@@ -472,7 +462,7 @@ Use this only when completion is blocked by missing required tools or missing au
    - Required validation items from the ticket are incomplete
    Wait for the human to move the issue to `Merging` only when genuinely ready.
 8. If the PR is still open, open and follow `.agents/skills/land/SKILL.md` to perform the repo-specific final merge-readiness checks and handoff. Do not call `gh pr merge` directly.
-9. Continue polling while the issue remains in `Merging`. As soon as the attached PR is observed in `MERGED` state, move the issue to `Done`.
+9. Return control to OpenSymphony while the issue remains in `Merging`. On confirmed merge, verify the landed tree and reconcile the workpad and issue.
 
 ## Step 4: Rework handling
 
@@ -496,13 +486,11 @@ For most code review feedback (addressing comments, small fixes, requested tweak
    - Validation steps re-run
 5. Re-run validation/tests to ensure changes are correct.
    - Always inspect current PR checks (`gh pr view --json statusCheckRollup`) before declaring feedback addressed.
-   - If any required check is failing, treat that as unfinished rework even if the latest review text is positive.
-6. After pushing follow-up commits that resolve review findings, consult the
-   workpad review ledger. Request one full scan only when the current head has
-   not received a clean scan and fewer than eight scans have completed. A clean
-   scan for the unchanged head ends the cycle. At the ceiling, use exact-commit
-   local review and never request scan 9.
-7. Move the issue back to `Human Review` once all feedback is addressed.
+   - Resolve failing checks. For a stale review, use the head-specific procedure before deciding whether any code change is needed.
+6. Apply the same head-specific review procedure to remediation and required
+   integration pushes. Carry the ledger forward. Honor the eight-scan ceiling.
+7. Follow the review-gated path for eligible PRs. Route protected changes to
+   the operator after the completion checks.
 
 **Preserve review history**: Keeping the same PR preserves all discussion context, review threads, and decision history. Reviewers can see incremental changes rather than starting from scratch.
 
@@ -533,9 +521,9 @@ For major rework:
 - Acceptance criteria and required ticket-provided validation items are complete.
 - Validation/tests are green for the latest commit.
 - When an automated provider is active, the workpad records a clean completed
-  full-PR scan for the current head, or the eight-scan ceiling plus exact-commit
-  review of later remediation. All findings are resolved or explicitly pushed
-  back in the originating thread.
+  full-PR scan for the current head. A stale check at the scan ceiling uses
+  the operator handoff in In Progress. Resolve findings or record justified
+  pushback in the originating thread.
 - PR feedback sweep is complete and no actionable comments remain.
 - PR checks are green, branch is pushed, and PR is linked on the issue.
 - Required PR metadata is present (`symphony` label).
@@ -559,11 +547,11 @@ For major rework:
 - Shared guidance documents (`.agents/skills/custom-codereview-guide.md`, `AGENTS.md`, this file) are durable and task-agnostic. Never write PR-specific or ticket-specific content into them — no "already resolved, do not re-flag" lists, no per-PR evidence dumps. Respond to review feedback in the PR's review threads; only add guidance that applies to all future work.
 - Never mention `@codex` in any comment except the exact re-trigger phrase `@codex review`, and only when the active review provider is `codex`.
 - Never exceed eight completed automated full-PR scans for one PR. After scan 8,
-  review later remediation or merge-conflict commits locally by exact commit.
+  use the operator handoff for any changed head.
 - Never ask a review bot (Codex or OpenHands) to implement, fix, or push changes; implement all fixes in this workspace through the normal flow.
 - Do not move to `Human Review` unless the `Completion bar before Human Review` is satisfied.
 - **Never merge or allow merge of a PR with outstanding critical feedback or failing checks.** This includes not moving to `Merging` if feedback sweep shows unresolved comments.
-- In `Human Review`, do not make changes; wait and poll.
+- In `Human Review`, leave the branch unchanged and let OpenSymphony wait.
 - If state is terminal (`Done`), do nothing and shut down.
 - Keep issue text concise, specific, and reviewer-oriented.
 - If blocked and no workpad exists yet, add one blocker comment describing blocker, impact, and next unblock action.
@@ -693,11 +681,12 @@ instructions only when the trusted default branch enables `review-gated` in
 - Remove your readiness label before any push or immediately on new feedback.
   Preserve `human-review` and `do-not-merge`. Resolve feedback, rerun validation
   and obtain a clean review of the new head within the eight-scan limit. If
-  automation cannot qualify, use the normal Human Review path.
+  the scan budget is exhausted, follow the operator handoff above. Keep
+  ordinary CI failures and unresolved feedback in rework.
 - After signaling readiness, `gh workflow run review-gated-auto-merge.yml` on
   the default branch can accelerate the scheduled check. Use no inputs.
-- While eligible, monitor checks, feedback and the head in In Progress. The
-  trusted workflow alone performs the squash. Never enable native auto-merge.
+- While eligible, stay In Progress. The trusted workflow performs the squash.
+  Use the bounded merge wait in the review procedure. Never enable native auto-merge.
   On confirmed GitHub MERGED, update the workpad and dashboard and move the
   linked issue to Done. Leave memory capture and workspace cleanup to the
   configured lifecycle.
