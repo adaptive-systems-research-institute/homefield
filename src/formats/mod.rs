@@ -208,6 +208,8 @@ pub struct Document {
     value: Value,
 }
 
+pub(crate) const L12_GRANT_FIELD: &str = "finding_classes";
+
 impl Document {
     pub(crate) fn from_value(value: Value, expected: Kind) -> Result<Self, FormatError> {
         let kind =
