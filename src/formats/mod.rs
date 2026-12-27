@@ -25,6 +25,8 @@ pub(crate) fn supported_additions() -> &'static [&'static str] {
         "L1",
         #[cfg(feature = "l2")]
         "L2",
+        #[cfg(feature = "l3")]
+        "L3",
     ]
 }
 
@@ -182,6 +184,15 @@ impl Document {
         let kind =
             schema::validate_document(&value, Some(expected), "", schema::Mode::Operational)?;
         Ok(Self { kind, value })
+    }
+
+    pub(crate) fn from_recorded(value: Value, expected: Kind) -> Result<Self, FormatError> {
+        let kind = schema::validate_document(&value, Some(expected), "", schema::Mode::Recorded)?;
+        Ok(Self { kind, value })
+    }
+
+    pub(crate) fn supported_policy_fields(&self) -> bool {
+        schema::supported_policy_fields(self.kind, &self.value)
     }
 
     pub fn kind(&self) -> Kind {
