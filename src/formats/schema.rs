@@ -55,6 +55,18 @@ static SCHEMA: LazyLock<Value> = LazyLock::new(|| {
     schema
 });
 
+static L3_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../schemas/later/l3/extensions.json"))
+        .expect("built-in L3 schema extensions")
+});
+
+pub(super) fn supported_policy_fields(kind: Kind, value: &Value) -> bool {
+    cfg!(feature = "l3")
+        || L3_SCHEMA[kind.as_str()]
+            .as_object()
+            .is_none_or(|fields| fields.keys().all(|name| value.get(name).is_none()))
+}
+
 #[cfg(feature = "l8")]
 static GRANT_PROPOSAL: LazyLock<Value> = LazyLock::new(|| {
     serde_json::from_str(include_str!(
@@ -88,6 +100,7 @@ pub(crate) fn grant_proposal_tool_schema() -> Map<String, Value> {
 pub(super) enum Mode {
     Operational,
     EstateObservation,
+    Recorded,
     #[cfg(test)]
     Illustration,
 }
@@ -95,7 +108,7 @@ pub(super) enum Mode {
 impl Mode {
     pub(super) fn allows_abbreviations(self) -> bool {
         match self {
-            Self::Operational | Self::EstateObservation => false,
+            Self::Operational | Self::EstateObservation | Self::Recorded => false,
             #[cfg(test)]
             Self::Illustration => true,
         }
@@ -421,8 +434,22 @@ fn validate_fields(
     }
     for (name, value) in object {
         let field = child(path, name);
-        if let Some(rule) = properties.and_then(|fields| fields.get(name)) {
-            validate(rule, value, kind, &field, mode)?;
+        let extension = doc_kind
+            .filter(|_| cfg!(feature = "l3") || matches!(mode, Mode::Recorded))
+            .and_then(|kind| L3_SCHEMA[kind.as_str()].get(name));
+        if let Some(rule) = properties.and_then(|fields| fields.get(name)).or(extension) {
+            // Historical evidence stays readable across feature changes.
+            // The embedded policy is checked again when read for execution.
+            let field_mode = if matches!(mode, Mode::Operational)
+                && doc_kind == Some(Kind::Evidence)
+                && name == "document"
+                && object["event"] == "activated"
+            {
+                Mode::Recorded
+            } else {
+                mode
+            };
+            validate(rule, value, kind, &field, field_mode)?;
         } else if schema["additionalProperties"] == false {
             return Err(FormatError::new(
                 Some(kind),
@@ -468,6 +495,14 @@ fn validate_relationships(
         return Err(invalid("decoy", "an outside address cannot be a decoy"));
     }
     match kind {
+        #[cfg(feature = "l3")]
+        Kind::Defaults => {
+            if let Some(hours) = object.get("working_hours") {
+                crate::later::l3::WorkingHours::parse(hours).map_err(|(field, reason)| {
+                    FormatError::invalid(kind, &child(&child(path, "working_hours"), field), reason)
+                })?;
+            }
+        }
         Kind::ActionType => {
             #[cfg(feature = "l9")]
             crate::later::l9::validate_action(object)
