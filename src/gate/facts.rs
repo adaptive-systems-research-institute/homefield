@@ -160,7 +160,27 @@ impl FactSchema {
                 }
             }}),
         );
-        let schema = json!({"": {
+        let policy_context = json!({
+            "level": {"type": "Long"},
+            "band": {"type": "Long"},
+            "strength": {"type": "Long"},
+            "action_type": {"type": "String"},
+            "reach_known": {"type": "Boolean"},
+            "reached_limits": {"type": "Set", "element": {"type": "String"}}
+        });
+        #[cfg(feature = "l4")]
+        let policy_context = {
+            let mut policy_context = policy_context;
+            policy_context["origin"] = json!({"type": "String", "required": false});
+            policy_context
+        };
+        #[cfg(feature = "l6")]
+        let policy_context = {
+            let mut policy_context = policy_context;
+            crate::later::l6::add_context_schema(&mut policy_context);
+            policy_context
+        };
+        let cedar = Schema::from_json_value(json!({"": {
             "entityTypes": {
                 "Agent": {},
                 "Asset": {"shape": {"type": "Record", "attributes": attributes}}
@@ -174,26 +194,11 @@ impl FactSchema {
                 "policy": {"appliesTo": {
                     "principalTypes": ["Agent"],
                     "resourceTypes": ["Asset"],
-                    "context": {"type": "Record", "attributes": {
-                        "level": {"type": "Long"},
-                        "band": {"type": "Long"},
-                        "strength": {"type": "Long"},
-                        "action_type": {"type": "String"},
-                        "reach_known": {"type": "Boolean"},
-                        "reached_limits": {"type": "Set", "element": {"type": "String"}}
-                    }}
+                    "context": {"type": "Record", "attributes": policy_context}
                 }}
             }
-        }});
-        #[cfg(feature = "l4")]
-        let schema = {
-            let mut schema = schema;
-            schema[""]["actions"]["policy"]["appliesTo"]["context"]["attributes"]["origin"] =
-                json!({"type": "String", "required": false});
-            schema
-        };
-        let cedar =
-            Schema::from_json_value(schema).map_err(|error| FactError(error.to_string()))?;
+        }}))
+        .map_err(|error| FactError(error.to_string()))?;
         Ok(Self { cedar, named })
     }
 

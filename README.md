@@ -10,6 +10,9 @@ The Rust workspace builds a `homefield` executable that prints its version. The 
 
 Homefield implements specification version 0.1.1. [`adf-spec.toml`](adf-spec.toml) pins the version and the commit, and this repository holds no copy of the specification. To read the pinned version locally, run the script below. It puts the files in `.adf-spec/`, which git ignores.
 
+Build with `--no-default-features --features l6` for L6 intruder position.
+See the [observable action and lock examples](examples/catalogs/l6/).
+
 ```bash
 scripts/fetch-spec.sh
 ```
