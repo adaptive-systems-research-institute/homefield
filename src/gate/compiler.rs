@@ -21,7 +21,7 @@ use crate::{
         signatures::AuthenticatedDocument,
     },
     catalog::{ActionType, Catalog},
-    formats::{Document, Kind, Value},
+    formats::{Document, Kind, L12_GRANT_FIELD, Value},
 };
 
 use super::{
@@ -132,6 +132,7 @@ struct RateLimit {
     threshold: BigUint,
 }
 
+#[derive(Clone)]
 pub struct PolicyFacts<'a> {
     pub action_type: &'a str,
     pub band: Band,
@@ -143,6 +144,9 @@ pub struct PolicyFacts<'a> {
     pub hourly_count: Option<u64>,
     #[cfg(feature = "l6")]
     pub position: crate::later::l6::PositionEvidence,
+    /// Present when every citation was readable and at least one was supplied.
+    #[cfg(feature = "l12")]
+    pub cited_finding_classes: Option<BTreeSet<&'a str>>,
 }
 
 impl<const SHADOW: bool> CompiledPolicy<'_, SHADOW> {
@@ -253,6 +257,14 @@ impl<const SHADOW: bool> CompiledPolicy<'_, SHADOW> {
             facts.position.add_context(&mut context);
             context
         };
+        #[cfg(feature = "l12")]
+        let context = {
+            let mut context = context;
+            if let Some(classes) = &facts.cited_finding_classes {
+                context["cited_finding_classes"] = json!(classes);
+            }
+            context
+        };
         self.facts.policy_request(requester, context)
     }
 
@@ -339,6 +351,18 @@ pub(crate) fn project<'a>(
         let document = grant.document.document();
         if document.kind() != Kind::Grant {
             return Err(CompileError::new("expected authenticated grant".into()));
+        }
+        if !cfg!(feature = "l12") && document.value().get(L12_GRANT_FIELD).is_some() {
+            continue;
+        }
+        #[cfg(feature = "l12")]
+        if crate::later::l12::unknown_class(document.value(), |class| {
+            documents.contains_key(&(Kind::FindingClass.as_str(), class))
+        })
+        .is_some()
+        {
+            // A grant with an invalid catalog reference is unreadable under B.6.
+            continue;
         }
         let (_, id) = key(document);
         let state = grant_state(document, grant.status, inputs.restrictions, decided)?;
@@ -492,6 +516,15 @@ pub(crate) fn compile_projection<'schema, const SHADOW: bool>(
     .map_err(|error| CompileError::new(error.to_string()))?;
     let mut builder = Rules::new(facts);
     for document in documents.values() {
+        #[cfg(feature = "l12")]
+        if document.kind() == Kind::Grant
+            && crate::later::l12::unknown_class(document.value(), |class| {
+                documents.contains_key(&(Kind::FindingClass.as_str(), class))
+            })
+            .is_some()
+        {
+            continue;
+        }
         // In shadow the B.4 membership can change without changing a
         // compiled rule (for example, a proposal for an unused property).
         builder.document(
@@ -661,6 +694,15 @@ impl<'schema> Rules<'schema> {
                     Some(positions) => format!(
                         "{selectors} && {}",
                         crate::later::l6::grant_selector(positions)
+                    ),
+                    None => selectors,
+                };
+                #[cfg(feature = "l12")]
+                let selectors = match crate::later::l12::classes(value) {
+                    Some([]) => return Ok(()),
+                    Some(_) => format!(
+                        "{selectors} && context has cited_finding_classes && {}.containsAll(context.cited_finding_classes)",
+                        value[L12_GRANT_FIELD],
                     ),
                     None => selectors,
                 };

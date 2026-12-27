@@ -313,6 +313,12 @@ impl AuthorityStore {
                 "no valid signature from a named rules signer",
             ));
         }
+        #[cfg(feature = "l12")]
+        if let Some(class) = crate::later::l12::unknown_class(received.value(), |class| {
+            self.state.version(Kind::FindingClass, class).is_some()
+        }) {
+            return Err(invalid(format!("unknown grant finding class {class}")).into());
+        }
         let mut merged = received.value().clone();
         merged["state"] = json!("proposed");
         let mut signatures = pending

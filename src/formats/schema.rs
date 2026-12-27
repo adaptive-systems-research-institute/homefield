@@ -3,7 +3,7 @@ use std::{collections::BTreeSet, sync::LazyLock};
 use regex::Regex;
 use serde_json::Map;
 
-use super::{FormatError, Kind, Problem, Value, child, scalars};
+use super::{FormatError, Kind, L12_GRANT_FIELD, Problem, Value, child, scalars};
 
 static SCHEMA: LazyLock<Value> = LazyLock::new(|| {
     let schema: Value =
@@ -64,6 +64,11 @@ static SCHEMA: LazyLock<Value> = LazyLock::new(|| {
     schema
 });
 
+static L12_GRANT_FIELD_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../schemas/later/l12/finding_classes.json"))
+        .expect("built-in L12 grant field schema")
+});
+
 static L3_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../schemas/later/l3/extensions.json"))
         .expect("built-in L3 schema extensions")
@@ -78,10 +83,18 @@ pub(super) fn supported_policy_fields(kind: Kind, value: &Value) -> bool {
 
 #[cfg(feature = "l8")]
 static GRANT_PROPOSAL: LazyLock<Value> = LazyLock::new(|| {
-    serde_json::from_str(include_str!(
+    let schema: Value = serde_json::from_str(include_str!(
         "../../schemas/later/l8/grant-proposal.schema.json"
     ))
-    .expect("built-in L8 schema")
+    .expect("built-in L8 schema");
+    #[cfg(feature = "l12")]
+    let schema = {
+        let mut schema = schema;
+        schema["properties"]["grant"]["properties"][L12_GRANT_FIELD] =
+            L12_GRANT_FIELD_SCHEMA.clone();
+        schema
+    };
+    schema
 });
 
 #[cfg(all(unix, feature = "l8"))]
@@ -443,6 +456,13 @@ fn validate_fields(
     }
     for (name, value) in object {
         let field = child(path, name);
+        if doc_kind == Some(Kind::Grant)
+            && name == L12_GRANT_FIELD
+            && (cfg!(feature = "l12") || matches!(mode, Mode::Recorded))
+        {
+            validate(&L12_GRANT_FIELD_SCHEMA, value, kind, &field, mode)?;
+            continue;
+        }
         let extension = doc_kind
             .filter(|_| cfg!(feature = "l3") || matches!(mode, Mode::Recorded))
             .and_then(|kind| L3_SCHEMA[kind.as_str()].get(name));

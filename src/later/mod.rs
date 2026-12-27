@@ -4,6 +4,8 @@
 pub mod l1;
 #[cfg(feature = "l11")]
 pub mod l11;
+#[cfg(feature = "l12")]
+pub(crate) mod l12;
 #[cfg(feature = "l2")]
 pub(crate) mod l2;
 #[cfg(feature = "l3")]
