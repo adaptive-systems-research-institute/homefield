@@ -58,3 +58,16 @@ the test with `UPDATE_KODEBLUE_FIXTURES=1` and then run it normally to verify
 deterministic output. The [dependency vectors](dependency-vectors.json) retain
 the full Core inputs for the same request before and after it becomes
 protected. The harness rejects fixture evidence at native intake.
+
+## Detection-specific translation
+
+With the `l12` feature, `translate_l12` maps the pinned fixture's repeated
+failed-login detection to `auth.bruteforce` and emits an unsigned grant
+draft. Register the class and its authenticated producers in the signed
+catalog before submitting the grant. Each citation must match a listed class.
+The source rule's validity period sets the expiry. The action type holds the
+block lease and the cap. For this single-rule fixture, the translated cap is
+the smaller of the source rule cap and the configured action-type cap.
+Homefield counts across the estate by action type. kodeblue counts per server
+and per rule. The native rule checks and Homefield decisions are compared
+separately from live trigger dispatch and runtime counts.

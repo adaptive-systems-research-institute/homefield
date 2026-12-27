@@ -167,6 +167,16 @@ async fn proposals_stay_out_of_policy_and_either_signed_candidate_can_claim_the_
         assert_eq!(properties["expires"]["format"], "adf-utc-second");
         assert!(properties["minimum_strength"]["enum"].is_array());
         assert!(properties["highest_band"]["enum"].is_array());
+        if cfg!(feature = "l12") {
+            assert_eq!(properties["finding_classes"]["type"], "array");
+            assert_eq!(properties["finding_classes"]["items"]["type"], "string");
+            let required = schema["properties"]["grant"]["required"]
+                .as_array()
+                .unwrap();
+            assert!(!required.contains(&json!("finding_classes")));
+        } else {
+            assert!(properties.get("finding_classes").is_none());
+        }
 
         let mut invalid = first.clone();
         invalid["findings"] = json!([future]);
