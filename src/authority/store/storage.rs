@@ -63,6 +63,9 @@ impl Storage {
             ),
             _ => PolicyUnavailable::Catalog,
         };
+        if !entry.document.supported_policy_fields() {
+            return Err(unreadable());
+        }
         let bytes = fs::read(self.documents.join(filename(entry))).map_err(|_| unreadable())?;
         let mut stored: Value = serde_json::from_slice(&bytes).map_err(|_| unreadable())?;
         let expected = entry.document.value();
