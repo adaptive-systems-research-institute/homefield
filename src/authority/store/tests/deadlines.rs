@@ -77,7 +77,13 @@ fn ask(f: &Fixture, store: &mut AuthorityStore, request: &Value) -> Document {
     ask
 }
 
-fn vote(ask: &Document, person: &str, seed: u8, answer: &str, at: DateTime<Utc>) -> Document {
+pub(super) fn vote(
+    ask: &Document,
+    person: &str,
+    seed: u8,
+    answer: &str,
+    at: DateTime<Utc>,
+) -> Document {
     let mut value = json!({
         "kind": "approval", "spec": "adf/0.1",
         "decision": ask.value()["decision"],

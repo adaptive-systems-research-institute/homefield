@@ -10,6 +10,7 @@ pub mod harden;
 
 #[cfg(any(
     feature = "l1",
+    feature = "l2",
     feature = "l3",
     feature = "l4",
     feature = "l6",

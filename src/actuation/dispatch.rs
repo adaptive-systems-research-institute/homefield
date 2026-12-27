@@ -511,7 +511,6 @@ impl Dispatch<'_> {
         };
         if let Some(original) = claim.undo_of {
             return store
-                .ledger()
                 .record_requested_end(&original, allow, at, outcome)
                 .map_err(storage_error);
         }

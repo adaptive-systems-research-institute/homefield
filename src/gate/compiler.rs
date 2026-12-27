@@ -410,6 +410,10 @@ pub(crate) fn project<'a>(
             lifted: restriction.lifted,
             target,
         };
+        #[cfg(feature = "l2")]
+        if crate::later::l2::restriction_expiry(document).is_some_and(|end| decided >= end) {
+            continue;
+        }
         if state.in_force_at(decided) {
             select(&mut documents, &mut member_hashes, document)?;
         }
@@ -482,7 +486,7 @@ pub(crate) fn project<'a>(
 
     member_hashes.sort_unstable();
     let digest = sha256(canonical_hash_list(member_hashes.iter().map(String::as_str)).as_bytes());
-    let next_change = grant_states
+    let changes = grant_states
         .values()
         .filter(|grant| matches!(grant.status, GrantStatus::Active | GrantStatus::Paused))
         .map(|grant| grant.expires)
@@ -492,9 +496,27 @@ pub(crate) fn project<'a>(
                 .iter()
                 .flat_map(|rule| [Some(instant(&rule.document.value()["set"])), rule.lifted])
                 .flatten(),
-        )
-        .filter(|time| *time > decided)
-        .min();
+        );
+    #[cfg(feature = "l2")]
+    let changes = changes
+        .chain(documents.values().filter_map(|document| {
+            (document.kind() == Kind::Restriction)
+                .then(|| crate::later::l2::restriction_expiry(document))
+                .flatten()
+        }))
+        .chain(
+            documents
+                .values()
+                .filter(|document| {
+                    let has_locks = document.kind() == Kind::Defaults;
+                    #[cfg(feature = "l7")]
+                    let has_locks = has_locks || document.kind() == Kind::Layer;
+                    has_locks
+                })
+                .flat_map(|document| array(&document.value()["locks"]))
+                .filter_map(crate::later::l2::lock_expiry),
+        );
+    let next_change = changes.filter(|time| *time > decided).min();
     Ok(PolicyProjection {
         documents,
         #[cfg(feature = "l7")]
@@ -571,7 +593,7 @@ pub(crate) fn compile_projection<'schema, const SHADOW: bool>(
         #[cfg(feature = "l7")]
         let grant_scope = match document.kind() {
             Kind::Layer => {
-                builder.layer(document, &layers)?;
+                builder.layer(document, &layers, decided)?;
                 continue;
             }
             Kind::Grant => {
@@ -598,6 +620,7 @@ pub(crate) fn compile_projection<'schema, const SHADOW: bool>(
         builder.document(
             document,
             (!SHADOW).then_some(projection.digest.as_str()),
+            decided,
             #[cfg(feature = "l7")]
             grant_scope.as_deref(),
         )?;
@@ -707,6 +730,7 @@ impl<'schema> Rules<'schema> {
         &mut self,
         document: &Document,
         digest: Option<&str>,
+        _decided: DateTime<Utc>,
         #[cfg(feature = "l7")] grant_scope: Option<&str>,
     ) -> Result<(), CompileError> {
         let value = document.value();
@@ -730,6 +754,10 @@ impl<'schema> Rules<'schema> {
                     }
                 }
                 for lock in array(&value["locks"]) {
+                    #[cfg(feature = "l2")]
+                    if crate::later::l2::lock_expiry(lock).is_some_and(|end| _decided >= end) {
+                        continue;
+                    }
                     self.lock(format!("lock:{}", string(&lock["id"])), &hash, lock)?;
                 }
                 let scopes: BTreeSet<_> = array(&value["protected"]).iter().map(string).collect();
@@ -852,6 +880,7 @@ impl<'schema> Rules<'schema> {
         &mut self,
         document: &Document,
         layers: &crate::later::l7::Layers<'_>,
+        _decided: DateTime<Utc>,
     ) -> Result<(), CompileError> {
         use crate::later::l7;
 
@@ -863,6 +892,10 @@ impl<'schema> Rules<'schema> {
             .compile(scope, super::conditions::ConditionUse::Precondition)
             .map_err(CompileError::new)?;
         for lock in array(&document.value()["locks"]) {
+            #[cfg(feature = "l2")]
+            if crate::later::l2::lock_expiry(lock).is_some_and(|end| _decided >= end) {
+                continue;
+            }
             let name = l7::lock_id(name, lock);
             let scoped = layers
                 .scope(l7::id(document), lock["scope"].as_str())

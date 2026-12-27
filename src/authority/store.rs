@@ -3,6 +3,8 @@
 mod history;
 #[cfg(feature = "l1")]
 mod l1;
+#[cfg(feature = "l2")]
+mod reversal;
 mod storage;
 #[cfg(feature = "l10")]
 mod tool_pins;
@@ -19,7 +21,7 @@ use serde_json::json;
 use ssh_key::PrivateKey;
 
 use crate::{
-    actuation::leases::{self, LeaseStatus, LeaseTarget, Reconciliation},
+    actuation::leases::{self, EarlyEnd, LeaseStatus, LeaseTarget, Reconciliation},
     catalog::Catalog,
     estate::snapshot::Snapshot,
     formats::{Document, FormatError, Kind, Value},
@@ -29,7 +31,8 @@ use crate::{
         facts::FactSchema,
     },
     ledger::{
-        Attribution, CopyStatus, Execution, ExecutionRecheck, GateRequest, Ledger, Transition,
+        Attribution, CopyStatus, Execution, ExecutionRecheck, GateRequest, Ledger, Outcome,
+        Transition, UndoBy,
     },
 };
 
@@ -128,7 +131,7 @@ impl AuthorityStore {
         if let Some(defaults) = state.defaults() {
             ledger.configure_record_copy(AuthenticatedDocument::from_store(defaults))?;
         }
-        Ok(Self {
+        let store = Self {
             ledger,
             files,
             #[cfg(feature = "l10")]
@@ -137,7 +140,14 @@ impl AuthorityStore {
             installer: installer.into(),
             components: components.into_iter().collect(),
             ledger_key: ledger_key.clone(),
-        })
+        };
+        #[cfg(feature = "l2")]
+        let store = {
+            let mut store = store;
+            store.recover_reversal_hold()?;
+            store
+        };
+        Ok(store)
     }
 
     pub fn records(&self) -> &[Document] {
@@ -782,6 +792,51 @@ impl AuthorityStore {
             .record_execution(allow, attribution, execution, recorded)
     }
 
+    /// Record an independently observed undo under the same writer lock as policy.
+    pub fn record_early_end(
+        &mut self,
+        allow: &str,
+        by: UndoBy<'_>,
+        schema: &FactSchema,
+        evidence: EarlyEnd<'_>,
+    ) -> io::Result<Document> {
+        #[cfg(feature = "l2")]
+        let hold = self.prepare_undo_hold(
+            allow,
+            by,
+            evidence.result,
+            evidence.executed_at,
+            self.next_evidence_sequence(),
+        )?;
+        let record = self.ledger.record_early_end(allow, by, schema, evidence)?;
+        #[cfg(feature = "l2")]
+        self.commit_reversal_hold(hold)?;
+        Ok(record)
+    }
+
+    pub(crate) fn record_requested_end(
+        &mut self,
+        original: &str,
+        undo: &str,
+        at: DateTime<Utc>,
+        outcome: Outcome,
+    ) -> io::Result<Document> {
+        #[cfg(feature = "l2")]
+        let hold = self.prepare_undo_hold(
+            original,
+            UndoBy::Decision(undo),
+            outcome.result,
+            at,
+            self.next_evidence_sequence(),
+        )?;
+        let record = self
+            .ledger
+            .record_requested_end(original, undo, at, outcome)?;
+        #[cfg(feature = "l2")]
+        self.commit_reversal_hold(hold)?;
+        Ok(record)
+    }
+
     /// Record an externally signed approval using the current signer list.
     pub fn answer(
         &mut self,
@@ -798,7 +853,30 @@ impl AuthorityStore {
                     .ok_or(StoreError::Policy(PolicyUnavailable::Signers))?,
             )
             .map_err(StoreError::Policy)?;
-        Ok(self.ledger.transition(Transition::Answer(answer), now)?)
+        #[cfg(not(feature = "l2"))]
+        let record = self.ledger.transition(Transition::Answer(answer), now)?;
+        #[cfg(feature = "l2")]
+        let record = {
+            let (record, hold) = self.ledger.transition_with(
+                Transition::Answer(answer),
+                now,
+                |ledger, record| {
+                    let evidence = record.value();
+                    if evidence["event"] != "rejected" {
+                        return Ok(None);
+                    }
+                    self.state.prepare_reversal_hold(
+                        ledger,
+                        text(&evidence["decision"]),
+                        now,
+                        evidence["sequence"].as_u64().expect("validated sequence"),
+                    )
+                },
+            )?;
+            self.commit_reversal_hold(hold)?;
+            record
+        };
+        Ok(record)
     }
 
     pub(crate) fn review_approval(&self, asking: &str, now: DateTime<Utc>) -> io::Result<Value> {

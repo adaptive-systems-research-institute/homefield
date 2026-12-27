@@ -68,6 +68,14 @@ external signing, property checks, shadow decisions and ledger verification.
 Enable the optional `l8` feature for
 [MCP grant proposals](docs/implementation/mcp.md#grant-proposals).
 
+Build with `--no-default-features --features l2` to support timed reversal holds.
+Set `after_human_reversal: {hold_at: A1, for: 7d}` in signed defaults to enable
+the hold for that installation. After a person's rejection or applied undo,
+the ledger records a restriction scoped to the original action type and target.
+The restriction id names the source evidence sequence and original decision
+hash. Its `expires` timestamp ends the hold automatically. A signed lift can
+end it early. [L2 local verification](tests/vectors/later/l2/README.md)
+
 Export an evidence directory with its configured OpenSSH ledger public key.
 Close the writer before using either export. Both commands emit JSON Lines.
 

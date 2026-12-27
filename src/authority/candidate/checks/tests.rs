@@ -47,7 +47,7 @@ fn independent_inventory_and_unmasked_probe_reject_mutated_compilation() {
         (("signers", ""), &signers),
         (("restriction", "ceiling"), &restriction),
     ]);
-    let inventory = source_rules(documents.values().copied());
+    let inventory = source_rules(documents.values().copied(), now);
     let projection = PolicyProjection {
         member_hashes: documents
             .values()

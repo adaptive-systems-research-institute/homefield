@@ -179,6 +179,11 @@ impl<'a> Ledger<'a> {
         &self.history.records
     }
 
+    #[cfg(feature = "l2")]
+    pub(crate) fn decision(&self, hash: &str) -> io::Result<&Value> {
+        self.history.decision(hash)
+    }
+
     pub(crate) fn dispatch_documents(&self, allow: &str) -> io::Result<(&Value, &Value)> {
         let decision = self.history.allowed(allow)?;
         let action = self
@@ -610,6 +615,18 @@ impl<'a> Ledger<'a> {
         transition: Transition<'_>,
         recorded: DateTime<Utc>,
     ) -> io::Result<Document> {
+        self.transition_with(transition, recorded, |_, _| Ok(()))
+            .map(|(record, ())| record)
+    }
+
+    /// Prepare dependent state after validating the evidence and before
+    /// appending it under the same writer lock.
+    pub(crate) fn transition_with<T>(
+        &mut self,
+        transition: Transition<'_>,
+        recorded: DateTime<Utc>,
+        prepare: impl FnOnce(&Self, &Document) -> io::Result<T>,
+    ) -> io::Result<(Document, T)> {
         #[cfg(feature = "l9")]
         if let Transition::Confirmed { allow, .. } | Transition::Extended { allow, .. } =
             &transition
@@ -655,12 +672,14 @@ impl<'a> Ledger<'a> {
             _ => None,
         };
         let (event, decision, fields) = transition.fields()?;
-        let record = self.append(event, decision, recorded, fields)?;
+        let record = self.prepare_record(event, decision, recorded, fields)?;
+        let dependent = prepare(self, &record)?;
+        let record = self.commit_record(record)?;
         if let Some(copy) = copy_update {
             self.record_copy = copy;
             self.retry_record_copies();
         }
-        Ok(record)
+        Ok((record, dependent))
     }
 
     pub(crate) fn review_approval(&self, asking: &str, now: DateTime<Utc>) -> io::Result<Value> {
@@ -804,6 +823,17 @@ impl<'a> Ledger<'a> {
         recorded: DateTime<Utc>,
         fields: Value,
     ) -> io::Result<Document> {
+        let record = self.prepare_record(event, decision, recorded, fields)?;
+        self.commit_record(record)
+    }
+
+    fn prepare_record(
+        &self,
+        event: &str,
+        decision: Value,
+        recorded: DateTime<Utc>,
+        fields: Value,
+    ) -> io::Result<Document> {
         self.require_writable()?;
         let sequence = self.history.sequence();
         let mut record = json!({
@@ -823,6 +853,11 @@ impl<'a> Ledger<'a> {
         let record = Document::from_value(record, Kind::Evidence).map_err(invalid)?;
         verify::check_key_separation(record.value(), &self.public_key)?;
         self.history.check(record.value())?;
+        Ok(record)
+    }
+
+    fn commit_record(&mut self, record: Document) -> io::Result<Document> {
+        let sequence = self.history.sequence();
         let encoded = record.value().to_string();
         if let Err(error) = self.storage.append(sequence, encoded.as_bytes()) {
             self.write_failed = true;

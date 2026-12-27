@@ -523,6 +523,8 @@ fn one_owner_bootstraps_checks_decides_and_preserves_a_stop_on_reinstall() {
     let additions: &[&str] = &[
         #[cfg(feature = "l1")]
         "L1",
+        #[cfg(feature = "l2")]
+        "L2",
         #[cfg(feature = "l3")]
         "L3",
         #[cfg(feature = "l6")]
