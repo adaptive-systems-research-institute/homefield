@@ -71,6 +71,8 @@ impl SensingSnapshot {
                 findings.push(finding);
             }
         }
+        #[cfg(feature = "l11")]
+        findings.extend(crate::later::l11::contact::findings(self, catalog)?);
         Ok(findings)
     }
 
@@ -82,6 +84,8 @@ impl SensingSnapshot {
         checks.register(SHARED_STORE_CLASS, SHARED_STORE_PRODUCER, move |subject| {
             snapshot.recheck(subject)
         });
+        #[cfg(feature = "l11")]
+        crate::later::l11::contact::register(self, &mut checks);
         checks
     }
 
@@ -124,7 +128,7 @@ impl SensingSnapshot {
             return None;
         }
         let store = self.estate()?.asset(subject, self.at)?;
-        if store.attribute("type")?.as_str() != Some("store") {
+        if store.is_decoy() || store.attribute("type")?.as_str() != Some("store") {
             return Some(false);
         }
         store.shared_writable()

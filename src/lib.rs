@@ -8,8 +8,8 @@ pub mod formats;
 pub mod gate;
 pub mod harden;
 
-#[cfg(feature = "l2")]
-mod later;
+#[cfg(any(feature = "l2", feature = "l11"))]
+pub mod later;
 pub mod ledger;
 #[cfg(unix)]
 pub mod mcp;

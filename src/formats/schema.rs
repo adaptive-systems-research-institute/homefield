@@ -6,26 +6,34 @@ use serde_json::Map;
 use super::{FormatError, Kind, Problem, Value, child, scalars};
 
 static SCHEMA: LazyLock<Value> = LazyLock::new(|| {
-    let core = serde_json::from_str(include_str!("../../schemas/core/documents.schema.json"))
-        .expect("built-in Appendix A schema");
+    let schema: Value =
+        serde_json::from_str(include_str!("../../schemas/core/documents.schema.json"))
+            .expect("built-in Appendix A schema");
     #[cfg(feature = "l2")]
-    {
-        let mut core: Value = core;
+    let schema = {
+        let mut schema = schema;
         let extensions: Map<String, Value> =
             serde_json::from_str(include_str!("../../schemas/later/l2.properties.json"))
                 .expect("built-in L2 schema extensions");
         for (definition, properties) in extensions {
-            let fields = core["$defs"][definition]["properties"]
+            let fields = schema["$defs"][definition]["properties"]
                 .as_object_mut()
                 .expect("core object definition");
             for (field, shape) in properties.as_object().expect("additional properties") {
                 assert!(fields.insert(field.clone(), shape.clone()).is_none());
             }
         }
-        core
-    }
-    #[cfg(not(feature = "l2"))]
-    core
+        schema
+    };
+    #[cfg(feature = "l11")]
+    let schema = {
+        let mut schema = schema;
+        schema["$defs"]["asset"]["properties"]["decoy"] =
+            serde_json::from_str(include_str!("../../schemas/later/l11/decoy.schema.json"))
+                .expect("built-in L11 asset field schema");
+        schema
+    };
+    schema
 });
 
 #[derive(Clone, Copy)]
@@ -374,6 +382,13 @@ fn validate_relationships(
     mode: Mode,
 ) -> Result<(), FormatError> {
     let invalid = |field, message| FormatError::invalid(kind, &child(path, field), message);
+    #[cfg(feature = "l11")]
+    if kind == Kind::Asset
+        && object["type"] == "outside_address"
+        && object.get("decoy").is_some_and(|flag| flag == true)
+    {
+        return Err(invalid("decoy", "an outside address cannot be a decoy"));
+    }
     match kind {
         Kind::ActionType => {
             if let Some(count) = object.get("reach_count").and_then(Value::as_str)

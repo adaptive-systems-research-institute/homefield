@@ -48,7 +48,7 @@ impl Projector {
 
     pub(super) fn map(&self, map: &Snapshot, now: DateTime<Utc>, refs: &mut References) -> Value {
         let targets: BTreeMap<_, _> = map
-            .assets(now)
+            .routine_assets(now)
             .filter(|asset| asset.is_fresh() && asset.validation_error().is_none())
             .map(|asset| (asset.id(), self.target(asset.id())))
             .collect();
