@@ -1,0 +1,179 @@
+kind: vector
+spec: adf/0.1
+id: l9-outside-closes
+title: A request cannot close an unlisted class
+uses: l9
+note: A request cannot close an unlisted class.
+catalog:
+- kind: action_type
+  spec: adf/0.1
+  id: close_finding
+  verb: close_finding
+  target: host
+  arguments: {}
+  function: harden
+  technique: null
+  preconditions: []
+  effect: Close the cited finding in the active queue.
+  changes_state: true
+  reversibility:
+    restore: none
+    persistence: until_undone
+    undo: null
+    undo_effort: procedure
+    undo_window: none
+    tested_on:
+    - workstation
+    - server
+  preparation: []
+  disruption: none
+  destroys_value: false
+  no_value_for: []
+  loss_while_in_force: ''
+  residue: []
+  reach: target
+  reach_count: null
+  verification: resource.disposition_active
+  unverifiable: null
+  lease: none
+  rate_limit: 20
+  fallback: null
+  on_adf_failure: hold
+  replaces: null
+  signatures: []
+  closes:
+  - host.intrusion
+  lock: A1
+finding_classes:
+- kind: finding_class
+  spec: adf/0.1
+  id: host.intrusion
+  subject:
+  - host
+  producers:
+  - id: rule:edr-behavior
+    deterministic: false
+  - id: agent:proxy-reader
+    deterministic: false
+  - id: agent:triage
+    deterministic: false
+  replaces: null
+  signatures: []
+- kind: finding_class
+  spec: adf/0.1
+  id: malware.known_hash
+  subject:
+  - host
+  producers:
+  - id: check:known-bad-hash
+    deterministic: true
+  replaces: null
+  signatures: []
+defaults:
+  kind: defaults
+  spec: adf/0.1
+  signatures_needed: 1
+  decision_valid_for: 5m
+  bands:
+    short_lease: 15m
+    small_reach: 1
+    wide_reach: 25
+  matrix:
+    low:
+      mechanical: A3
+      corroborated: A2
+      single: A2
+    moderate:
+      mechanical: A2
+      corroborated: A2
+      single: A1
+    high:
+      mechanical: A1
+      corroborated: A1
+      single: A0
+  approval:
+    low:
+      approvers:
+      - person:owner
+      needed: 1
+      deadline: 30m
+    moderate:
+      approvers:
+      - person:owner
+      needed: 1
+      deadline: 30m
+    high:
+      approvers:
+      - person:owner
+      needed: 1
+      deadline: 1h
+  record_copy: null
+  locks: []
+  protected: []
+  replaces: null
+  signatures: []
+grants:
+- kind: grant
+  spec: adf/0.1
+  id: disposition-grant
+  state: active
+  signers:
+  - person:owner
+  expires: '2026-12-13T00:00:00Z'
+  scope: 'true'
+  action_types:
+  - close_finding
+  level: A3
+  highest_band: high
+  minimum_strength: single
+  signatures: []
+estate:
+- kind: asset
+  spec: adf/0.1
+  id: host:ws-0412
+  type: workstation
+  owner: person:owner
+  address: 10.20.4.12
+  criticality: 1
+  depends_on: []
+  dependents: []
+  reachable_by: []
+  tags: []
+  shared_writable: false
+  source: source:inventory
+  confirmed: '2026-12-12T13:00:00Z'
+  fresh_for: 7d
+  facts: []
+findings:
+- kind: finding
+  spec: adf/0.1
+  id: f-4002
+  class: malware.known_hash
+  subject: host:ws-0412
+  assets: []
+  property: null
+  produced_by: check:known-bad-hash
+  sources:
+  - source:proxy-log
+  observed: '2026-12-12T14:31:07Z'
+  evidence_ref: sha256:662d34303032662d34303032662d34303032662d34303032662d34303032662d
+state:
+  pause: false
+  rate_limit_counts:
+    close_finding: 0
+  rechecks: {}
+  now: '2026-12-12T14:31:09Z'
+request:
+  kind: action_request
+  spec: adf/0.1
+  action_type: close_finding
+  target: host:ws-0412
+  arguments: {}
+  findings:
+  - f-4002
+  requested_by: agent:responder-1
+  requested: '2026-12-12T14:31:09Z'
+expected:
+  outcome: refuse
+  autonomy: null
+  refusal: precondition

@@ -119,6 +119,15 @@ impl State {
         Ok(state)
     }
 
+    #[cfg(feature = "l10")]
+    pub(super) fn tool_pin(&self, adapter: &str, tool: &str) -> Option<&PolicyDocument> {
+        self.versions.values().find(|pin| {
+            pin.document.kind() == Kind::ToolPin
+                && pin.document.value()["adapter"] == adapter
+                && pin.document.value()["tool"] == tool
+        })
+    }
+
     pub(super) fn activation(
         &self,
         document: Document,
@@ -171,6 +180,17 @@ impl State {
         if !compiler::versioned(document.kind()) {
             return Err(invalid("expected a signed policy version"));
         }
+        #[cfg(feature = "l10")]
+        if document.kind() == Kind::ToolPin {
+            let value = document.value();
+            let previous = self.version(Kind::ToolPin, entry.id());
+            let pair = self.tool_pin(text(&value["adapter"]), text(&value["tool"]));
+            if pair.map(PolicyDocument::id) != previous.map(PolicyDocument::id) {
+                return Err(invalid(
+                    "tool pin cannot change its adapter or tool or duplicate a binding",
+                ));
+            }
+        }
         let previous = self
             .version(document.kind(), entry.id())
             .map(|entry| entry.hash.as_str());
@@ -205,6 +225,12 @@ impl State {
                 None
             }
         };
+        #[cfg(feature = "l2")]
+        if document.kind() == Kind::Defaults
+            && let Some(setting) = document.value().get("after_human_reversal")
+        {
+            crate::later::l2::deadline(setting, now)?;
+        }
         Ok(Change::Version(entry, successor.map(Box::new)))
     }
 
@@ -226,6 +252,12 @@ impl State {
             return Err(invalid(
                 "lift names an inactive restriction or a revocation",
             ));
+        }
+        #[cfg(feature = "l2")]
+        if crate::later::l2::restriction_expiry(&stop.restriction.document)
+            .is_some_and(|expiry| now >= expiry)
+        {
+            return Err(invalid("lift names an expired restriction"));
         }
         if let Some(id) = restricts["grant"].as_str() {
             let grant = self

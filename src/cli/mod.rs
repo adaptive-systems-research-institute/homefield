@@ -1,3 +1,5 @@
+#[cfg(feature = "l9")]
+mod dispositions;
 pub(crate) mod install;
 mod owner;
 mod report;
@@ -202,6 +204,8 @@ fn usage() -> ExitCode {
     );
     #[cfg(feature = "l8")]
     eprintln!("       homefield review-proposal <installation> <proposal-id> [--shadow]");
+    #[cfg(all(unix, feature = "l10"))]
+    eprintln!("       homefield tool-review <dir> <adapter-id> <tool>");
     #[cfg(unix)]
     eprintln!(
         "       homefield mcp-serve <installation> <socket> [--shadow <harness>]\n       \
@@ -211,6 +215,13 @@ fn usage() -> ExitCode {
     eprintln!(
         "       homefield promotion-check <dir> [<promotion-id> <observation>]\n       \
          homefield promotion-history <dir>"
+    );
+    #[cfg(feature = "l9")]
+    eprintln!(
+        "       homefield disposition-execute <dir> <decision-hash> <target>\n       \
+         homefield disposition-draft <dir> <decision-hash> <person>\n       \
+         homefield disposition-confirm <dir> <confirmation.json>\n       \
+         homefield disposition-expire <dir>"
     );
     ExitCode::from(2)
 }

@@ -25,6 +25,22 @@ static SCHEMA: LazyLock<Value> = LazyLock::new(|| {
             .push(serde_json::json!({"$ref": "#/$defs/promotion"}));
         schema
     };
+    #[cfg(feature = "l2")]
+    let schema = {
+        let mut schema = schema;
+        let extensions: Map<String, Value> =
+            serde_json::from_str(include_str!("../../schemas/later/l2.properties.json"))
+                .expect("built-in L2 schema extensions");
+        for (definition, properties) in extensions {
+            let fields = schema["$defs"][definition]["properties"]
+                .as_object_mut()
+                .expect("core object definition");
+            for (field, shape) in properties.as_object().expect("additional properties") {
+                assert!(fields.insert(field.clone(), shape.clone()).is_none());
+            }
+        }
+        schema
+    };
     #[cfg(feature = "l4")]
     let schema = {
         let mut schema = schema;
@@ -63,12 +79,36 @@ static SCHEMA: LazyLock<Value> = LazyLock::new(|| {
                 .expect("built-in L11 asset field schema");
         schema
     };
+    #[cfg(feature = "l10")]
+    let schema = with_tool_pins(schema);
     schema
 });
+
+#[cfg(feature = "l10")]
+fn with_tool_pins(mut schema: Value) -> Value {
+    // Resolve the standalone optional schema against the core definitions.
+    let source = include_str!("../../schemas/later/l10/tool-pin.schema.json");
+    let pin = serde_json::from_str(&source.replace("../../core/documents.schema.json#", "#"))
+        .expect("built-in tool pin schema");
+    let defs = &mut schema["$defs"];
+    defs["tool_pin"] = pin;
+    defs["evidence_activated"]["properties"]["document"]["anyOf"]
+        .as_array_mut()
+        .expect("activation schema lists document kinds")
+        .push(serde_json::json!({"$ref": "#/$defs/tool_pin"}));
+    schema
+}
 
 static DECOY_ACTIONS: LazyLock<Value> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../schemas/later/l11/actions.schema.json"))
         .expect("built-in L11 action schema")
+});
+
+static L9_ACTION_FIELDS: LazyLock<Map<String, Value>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../schemas/later/l9/action-type-fields.json"
+    ))
+    .expect("built-in L9 action type fields")
 });
 
 static L12_GRANT_FIELD_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
@@ -85,10 +125,28 @@ pub(super) fn supported_policy_fields(kind: Kind, value: &Value) -> bool {
     if !cfg!(feature = "l11") && kind == Kind::ActionType && l11_action_field(value).is_some() {
         return false;
     }
+    if !cfg!(feature = "l9")
+        && kind == Kind::ActionType
+        && (is_l9_verb(&value["verb"])
+            || L9_ACTION_FIELDS
+                .keys()
+                .any(|name| value.get(name).is_some()))
+    {
+        return false;
+    }
     cfg!(feature = "l3")
         || L3_SCHEMA[kind.as_str()]
             .as_object()
             .is_none_or(|fields| fields.keys().all(|name| value.get(name).is_none()))
+}
+
+fn is_l9_verb(verb: &Value) -> bool {
+    matches!(
+        verb.as_str(),
+        Some(
+            "close_finding" | "suppress_detection" | "add_allow_list_entry" | "remove_disposition"
+        )
+    )
 }
 
 fn l11_action_field(value: &Value) -> Option<&'static str> {
@@ -324,6 +382,16 @@ fn validate(
             return Err(invalid("invalid string format"));
         }
     }
+    if let Some(minimum) = schema["minLength"].as_u64()
+        && (value
+            .as_str()
+            .expect("schema-checked string")
+            .chars()
+            .count() as u64)
+            < minimum
+    {
+        return Err(invalid("string is too short"));
+    }
     if let Some(minimum) = schema["minimum"].as_u64() {
         let number = value.as_number().expect("schema-checked integer");
         // Large positive integers are kept exactly and exceed these schema minima.
@@ -493,6 +561,13 @@ fn validate_fields(
     }
     for (name, value) in object {
         let field = child(path, name);
+        if doc_kind == Some(Kind::ActionType)
+            && (cfg!(feature = "l9") || matches!(mode, Mode::Recorded))
+            && let Some(rule) = L9_ACTION_FIELDS.get(name)
+        {
+            validate(rule, value, kind, &field, mode)?;
+            continue;
+        }
         if doc_kind == Some(Kind::Grant)
             && name == L12_GRANT_FIELD
             && (cfg!(feature = "l12") || matches!(mode, Mode::Recorded))
@@ -570,6 +645,18 @@ fn validate_relationships(
             }
         }
         Kind::ActionType => {
+            #[cfg(feature = "l9")]
+            crate::later::l9::validate_action(object)
+                .map_err(|(field, reason)| invalid(field, reason))?;
+            #[cfg(not(feature = "l9"))]
+            if !matches!(mode, Mode::Recorded) && is_l9_verb(&object["verb"]) {
+                return Err(FormatError::new(
+                    Some(kind),
+                    &child(path, "verb"),
+                    Problem::Unsupported,
+                    "requires the l9 feature",
+                ));
+            }
             if let Some(count) = object.get("reach_count").and_then(Value::as_str)
                 && object["arguments"][count] != "count"
             {

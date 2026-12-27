@@ -57,6 +57,10 @@ pub trait Adapter {
     const ID: &'static str;
     const ACTION_TYPE: &'static str;
 
+    fn accepts_action(action_type: &str, _verb: &str) -> bool {
+        action_type == Self::ACTION_TYPE
+    }
+
     fn execute(
         &mut self,
         operation: Operation<'_>,

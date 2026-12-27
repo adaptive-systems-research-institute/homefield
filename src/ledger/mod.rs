@@ -44,6 +44,8 @@ pub use event::{
     Verification,
 };
 pub use export::{D3fendTactic, export_a9, export_ocsf};
+#[cfg(feature = "l9")]
+pub(crate) use leases::end_stops_action;
 pub(crate) use verify::telemetry_records;
 pub use verify::{Checkpoint, HeadComparison, VerifiedLedger, verify_ledger};
 
@@ -175,6 +177,11 @@ impl<'a> Ledger<'a> {
 
     pub fn records(&self) -> &[Document] {
         &self.history.records
+    }
+
+    #[cfg(feature = "l2")]
+    pub(crate) fn decision(&self, hash: &str) -> io::Result<&Value> {
+        self.history.decision(hash)
     }
 
     pub(crate) fn dispatch_documents(&self, allow: &str) -> io::Result<(&Value, &Value)> {
@@ -397,6 +404,11 @@ impl<'a> Ledger<'a> {
         self.append_decision(document, attribution, now)
     }
 
+    #[cfg(feature = "l10")]
+    pub(crate) fn tool_pin_bound(&self, allow: &str, pin: &Document) -> bool {
+        self.history.tool_pin_bound(allow, pin)
+    }
+
     fn append_decision(
         &mut self,
         document: Value,
@@ -603,6 +615,27 @@ impl<'a> Ledger<'a> {
         transition: Transition<'_>,
         recorded: DateTime<Utc>,
     ) -> io::Result<Document> {
+        self.transition_with(transition, recorded, |_, _| Ok(()))
+            .map(|(record, ())| record)
+    }
+
+    /// Prepare dependent state after validating the evidence and before
+    /// appending it under the same writer lock.
+    pub(crate) fn transition_with<T>(
+        &mut self,
+        transition: Transition<'_>,
+        recorded: DateTime<Utc>,
+        prepare: impl FnOnce(&Self, &Document) -> io::Result<T>,
+    ) -> io::Result<(Document, T)> {
+        #[cfg(feature = "l9")]
+        if let Transition::Confirmed { allow, .. } | Transition::Extended { allow, .. } =
+            &transition
+            && self.retains_disposition_expiry(allow)
+        {
+            return Err(invalid(
+                "a disposition lease requires a signed confirmation of its current end",
+            ));
+        }
         let copy_update = match &transition {
             Transition::Activated { document, .. }
                 if document.document().kind() == Kind::Defaults =>
@@ -639,12 +672,14 @@ impl<'a> Ledger<'a> {
             _ => None,
         };
         let (event, decision, fields) = transition.fields()?;
-        let record = self.append(event, decision, recorded, fields)?;
+        let record = self.prepare_record(event, decision, recorded, fields)?;
+        let dependent = prepare(self, &record)?;
+        let record = self.commit_record(record)?;
         if let Some(copy) = copy_update {
             self.record_copy = copy;
             self.retry_record_copies();
         }
-        Ok(record)
+        Ok((record, dependent))
     }
 
     pub(crate) fn review_approval(&self, asking: &str, now: DateTime<Utc>) -> io::Result<Value> {
@@ -788,6 +823,17 @@ impl<'a> Ledger<'a> {
         recorded: DateTime<Utc>,
         fields: Value,
     ) -> io::Result<Document> {
+        let record = self.prepare_record(event, decision, recorded, fields)?;
+        self.commit_record(record)
+    }
+
+    fn prepare_record(
+        &self,
+        event: &str,
+        decision: Value,
+        recorded: DateTime<Utc>,
+        fields: Value,
+    ) -> io::Result<Document> {
         self.require_writable()?;
         let sequence = self.history.sequence();
         let mut record = json!({
@@ -807,6 +853,11 @@ impl<'a> Ledger<'a> {
         let record = Document::from_value(record, Kind::Evidence).map_err(invalid)?;
         verify::check_key_separation(record.value(), &self.public_key)?;
         self.history.check(record.value())?;
+        Ok(record)
+    }
+
+    fn commit_record(&mut self, record: Document) -> io::Result<Document> {
+        let sequence = self.history.sequence();
         let encoded = record.value().to_string();
         if let Err(error) = self.storage.append(sequence, encoded.as_bytes()) {
             self.write_failed = true;

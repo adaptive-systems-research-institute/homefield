@@ -24,6 +24,8 @@ mod l3;
 mod layers;
 #[cfg(feature = "l1")]
 mod promotions;
+#[cfg(feature = "l2")]
+mod reversal;
 
 const OWNER: &str = "person:owner";
 const SECOND: &str = "person:second";
@@ -912,6 +914,15 @@ fn unsupported_policy_fields_have_unreadable_outcomes() {
                 "id": "scoping", "highest": "A1", "positions": ["established"]
             }]),
         ),
+        #[cfg(not(feature = "l9"))]
+        (Kind::ActionType, ACTION, "keeps_expiry", json!(true)),
+        #[cfg(not(feature = "l9"))]
+        (
+            Kind::ActionType,
+            ACTION,
+            "closes",
+            json!(["host.intrusion"]),
+        ),
     ] {
         let original = store.version(kind, id).unwrap().value().clone();
         let path = f.path(&original);
@@ -978,21 +989,74 @@ fn unsupported_policy_fields_have_unreadable_outcomes() {
     assert_eq!(rejected.value()["document"]["refusal"], "invalid_request");
 }
 
+#[cfg(not(feature = "l2"))]
+#[test]
+fn unsupported_l2_defaults_trigger_b6_before_request_and_pause() {
+    let f = Fixture::new();
+    let mut store = f.ready(1);
+    let original = store.version(Kind::Defaults, "").unwrap().value().clone();
+    let path = f.path(&original);
+    for (field, value) in [
+        (
+            "after_human_reversal",
+            json!({"hold_at": "A1", "for": "7d"}),
+        ),
+        (
+            "locks",
+            json!([{"id": "temporary", "highest": "A1", "expires": NOW}]),
+        ),
+    ] {
+        let mut unsupported = original.clone();
+        unsupported[field] = value;
+        fs::write(&path, unsupported.to_string()).unwrap();
+        let record = f
+            .decide(
+                &mut store,
+                at(2),
+                RequestInput::Yaml("malformed: ["),
+                true,
+                None,
+            )
+            .unwrap();
+        assert_eq!(record.value()["document"]["refusal"], "policy_unreadable");
+        assert_eq!(record.value()["document"]["policy_digest"], Value::Null);
+    }
+}
+
 #[cfg(not(feature = "l11"))]
 #[test]
 fn disabled_l11_recovers_signed_history_and_refuses_unreadable_catalog() {
+    let declarations: Vec<Value> =
+        serde_yaml_ng::from_str(include_str!("../../later/l11/actions.yaml")).unwrap();
+    assert_disabled_action_history(declarations);
+}
+
+#[cfg(not(feature = "l9"))]
+#[test]
+fn disabled_l9_recovers_signed_history_and_refuses_unreadable_catalog() {
+    let declarations = include_str!("../../../examples/catalogs/dispositions.yaml")
+        .split("\n---\n")
+        .map(|source| decode_signing_draft(source).unwrap());
+    assert_disabled_action_history(declarations);
+}
+
+#[cfg(any(not(feature = "l9"), not(feature = "l11")))]
+fn assert_disabled_action_history(declarations: impl IntoIterator<Item = Value>) {
     let fixture = Fixture::new();
     let mut store = fixture.ready(1);
     let asked = fixture.request(&mut store, 0);
     let asking = text(&asked.value()["decision"]);
-    let declarations: Vec<Value> =
-        serde_yaml_ng::from_str(include_str!("../../later/l11/actions.yaml")).unwrap();
+    let mut ids = Vec::new();
 
     for mut declaration in declarations {
         let now = at(1);
         declaration["signatures"] =
             json!([{"signer": OWNER, "signature": signature(&declaration, 1)}]);
+        let error = Document::from_value(declaration.clone(), Kind::ActionType).unwrap_err();
+        assert_eq!(error.problem, crate::formats::Problem::Unsupported);
         let document = Document::from_recorded(declaration, Kind::ActionType).unwrap();
+        assert!(!document.supported_policy_fields());
+        ids.push(text(&document.value()["id"]).to_owned());
         let change = store
             .state
             .activation(document.clone(), OWNER, &store.ledger_key, now)
@@ -1013,8 +1077,8 @@ fn disabled_l11_recovers_signed_history_and_refuses_unreadable_catalog() {
     drop(store);
 
     let mut store = fixture.open().unwrap();
-    for id in ["remove_decoy", "place_decoy"] {
-        assert!(store.version(Kind::ActionType, id).is_some(), "{id}");
+    for id in ids {
+        assert!(store.version(Kind::ActionType, &id).is_some(), "{id}");
     }
     for pass in [None, Some(asking)] {
         let recorded = fixture
@@ -1339,3 +1403,6 @@ fn staged_documents_and_proposed_bindings_recover_after_a_failed_ledger_append()
         "A1"
     );
 }
+
+#[cfg(feature = "l9")]
+mod dispositions;

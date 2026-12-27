@@ -1,0 +1,4 @@
+{
+  "keeps_expiry": {"type": "boolean"},
+  "closes": {"type": "array", "items": {"$ref": "#/$defs/identifier"}}
+}

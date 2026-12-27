@@ -1,0 +1,16 @@
+id: l2-reversal-hold
+uses: l2
+base: core-read-on-critical-host
+setting: {hold_at: A1, for: 7d}
+hold_seconds: 604800
+target: host:db-01
+other_target: host:db-02
+other_action_type: collect_other
+expected:
+  matching_before: A3
+  matching_held: A1
+  matching_at_expiry: A3
+  independent_held: A0
+  independent_at_expiry: A0
+  other_target: A3
+  other_action_type: A3

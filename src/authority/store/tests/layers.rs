@@ -362,6 +362,55 @@ fn inherited_and_overlapping_ceilings_limit_the_same_grant_after_reopen() {
     assert!(!raised(&after, "child-grant"));
 }
 
+#[cfg(feature = "l2")]
+#[test]
+fn timed_layer_lock_expires_with_its_signed_layer_still_in_force() {
+    let (fixture, mut store) = signed_fixture();
+    let mut fleet = layer("fleet", None, FLEET);
+    fleet["locks"] = json!([
+        {"id": "timed", "highest": "A1", "expires": timestamp(at(4))},
+        {"id": "standing", "highest": "A2"}
+    ]);
+    activate(&fixture, &mut store, fleet, &[(OWNER, 1)]).unwrap();
+    assert!(matches!(
+        submit(&fixture, &mut store, "first", &[FLEET.0], &[FLEET]).unwrap(),
+        GrantSubmission::Activated(_)
+    ));
+
+    let (digest, deadline) = store.policy_digest_and_deadline(at(3)).unwrap();
+    assert_eq!(deadline, Some(at(4)));
+    let before = fixture.request(&mut store, 3);
+    assert_eq!(before.value()["document"]["autonomy"], "A1");
+    assert_eq!(
+        store.policy_digest_and_deadline(at(4)).unwrap(),
+        (digest, Some(at(120)))
+    );
+    let after = fixture.request(&mut store, 4);
+    assert_eq!(after.value()["document"]["autonomy"], "A2");
+
+    let GrantSubmission::Activated(receipt) = store
+        .submit_grant(
+            &fixture.schema,
+            &sign(grant("second", &[FLEET.0], 120), &[FLEET]),
+            None,
+            at(4),
+            &fixture.seeds(),
+        )
+        .unwrap()
+    else {
+        panic!("expected a grant under the standing layer lock");
+    };
+    assert_eq!(
+        receipt
+            .checks
+            .witnesses
+            .iter()
+            .filter(|witness| witness.rule_id.starts_with("layer_lock:"))
+            .count(),
+        1
+    );
+}
+
 #[test]
 fn stale_or_missing_membership_withholds_layer_raise_and_retains_ceiling() {
     let (mut fixture, mut store) = signed_fixture();

@@ -81,13 +81,22 @@ pub(super) fn inventory<'a>(inputs: &PolicyInputs<'a>, now: DateTime<Utc>) -> Ve
             let set = text(&restriction.document.value()["set"])
                 .parse::<DateTime<Utc>>()
                 .ok()?;
+            #[cfg(feature = "l2")]
+            if crate::later::l2::restriction_expiry(restriction.document)
+                .is_some_and(|expiry| now >= expiry)
+            {
+                return None;
+            }
             (set <= now && restriction.lifted.is_none_or(|lifted| now < lifted))
                 .then_some(restriction.document)
         }));
-    source_rules(documents)
+    source_rules(documents, now)
 }
 
-fn source_rules<'a>(documents: impl IntoIterator<Item = &'a Document>) -> Vec<Ceiling<'a>> {
+fn source_rules<'a>(
+    documents: impl IntoIterator<Item = &'a Document>,
+    _now: DateTime<Utc>,
+) -> Vec<Ceiling<'a>> {
     let mut rules = Vec::new();
     #[cfg(feature = "l7")]
     let documents = documents.into_iter().collect::<Vec<_>>();
@@ -118,6 +127,10 @@ fn source_rules<'a>(documents: impl IntoIterator<Item = &'a Document>) -> Vec<Ce
                     .iter()
                     .enumerate()
                 {
+                    #[cfg(feature = "l2")]
+                    if crate::later::l2::lock_expiry(lock).is_some_and(|end| _now >= end) {
+                        continue;
+                    }
                     let mut rule = ceiling(
                         format!("lock:{}", lock["id"].as_str().unwrap()),
                         format!("/locks/{index}"),
@@ -157,6 +170,10 @@ fn source_rules<'a>(documents: impl IntoIterator<Item = &'a Document>) -> Vec<Ce
                     .iter()
                     .enumerate()
                 {
+                    #[cfg(feature = "l2")]
+                    if crate::later::l2::lock_expiry(lock).is_some_and(|end| _now >= end) {
+                        continue;
+                    }
                     let mut rule = ceiling(
                         format!("layer_lock:{}", l7::lock_id(name, lock)),
                         format!("/locks/{index}"),
@@ -394,6 +411,9 @@ fn scenario<'a>(
     )
     .map_err(|(kind, error)| format!("{}: {error}", kind.code()))?;
     check_preconditions(&inputs.target, action.document().value())
+        .map_err(|(kind, error)| format!("{}: {error}", kind.code()))?;
+    #[cfg(feature = "l9")]
+    crate::gate::decide::check_disposition(inputs.disposition_applies)
         .map_err(|(kind, error)| format!("{}: {error}", kind.code()))?;
     Ok(inputs)
 }

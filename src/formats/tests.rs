@@ -835,6 +835,48 @@ fn unsupported_additions_fail_by_containing_kind() {
 }
 
 #[test]
+fn reversal_lock_fields_follow_l2_support() {
+    let mut defaults = example(Kind::Defaults);
+    defaults["after_human_reversal"] = json!({"hold_at": "A1", "for": "7d"});
+    let mut restriction = example(Kind::Restriction);
+    restriction["restricts"] = json!({"lock": {
+        "id": "temporary", "highest": "A1", "expires": TIME
+    }});
+
+    #[cfg(not(feature = "l2"))]
+    {
+        assert_error(
+            validate_example(&defaults, Kind::Defaults).unwrap_err(),
+            Kind::Defaults,
+            "/after_human_reversal",
+            Problem::Unsupported,
+        );
+        assert_error(
+            validate_example(&restriction, Kind::Restriction).unwrap_err(),
+            Kind::Restriction,
+            "/restricts/lock/expires",
+            Problem::Unsupported,
+        );
+    }
+    #[cfg(feature = "l2")]
+    {
+        validate_example(&defaults, Kind::Defaults).unwrap();
+        validate_example(&restriction, Kind::Restriction).unwrap();
+        defaults["locks"] = json!([restriction["restricts"]["lock"].clone()]);
+        validate_example(&defaults, Kind::Defaults).unwrap();
+        defaults["after_human_reversal"] = json!({"hold_at": "A1"});
+        assert_error(
+            validate_example(&defaults, Kind::Defaults).unwrap_err(),
+            Kind::Defaults,
+            "/after_human_reversal/for",
+            Problem::Missing,
+        );
+        restriction["restricts"]["lock"]["expires"] = json!("7d");
+        assert!(validate_example(&restriction, Kind::Restriction).is_err());
+    }
+}
+
+#[test]
 fn l6_fields_respect_the_build_boundary() {
     for (kind, pointer, good, bad, invalid_pointer) in [
         (
@@ -1197,4 +1239,22 @@ fn l7_layer_is_an_unsupported_policy_input_without_the_feature() {
     let error = parse_document(source).unwrap_err();
     assert_eq!(error.field, "/kind");
     assert_eq!(error.problem, Problem::Unsupported);
+}
+
+#[cfg(not(feature = "l9"))]
+#[test]
+fn l9_fields_are_unreadable_in_their_containing_action_type() {
+    for (field, value) in [
+        ("keeps_expiry", json!(true)),
+        ("closes", json!(["host.intrusion"])),
+    ] {
+        let mut action = example(Kind::ActionType);
+        action[field] = value;
+        assert_error(
+            validate_example(&action, Kind::ActionType).unwrap_err(),
+            Kind::ActionType,
+            &format!("/{field}"),
+            Problem::Unsupported,
+        );
+    }
 }

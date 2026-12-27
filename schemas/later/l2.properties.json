@@ -1,0 +1,16 @@
+{
+  "defaults": {
+    "after_human_reversal": {
+      "type": "object",
+      "properties": {
+        "hold_at": {"$ref": "#/$defs/level"},
+        "for": {"$ref": "#/$defs/duration"}
+      },
+      "required": ["hold_at", "for"],
+      "additionalProperties": false
+    }
+  },
+  "lock": {
+    "expires": {"$ref": "#/$defs/time"}
+  }
+}
