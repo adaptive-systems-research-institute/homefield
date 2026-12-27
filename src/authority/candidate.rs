@@ -130,6 +130,10 @@ pub fn prepare<'schema>(
         .iter()
         .find(|version| version.current && version.document.document().kind() == Kind::Defaults)
         .map(|version| version.document);
+    #[cfg(feature = "l7")]
+    let layers = crate::later::l7::Layers::new(base.documents.values().copied());
+    #[cfg(feature = "l7")]
+    let defaults = current_defaults.map(AuthenticatedDocument::document);
     let successor;
     let authenticated = if change.kind() == Kind::Signers {
         successor = signers
@@ -140,6 +144,30 @@ pub fn prepare<'schema>(
             .map_err(admission)?;
         successor.authenticated_document()
     } else {
+        #[cfg(feature = "l7")]
+        match change.kind() {
+            Kind::Layer => {
+                layers
+                    .authority(change, signers, defaults)
+                    .map_err(admission)?;
+                AuthenticatedDocument::from_store(change)
+            }
+            Kind::Grant => {
+                let needed = super::signatures::signatures_needed(defaults).map_err(admission)?;
+                let signatures = layers
+                    .grant_signatures(change, signers)
+                    .map_err(admission)?;
+                let layer = signatures
+                    .select(needed)
+                    .and_then(|authority| authority.require())
+                    .map_err(admission)?;
+                AuthenticatedDocument::from_store(change).with_layer(layer)
+            }
+            _ => signers
+                .authenticate_rules(change, current_defaults)
+                .map_err(admission)?,
+        }
+        #[cfg(not(feature = "l7"))]
         signers
             .authenticate_rules(change, current_defaults)
             .map_err(admission)?

@@ -12,6 +12,11 @@ use chrono::{DateTime, Utc};
 use num_bigint::BigUint;
 use serde_json::json;
 
+#[cfg(feature = "l7")]
+use crate::{
+    authority::signatures::signatures_needed,
+    later::l7::{GrantAuthority, Layers},
+};
 use crate::{
     authority::{
         canonical::{document_hash, sha256},
@@ -312,6 +317,10 @@ type DocumentKey<'a> = (&'static str, &'a str);
 
 pub(crate) struct PolicyProjection<'a> {
     pub(crate) documents: BTreeMap<DocumentKey<'a>, &'a Document>,
+    #[cfg(feature = "l7")]
+    pub(crate) grant_layers: BTreeMap<&'a str, &'a str>,
+    #[cfg(feature = "l7")]
+    pub(crate) shadow_grants: BTreeSet<&'a str>,
     pub(crate) member_hashes: Vec<String>,
     pub(crate) digest: String,
     /// Earliest timed transition in the accepted policy after this projection.
@@ -326,6 +335,12 @@ pub(crate) fn project<'a>(
     let mut documents = BTreeMap::new();
     let mut member_hashes = Vec::new();
     let mut grant_states = BTreeMap::new();
+    #[cfg(feature = "l7")]
+    let mut grant_layers = BTreeMap::new();
+    #[cfg(feature = "l7")]
+    let mut shadow_grants = BTreeSet::new();
+    #[cfg(feature = "l7")]
+    let mut current_signers = None;
     for version in inputs.versions {
         let document = version.document.document();
         if !versioned(document.kind()) {
@@ -340,6 +355,10 @@ pub(crate) fn project<'a>(
         .in_force_at(decided)
         {
             select(&mut documents, &mut member_hashes, document)?;
+            #[cfg(feature = "l7")]
+            if document.kind() == Kind::Signers {
+                current_signers = version.document.signer_list();
+            }
         }
     }
     for restriction in inputs.restrictions {
@@ -372,6 +391,10 @@ pub(crate) fn project<'a>(
         if PolicyState::Grant(state).in_force_at(decided) {
             member_hashes.push(hash(document)?);
             if state.status == GrantStatus::Active {
+                #[cfg(feature = "l7")]
+                if let Some(layer) = grant.document.layer() {
+                    grant_layers.insert(id, layer);
+                }
                 documents.insert(key(document), document);
             }
         }
@@ -403,6 +426,20 @@ pub(crate) fn project<'a>(
         }
         select(&mut proposed, &mut member_hashes, document)?;
     }
+    #[cfg(feature = "l7")]
+    let shadow_authority = if proposed
+        .keys()
+        .any(|(kind, _)| *kind == Kind::Grant.as_str())
+    {
+        let signers = current_signers
+            .ok_or_else(|| CompileError::new("missing authenticated shadow signer list".into()))?;
+        let defaults = documents.get(&(Kind::Defaults.as_str(), "")).copied();
+        let needed =
+            signatures_needed(defaults).map_err(|error| CompileError::new(error.to_string()))?;
+        Some((Layers::new(documents.values().copied()), signers, needed))
+    } else {
+        None
+    };
     for (key, document) in proposed {
         if document.kind() == Kind::Grant {
             let digest = hash(document)?;
@@ -423,6 +460,21 @@ pub(crate) fn project<'a>(
                 || !PolicyState::Grant(state).in_force_at(decided)
             {
                 continue;
+            }
+            #[cfg(feature = "l7")]
+            if let Some((layers, signers, needed)) = &shadow_authority {
+                let signatures = layers
+                    .grant_signatures(document, signers)
+                    .map_err(CompileError::new)?;
+                match signatures.select(*needed).map_err(CompileError::new)? {
+                    GrantAuthority::Organization(_) => {}
+                    GrantAuthority::Layer(layer, _) => {
+                        grant_layers.insert(key.1, layer);
+                    }
+                    GrantAuthority::Proposed { .. } => {
+                        shadow_grants.insert(key.1);
+                    }
+                }
             }
         }
         documents.insert(key, document);
@@ -445,6 +497,10 @@ pub(crate) fn project<'a>(
         .min();
     Ok(PolicyProjection {
         documents,
+        #[cfg(feature = "l7")]
+        grant_layers,
+        #[cfg(feature = "l7")]
+        shadow_grants,
         member_hashes,
         digest,
         next_change,
@@ -498,6 +554,8 @@ pub(crate) fn compile_projection<'schema, const SHADOW: bool>(
     )
     .map_err(|error| CompileError::new(error.to_string()))?;
     let mut builder = Rules::new(facts);
+    #[cfg(feature = "l7")]
+    let layers = Layers::new(documents.values().copied());
     for document in documents.values() {
         #[cfg(feature = "l12")]
         if document.kind() == Kind::Grant
@@ -510,7 +568,39 @@ pub(crate) fn compile_projection<'schema, const SHADOW: bool>(
         }
         // In shadow the B.4 membership can change without changing a
         // compiled rule (for example, a proposal for an unused property).
-        builder.document(document, (!SHADOW).then_some(projection.digest.as_str()))?;
+        #[cfg(feature = "l7")]
+        let grant_scope = match document.kind() {
+            Kind::Layer => {
+                builder.layer(document, &layers)?;
+                continue;
+            }
+            Kind::Grant => {
+                let name = crate::later::l7::id(document);
+                let scope = document.value()["scope"].as_str().expect("grant scope");
+                let scoped = if let Some(layer) = projection.grant_layers.get(name) {
+                    Some(
+                        layers
+                            .scope(layer, Some(scope))
+                            .map_err(CompileError::new)?,
+                    )
+                } else if projection.shadow_grants.contains(name) {
+                    layers.shadow_scope(document).map_err(CompileError::new)?
+                } else {
+                    None
+                };
+                if scoped.is_some() {
+                    crate::formats::condition::analyze(scope).map_err(CompileError::new)?;
+                }
+                scoped
+            }
+            _ => None,
+        };
+        builder.document(
+            document,
+            (!SHADOW).then_some(projection.digest.as_str()),
+            #[cfg(feature = "l7")]
+            grant_scope.as_deref(),
+        )?;
     }
     builder.finish(
         projection.member_hashes.clone(),
@@ -524,6 +614,10 @@ pub(crate) fn compile_projection<'schema, const SHADOW: bool>(
 pub(crate) fn versioned(kind: Kind) -> bool {
     #[cfg(feature = "l1")]
     if kind == Kind::Promotion {
+        return true;
+    }
+    #[cfg(feature = "l7")]
+    if kind == Kind::Layer {
         return true;
     }
     matches!(
@@ -605,7 +699,12 @@ impl<'schema> Rules<'schema> {
         }
     }
 
-    fn document(&mut self, document: &Document, digest: Option<&str>) -> Result<(), CompileError> {
+    fn document(
+        &mut self,
+        document: &Document,
+        digest: Option<&str>,
+        #[cfg(feature = "l7")] grant_scope: Option<&str>,
+    ) -> Result<(), CompileError> {
         let value = document.value();
         let hash = hash(document)?;
         match document.kind() {
@@ -676,11 +775,14 @@ impl<'schema> Rules<'schema> {
                     ),
                     None => selectors,
                 };
+                let scope = string(&value["scope"]);
+                #[cfg(feature = "l7")]
+                let scope = grant_scope.unwrap_or(scope);
                 self.rule(
                     format!("grant:{}", string(&value["id"])),
                     grant_origin(&hash, level, value),
                     selectors,
-                    Some(string(&value["scope"])),
+                    Some(scope),
                     None,
                 )?;
             }
@@ -741,7 +843,63 @@ impl<'schema> Rules<'schema> {
         Ok(())
     }
 
+    #[cfg(feature = "l7")]
+    fn layer(
+        &mut self,
+        document: &Document,
+        layers: &crate::later::l7::Layers<'_>,
+    ) -> Result<(), CompileError> {
+        use crate::later::l7;
+
+        let name = l7::id(document);
+        let hash = hash(document)?;
+        layers.scope(name, None).map_err(CompileError::new)?;
+        let scope = string(&document.value()["scope"]);
+        self.facts
+            .compile(scope, super::conditions::ConditionUse::Precondition)
+            .map_err(CompileError::new)?;
+        for lock in array(&document.value()["locks"]) {
+            let name = l7::lock_id(name, lock);
+            let scoped = layers
+                .scope(l7::id(document), lock["scope"].as_str())
+                .map_err(CompileError::new)?;
+            self.scoped_lock(
+                format!("layer_lock:{name}"),
+                &hash,
+                lock,
+                Some(&scoped),
+                Some(name),
+            )?;
+        }
+        for scope in array(&document.value()["protected"])
+            .iter()
+            .map(string)
+            .collect::<BTreeSet<_>>()
+        {
+            let scoped = layers.scope(name, Some(scope)).map_err(CompileError::new)?;
+            self.protect(l7::protection_id(name, scope), &hash, &scoped)?;
+        }
+        Ok(())
+    }
+
     fn lock(&mut self, id: String, hash: &str, lock: &Value) -> Result<(), CompileError> {
+        self.scoped_lock(
+            id,
+            hash,
+            lock,
+            lock["scope"].as_str(),
+            lock["id"].as_str().map(str::to_owned),
+        )
+    }
+
+    fn scoped_lock(
+        &mut self,
+        id: String,
+        hash: &str,
+        lock: &Value,
+        scope: Option<&str>,
+        label: Option<String>,
+    ) -> Result<(), CompileError> {
         let ceiling = level(&lock["highest"]);
         let mut selectors = vec![format!("context.level > {}", ceiling as i64)];
         if let Some(name) = lock["band"].as_str() {
@@ -758,14 +916,8 @@ impl<'schema> Rules<'schema> {
             selectors.push(crate::later::l6::lock_selector(positions));
         }
         let mut provenance = origin(hash, RuleKind::Lock, ceiling);
-        provenance.condition_label = lock["id"].as_str().map(str::to_owned);
-        self.rule(
-            id,
-            provenance,
-            selectors.join(" && "),
-            lock["scope"].as_str(),
-            None,
-        )
+        provenance.condition_label = label;
+        self.rule(id, provenance, selectors.join(" && "), scope, None)
     }
 
     fn protect(&mut self, id: String, hash: &str, scope: &str) -> Result<(), CompileError> {

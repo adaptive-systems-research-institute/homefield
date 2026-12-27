@@ -297,6 +297,14 @@ impl AuthorityStore {
         }
 
         let signers = self.current_signers()?;
+        #[cfg(feature = "l7")]
+        let layers = self.state.layers();
+        #[cfg(feature = "l7")]
+        let valid = layers
+            .grant_signatures(received, signers)
+            .map_err(invalid)?
+            .valid();
+        #[cfg(not(feature = "l7"))]
         let valid = signers.valid_rule_signatures(received).map_err(invalid)?;
         if valid.is_empty() {
             return Err(StoreError::Rejected(
@@ -343,15 +351,40 @@ impl AuthorityStore {
         if status != GrantStatus::Proposed {
             return Ok(GrantSubmission::Unchanged(status));
         }
-        match self
-            .current_signers()?
-            .verify_rules(&proposed, self.state.defaults())
-        {
-            Err(super::signatures::SignatureError::BelowThreshold { valid, needed }) => {
-                return Ok(GrantSubmission::Proposed { valid, needed });
+        #[cfg(feature = "l7")]
+        let signatures = {
+            use crate::later::l7::GrantAuthority;
+
+            let needed =
+                super::signatures::signatures_needed(self.state.defaults()).map_err(invalid)?;
+            let layers = self.state.layers();
+            let signatures = layers
+                .grant_signatures(&proposed, self.current_signers()?)
+                .map_err(invalid)?;
+            match signatures.select(needed).map_err(invalid)? {
+                GrantAuthority::Organization(valid) | GrantAuthority::Layer(_, valid) => {
+                    valid.clone()
+                }
+                GrantAuthority::Proposed { valid, needed } => {
+                    return Ok(GrantSubmission::Proposed { valid, needed });
+                }
             }
-            result => result.map_err(invalid)?,
-        }
+        };
+        #[cfg(not(feature = "l7"))]
+        let signatures = {
+            match self
+                .current_signers()?
+                .verify_rules(&proposed, self.state.defaults())
+            {
+                Err(super::signatures::SignatureError::BelowThreshold { valid, needed }) => {
+                    return Ok(GrantSubmission::Proposed { valid, needed });
+                }
+                result => result.map_err(invalid)?,
+            }
+            self.current_signers()?
+                .valid_rule_signatures(&proposed)
+                .map_err(invalid)?
+        };
 
         // Keep the whole document that takes effect, with state assigned by
         // the gate. Previously valid signatures can survive a key rotation in
@@ -366,9 +399,7 @@ impl AuthorityStore {
             _ => "active",
         });
         active["signatures"] = json!(
-            self.current_signers()?
-                .valid_rule_signatures(&proposed)
-                .map_err(invalid)?
+            signatures
                 .into_iter()
                 .map(|(id, sig)| json!({"signer": id, "signature": sig}))
                 .collect::<Vec<_>>()
@@ -866,8 +897,19 @@ impl AuthorityStore {
         let mut versions = Vec::new();
         for entry in self.state.versions.values() {
             self.files.verify(entry)?;
+            let document = AuthenticatedDocument::from_store(&entry.document);
+            #[cfg(feature = "l7")]
+            let document = if entry.document.kind() == Kind::Signers {
+                self.state
+                    .signers
+                    .as_ref()
+                    .expect("signer list and authority are paired")
+                    .authenticated_document()
+            } else {
+                document
+            };
             versions.push(Version {
-                document: AuthenticatedDocument::from_store(&entry.document),
+                document,
                 current: true,
             });
         }
@@ -879,10 +921,16 @@ impl AuthorityStore {
                     .map_err(PolicyUnavailable::Compilation)?;
             if matches!(state.status, GrantStatus::Active | GrantStatus::Paused) {
                 match self.files.verify(entry) {
-                    Ok(()) => grants.push(Grant {
-                        document: AuthenticatedDocument::from_store(&entry.document),
-                        status: GrantStatus::Active,
-                    }),
+                    Ok(()) => {
+                        let document = AuthenticatedDocument::from_store(&entry.document);
+                        #[cfg(feature = "l7")]
+                        let document = document.with_layer(entry.layer.as_deref());
+                        grants.push(Grant {
+                            document,
+                            status: GrantStatus::Active,
+                        });
+                    }
+
                     Err(error) if strict => return Err(error),
                     Err(_) => {}
                 }
