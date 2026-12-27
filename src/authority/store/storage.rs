@@ -19,7 +19,7 @@ use super::{history::PolicyDocument, invalid};
 
 pub(super) struct Storage {
     pub(super) evidence: PathBuf,
-    documents: PathBuf,
+    pub(super) documents: PathBuf,
     proposals: PathBuf,
 }
 
@@ -45,7 +45,7 @@ impl Storage {
     }
 
     pub(super) fn stage(&self, entry: &PolicyDocument) -> io::Result<()> {
-        write(&self.documents, &filename(entry), &entry.document)
+        write(&self.documents, &filename(entry), entry.document.value())
     }
 
     pub(super) fn verify(&self, entry: &PolicyDocument) -> Result<(), PolicyUnavailable> {
@@ -104,7 +104,7 @@ impl Storage {
     }
 
     pub(super) fn save_proposal(&self, id: &str, document: &Document) -> io::Result<()> {
-        write(&self.proposals, &format!("{id}.json"), document)
+        write(&self.proposals, &format!("{id}.json"), document.value())
     }
 
     pub(super) fn sync_proposals(&self) -> io::Result<()> {
@@ -119,7 +119,7 @@ fn filename(entry: &PolicyDocument) -> String {
     )
 }
 
-fn write(directory: &Path, name: &str, document: &Document) -> io::Result<()> {
+pub(super) fn write(directory: &Path, name: &str, value: &Value) -> io::Result<()> {
     let parent = File::open(directory)?;
     let pending = directory.join(".pending");
     // The ledger lock serializes writers. A pending file from an interrupted
@@ -134,7 +134,7 @@ fn write(directory: &Path, name: &str, document: &Document) -> io::Result<()> {
     #[cfg(unix)]
     options.mode(0o600);
     let mut file = options.open(&pending)?;
-    file.write_all(document.value().to_string().as_bytes())?;
+    file.write_all(value.to_string().as_bytes())?;
     file.sync_all()?;
     fs::rename(pending, directory.join(name))?;
     parent.sync_all()

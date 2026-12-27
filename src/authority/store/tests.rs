@@ -19,6 +19,8 @@ use super::*;
 
 mod deadlines;
 mod l3;
+#[cfg(feature = "l1")]
+mod promotions;
 
 const OWNER: &str = "person:owner";
 const SECOND: &str = "person:second";

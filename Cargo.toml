@@ -9,6 +9,7 @@ autobins = false
 exclude = ["experiments/cedar-probe"]
 
 [features]
+l1 = []
 l3 = ["dep:chrono-tz"]
 l8 = []
 l11 = []
