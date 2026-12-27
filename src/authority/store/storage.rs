@@ -53,6 +53,8 @@ impl Storage {
         let unreadable = || match kind {
             Kind::Signers => PolicyUnavailable::Signers,
             Kind::Defaults => PolicyUnavailable::Defaults,
+            #[cfg(feature = "l7")]
+            Kind::Layer => PolicyUnavailable::Locks,
             Kind::Grant => PolicyUnavailable::Grant(
                 entry.document.value()["id"]
                     .as_str()

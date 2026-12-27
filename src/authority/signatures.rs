@@ -80,7 +80,7 @@ impl From<CanonicalError> for SignatureError {
 }
 
 /// A configured evidence-only public key, separate from human authority.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct LedgerKey(PublicKey);
 
 impl LedgerKey {
@@ -135,7 +135,7 @@ impl LedgerKey {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 struct Person {
     key: PublicKey,
     rules: bool,
@@ -145,21 +145,49 @@ struct Person {
 /// A verified rules document. An admitted proposal may still be below quorum
 /// and is only eligible for policy evaluation after activation.
 #[derive(Clone, Copy, Debug)]
-pub struct AuthenticatedDocument<'a>(&'a Document);
+pub struct AuthenticatedDocument<'a> {
+    document: &'a Document,
+    #[cfg(feature = "l7")]
+    layer: Option<&'a str>,
+    #[cfg(feature = "l7")]
+    signer_list: Option<&'a SignerList>,
+}
 
 impl<'a> AuthenticatedDocument<'a> {
     pub(crate) fn from_store(document: &'a Document) -> Self {
-        Self(document)
+        Self {
+            document,
+            #[cfg(feature = "l7")]
+            layer: None,
+            #[cfg(feature = "l7")]
+            signer_list: None,
+        }
+    }
+
+    #[cfg(feature = "l7")]
+    pub(crate) fn with_layer(mut self, layer: Option<&'a str>) -> Self {
+        self.layer = layer;
+        self
+    }
+
+    #[cfg(feature = "l7")]
+    pub(crate) fn layer(self) -> Option<&'a str> {
+        self.layer
+    }
+
+    #[cfg(feature = "l7")]
+    pub(crate) fn signer_list(self) -> Option<&'a SignerList> {
+        self.signer_list
     }
 
     pub fn document(self) -> &'a Document {
-        self.0
+        self.document
     }
 }
 
 /// An authenticated A.10 signer list. The installer or the preceding list
 /// must authorize it before its keys are usable.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct SignerList {
     people: BTreeMap<String, Person>,
     ledger_key: LedgerKey,
@@ -208,7 +236,13 @@ impl SignerList {
     }
 
     pub fn authenticated_document(&self) -> AuthenticatedDocument<'_> {
-        AuthenticatedDocument(&self.source)
+        let document = AuthenticatedDocument::from_store(&self.source);
+        #[cfg(feature = "l7")]
+        let document = AuthenticatedDocument {
+            signer_list: Some(self),
+            ..document
+        };
+        document
     }
 
     pub fn ledger_key(&self) -> &LedgerKey {
@@ -233,7 +267,7 @@ impl SignerList {
             candidate,
             current_defaults.map(AuthenticatedDocument::document),
         )?;
-        Ok(AuthenticatedDocument(candidate))
+        Ok(AuthenticatedDocument::from_store(candidate))
     }
 
     /// Verify a rules document using the defaults in force before the change.
@@ -243,16 +277,7 @@ impl SignerList {
         document: &Document,
         current_defaults: Option<&Document>,
     ) -> Result<(), SignatureError> {
-        let needed = if let Some(defaults) = current_defaults {
-            require_kind(defaults, Kind::Defaults)?;
-            defaults.value()["signatures_needed"]
-                .as_u64()
-                .and_then(|number| usize::try_from(number).ok())
-                .filter(|number| *number > 0)
-                .ok_or(SignatureError::InvalidThreshold)?
-        } else {
-            1
-        };
+        let needed = signatures_needed(current_defaults)?;
         let valid = self.count_rule_signatures(document)?;
         if valid < needed {
             return Err(SignatureError::BelowThreshold { valid, needed });
@@ -286,12 +311,33 @@ impl SignerList {
         if !signed {
             return Err(SignatureError::WrongDocumentKind(kind));
         }
+        self.check_signatures(document, None)
+    }
+
+    #[cfg(feature = "l7")]
+    pub(crate) fn valid_signatures<'a>(
+        &self,
+        document: &'a Document,
+        delegated: Option<&[Value]>,
+    ) -> Result<BTreeMap<&'a str, &'a str>, SignatureError> {
+        self.check_signatures(document, delegated)
+    }
+
+    fn check_signatures<'a>(
+        &self,
+        document: &'a Document,
+        delegated: Option<&[Value]>,
+    ) -> Result<BTreeMap<&'a str, &'a str>, SignatureError> {
         let candidates = signature_entries(document)?;
         let content = canonical_document(document.value())?;
-        let named = (kind == Kind::Grant).then(|| array(document.value(), "signers"));
+        let named = (document.kind() == Kind::Grant).then(|| array(document.value(), "signers"));
         let mut valid = BTreeMap::new();
         for (id, armored) in candidates {
-            let Some(person) = self.people.get(id).filter(|person| person.rules) else {
+            let Some(person) = self.people.get(id).filter(|person| {
+                delegated.map_or(person.rules, |people| {
+                    people.iter().any(|person| person.as_str() == Some(id))
+                })
+            }) else {
                 continue;
             };
             if named.is_none_or(|names| names.iter().any(|name| name.as_str() == Some(id)))
@@ -374,6 +420,21 @@ impl SignerList {
             ledger_key: ledger_key.clone(),
             source: document.clone(),
         })
+    }
+}
+
+pub(crate) fn signatures_needed(
+    current_defaults: Option<&Document>,
+) -> Result<usize, SignatureError> {
+    if let Some(defaults) = current_defaults {
+        require_kind(defaults, Kind::Defaults)?;
+        defaults.value()["signatures_needed"]
+            .as_u64()
+            .and_then(|number| usize::try_from(number).ok())
+            .filter(|number| *number > 0)
+            .ok_or(SignatureError::InvalidThreshold)
+    } else {
+        Ok(1)
     }
 }
 

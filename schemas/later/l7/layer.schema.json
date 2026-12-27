@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ADF 0.1 L7 policy layer",
+  "type": "object",
+  "properties": {
+    "kind": {"const": "layer"},
+    "spec": {"const": "adf/0.1"},
+    "id": {"$ref": "../../core/documents.schema.json#/$defs/identifier"},
+    "parent": {"anyOf": [{"$ref": "../../core/documents.schema.json#/$defs/identifier"}, {"type": "null"}]},
+    "scope": {"type": "string"},
+    "signers": {"type": "array", "items": {"$ref": "../../core/documents.schema.json#/$defs/person"}},
+    "locks": {"type": "array", "items": {"$ref": "../../core/documents.schema.json#/$defs/lock"}},
+    "protected": {"type": "array", "items": {"type": "string"}},
+    "replaces": {"anyOf": [{"$ref": "../../core/documents.schema.json#/$defs/hash"}, {"type": "null"}]},
+    "signatures": {"$ref": "../../core/documents.schema.json#/$defs/signatures"}
+  },
+  "required": ["kind", "spec", "id", "parent", "scope", "signers", "locks", "protected", "replaces", "signatures"],
+  "additionalProperties": false
+}

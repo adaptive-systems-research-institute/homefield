@@ -1,0 +1,8 @@
+[
+  {"id":"three-level-chain","tags":["fleet","site","desk"],"raised":true,"level":"A2"},
+  {"id":"overlapping-sibling","tags":["fleet","site","desk","overlap"],"raised":true,"level":"A0"},
+  {"id":"outside-grandparent","tags":["site","desk"],"raised":false,"level":"A1"},
+  {"id":"outside-parent","tags":["fleet","desk"],"raised":false,"level":"A1"},
+  {"id":"outside-child","tags":["fleet","site"],"raised":false,"level":"A1"},
+  {"id":"disjoint-target","tags":["other"],"raised":false,"level":"A1"}
+]
