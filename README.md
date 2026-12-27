@@ -16,6 +16,8 @@ scripts/fetch-spec.sh
 
 The gate will compile signed policy documents to Cedar and run without a model. Agents will run as prompts and skills on existing harnesses and reach the system through an MCP server in the binary. An installation starts read-only and acts only as its owner grants it authority.
 
+The `l4` feature enables [request-origin restrictions](docs/implementation/mcp.md#l4-request-origin).
+
 ## Contributor quick start
 
 Install [rustup](https://rustup.rs/) and run these commands from the checkout root. Rustup selects the toolchain and components in [rust-toolchain.toml](rust-toolchain.toml).
@@ -49,6 +51,9 @@ homefield
 Install a local Map instance with your public key and a read-only inventory
 export. The [one-owner walkthrough](docs/implementation/first-run.md) covers
 external signing, property checks, shadow decisions and ledger verification.
+
+Enable the optional `l8` feature for
+[MCP grant proposals](docs/implementation/mcp.md#grant-proposals).
 
 Export an evidence directory with its configured OpenSSH ledger public key.
 Close the writer before using either export. Both commands emit JSON Lines.

@@ -11,6 +11,8 @@ pub(super) enum Operation {
     PreviewAction,
     RequestAction,
     ReadDecision,
+    #[cfg(feature = "l8")]
+    ProposeGrant,
 }
 
 impl Operation {
@@ -23,6 +25,8 @@ impl Operation {
                 Self::PreviewAction,
                 Self::RequestAction,
                 Self::ReadDecision,
+                #[cfg(feature = "l8")]
+                Self::ProposeGrant,
             ],
         }
     }
@@ -35,6 +39,8 @@ impl Operation {
             Self::PreviewAction => "preview_action",
             Self::RequestAction => "request_action",
             Self::ReadDecision => "read_decision",
+            #[cfg(feature = "l8")]
+            Self::ProposeGrant => "propose_grant",
         }
     }
 
@@ -102,6 +108,14 @@ impl Operation {
                     "requested"
                 ]),
             ),
+            #[cfg(feature = "l8")]
+            Self::ProposeGrant => {
+                return Tool::new(
+                    self.name(),
+                    "Submit an unsigned grant proposal citing references from read_findings.",
+                    crate::formats::grant_proposal_tool_schema(),
+                );
+            }
             Self::ReadDecision => (
                 "Read one of this planner's recorded decisions by gate-issued ID.",
                 json!({"id": {"type":"string","pattern":"^d-[0-9]+$"}}),

@@ -9,6 +9,28 @@ static SCHEMA: LazyLock<Value> = LazyLock::new(|| {
     let schema: Value =
         serde_json::from_str(include_str!("../../schemas/core/documents.schema.json"))
             .expect("built-in Appendix A schema");
+    #[cfg(feature = "l1")]
+    let schema = {
+        let mut schema = schema;
+        let l1: Value =
+            serde_json::from_str(include_str!("../../schemas/later/promotion.schema.json"))
+                .expect("built-in promotion schema");
+        schema["$defs"]
+            .as_object_mut()
+            .expect("core definitions")
+            .extend(l1["$defs"].as_object().expect("L1 definitions").clone());
+        schema["$defs"]["evidence_activated"]["properties"]["document"]["anyOf"]
+            .as_array_mut()
+            .expect("activation document kinds")
+            .push(serde_json::json!({"$ref": "#/$defs/promotion"}));
+        schema
+    };
+    #[cfg(feature = "l4")]
+    let schema = {
+        let mut schema = schema;
+        crate::later::l4::extend_schema(&mut schema);
+        schema
+    };
     #[cfg(feature = "l11")]
     let schema = {
         let mut schema = schema;
@@ -24,6 +46,35 @@ static L12_GRANT_FIELD_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../schemas/later/l12/finding_classes.json"))
         .expect("built-in L12 grant field schema")
 });
+
+#[cfg(feature = "l8")]
+static GRANT_PROPOSAL: LazyLock<Value> = LazyLock::new(|| {
+    serde_json::from_str(include_str!(
+        "../../schemas/later/l8/grant-proposal.schema.json"
+    ))
+    .expect("built-in L8 schema")
+});
+
+#[cfg(all(unix, feature = "l8"))]
+pub(crate) fn grant_proposal_tool_schema() -> Map<String, Value> {
+    fn expand(schema: &Value) -> Value {
+        match resolve(schema) {
+            Value::Object(fields) => Value::Object(
+                fields
+                    .iter()
+                    .map(|(key, value)| (key.clone(), expand(value)))
+                    .collect(),
+            ),
+            Value::Array(items) => Value::Array(items.iter().map(expand).collect()),
+            scalar => scalar.clone(),
+        }
+    }
+    let Value::Object(mut schema) = expand(&GRANT_PROPOSAL) else {
+        unreachable!("proposal schema is an object");
+    };
+    schema.remove("$schema");
+    schema
+}
 
 #[derive(Clone, Copy)]
 pub(super) enum Mode {
@@ -87,6 +138,11 @@ pub(super) fn validate_document(
             format!("expected {expected}, found {kind}"),
         ));
     }
+    #[cfg(feature = "l8")]
+    if kind == Kind::GrantProposal {
+        validate(&GRANT_PROPOSAL, value, kind, path, mode)?;
+        return Ok(kind);
+    }
     validate(def(kind.as_str()), value, kind, path, mode)?;
     Ok(kind)
 }
@@ -114,14 +170,25 @@ fn def(name: &str) -> &'static Value {
         .expect("built-in schema definition")
 }
 
-fn resolve(schema: &Value) -> &Value {
-    if let Some(reference) = schema["$ref"].as_str() {
-        def(reference
-            .strip_prefix("#/$defs/")
-            .expect("local schema reference"))
-    } else {
-        schema
+fn resolve(mut schema: &Value) -> &Value {
+    while let Some(reference) = schema["$ref"].as_str() {
+        #[cfg(feature = "l1")]
+        let reference = reference
+            .strip_prefix("../core/documents.schema.json")
+            .unwrap_or(reference);
+        #[cfg(feature = "l8")]
+        let reference = reference
+            .strip_prefix("../../core/documents.schema.json")
+            .unwrap_or(reference);
+        schema = SCHEMA
+            .pointer(
+                reference
+                    .strip_prefix('#')
+                    .expect("built-in schema reference"),
+            )
+            .expect("built-in schema definition");
     }
+    schema
 }
 
 fn validate(
@@ -198,13 +265,27 @@ fn validate(
             format!("expected integer at most {maximum}"),
         ));
     }
+    #[cfg(feature = "l8")]
+    if let Some(minimum) = schema["minItems"].as_u64()
+        && value.as_array().expect("schema-checked list").len() < minimum as usize
+    {
+        return Err(FormatError::invalid(
+            kind,
+            path,
+            format!("expected at least {minimum} entries"),
+        ));
+    }
     if let Some(items) = schema.get("items") {
-        for (index, item) in value
-            .as_array()
-            .expect("schema-checked list")
-            .iter()
-            .enumerate()
+        let list = value.as_array().expect("schema-checked list");
+        if schema["uniqueItems"] == true
+            && list
+                .iter()
+                .enumerate()
+                .any(|(index, item)| list[..index].contains(item))
         {
+            return Err(invalid("expected distinct items"));
+        }
+        for (index, item) in list.iter().enumerate() {
             validate(items, item, kind, &format!("{path}/{index}"), mode)?;
         }
     }

@@ -136,6 +136,8 @@ fn read_facts(band: Band, strength: Strength) -> PolicyFacts<'static> {
         band,
         strength,
         reach_known: true,
+        #[cfg(feature = "l4")]
+        origin: None,
         hourly_count: None,
         #[cfg(feature = "l12")]
         cited_finding_classes: None,
@@ -227,6 +229,48 @@ fn shipped_matrix_and_read_on_critical_host() {
             }
         }
     }
+}
+
+#[cfg(all(feature = "l4", feature = "l12"))]
+#[test]
+fn grant_requires_both_origin_and_finding_classes() {
+    use homefield::later::l4::Origin;
+
+    let owner = Owner::new();
+    let read = vector("read-on-critical-host");
+    let defaults = owner.sign(read["defaults"].clone());
+    let action = owner.sign(read["catalog"][0].clone());
+    let class = owner.sign(read["finding_classes"][0].clone());
+    let class_id = class.value()["id"].as_str().unwrap();
+    let versions = owner.versions(&defaults, &[&action, &class]);
+    let mut grant = grant_doc("origin-and-class", READ);
+    grant["origins"] = json!(["person_started"]);
+    grant["finding_classes"] = json!([class_id]);
+    let grant = owner.sign(grant);
+    let grants = [owner.grant(&grant, GrantStatus::Active)];
+    let schema = FactSchema::new([("isolation_supported", FactType::Bool)]).unwrap();
+    let estate = snapshot();
+    let target = schema
+        .snapshot(estate.resolve_target("host:db-01", at(NOW)))
+        .unwrap();
+    let policy = compile(
+        &schema,
+        &PolicyInputs {
+            versions: &versions,
+            grants: &grants,
+            restrictions: &[],
+        },
+        at(NOW),
+    )
+    .unwrap();
+
+    let mut facts = read_facts(Band::Moderate, Strength::Mechanical);
+    facts.origin = Some(Origin::PersonStarted);
+    assert!(!allowed(&policy, &target, &facts, Level::A3));
+    facts.cited_finding_classes = Some([class_id].into_iter().collect());
+    assert!(allowed(&policy, &target, &facts, Level::A3));
+    facts.origin = Some(Origin::Rule);
+    assert!(!allowed(&policy, &target, &facts, Level::A3));
 }
 
 #[test]
@@ -737,6 +781,8 @@ fn a2_exclusion_uses_declared_lease_and_restore() {
         band: Band::High,
         strength: Strength::Mechanical,
         reach_known: true,
+        #[cfg(feature = "l4")]
+        origin: None,
         hourly_count: Some(0),
         #[cfg(feature = "l12")]
         cited_finding_classes: None,

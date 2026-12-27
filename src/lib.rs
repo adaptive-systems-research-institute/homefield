@@ -8,7 +8,13 @@ pub mod formats;
 pub mod gate;
 pub mod harden;
 
-#[cfg(any(feature = "l11", feature = "l12"))]
+#[cfg(any(
+    feature = "l1",
+    feature = "l4",
+    feature = "l8",
+    feature = "l11",
+    feature = "l12"
+))]
 pub mod later;
 pub mod ledger;
 #[cfg(unix)]
