@@ -108,7 +108,24 @@ pub fn reconcile(
     schema: &FactSchema,
     now: DateTime<Utc>,
 ) -> io::Result<Reconciliation> {
-    let ends = ledger.reconcile_expiries(now, |expiry| attempt(adapter, schema, expiry, now))?;
+    reconcile_selected(ledger, adapter, schema, now, |_action| {
+        #[cfg(feature = "l9")]
+        if _action.is_some_and(|action| crate::later::l9::is_disposition(&action["verb"])) {
+            return false;
+        }
+        true
+    })
+}
+
+pub(crate) fn reconcile_selected(
+    ledger: &mut Ledger<'_>,
+    adapter: &mut impl LeaseTarget,
+    schema: &FactSchema,
+    now: DateTime<Utc>,
+    selects: impl Fn(Option<&Value>) -> bool,
+) -> io::Result<Reconciliation> {
+    let ends =
+        ledger.reconcile_expiries(now, selects, |expiry| attempt(adapter, schema, expiry, now))?;
     Ok(Reconciliation {
         ends,
         notices: ledger.lease_notices(now)?,

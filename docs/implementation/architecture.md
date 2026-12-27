@@ -48,6 +48,27 @@ Agents run outside the binary. Readers and planners are prompts and skills on an
 | Authority | The gate, the action catalog, the grants, approvals, the credential broker and the pause switch, in the binary, with no model |
 | Actuation | Adapters that carry out one typed action each, with a credential the broker issues for that action |
 
+### Tool pins
+
+With `l10` enabled, a tool-backed actuator supplies its executing instance's
+current definition through `LocalEstate::tool_definition`. The registered
+operation verb identifies the tool. The adapter must resolve the definition and
+the call to the same instance under the issuer lock. The owner signs the
+`tool_pin` over the reviewed definition hash, and `LocalIssuer::load_tool_pin`
+checks the signatures, prior version, policy locks and definition before
+activation. It takes the same lock witnesses as other policy changes. `load_pinned_tool` checks an existing version on tool load.
+
+The issuer checks the definition before capability issuance and again before
+applying the effect. It records the signed pin hash and definition hash with
+the dispatch claim. Use `homefield tool-review <dir> <adapter-id> <tool>` to see
+which definition fields changed. A replacement supplies the preceding pin hash
+in `replaces` and requires a new decision. For A1, the approval question must
+also follow activation of the replacement. When the preceding version's local
+state is unreadable, the issuer keeps that version unavailable and stages a
+separate state file after validating the signed successor. Vigil binds approval
+to the call arguments and tool definition hash. Homefield binds the request and
+approval to their ledger decision and checks the signed pin version at execution.
+
 ## The gate's policy engine
 
 The specification's signed YAML documents are the canonical form of policy, and an implementation may evaluate them with any engine that passes the conformance vectors. Homefield's gate compiles them to policies in the Cedar language and evaluates those with the `cedar-policy` library, version 4.15.

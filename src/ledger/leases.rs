@@ -43,6 +43,11 @@ struct Lifecycle<'a> {
     expiry_recorded: bool,
 }
 
+/// Whether validated end evidence establishes that the action has stopped.
+pub(crate) fn end_stops_action(record: &Value) -> bool {
+    record["result"] != "failed" && record["verified"] == true
+}
+
 impl Lifecycle<'_> {
     fn lease_until(&self) -> Option<DateTime<Utc>> {
         self.lease["lease_until"]
@@ -64,6 +69,49 @@ impl Lifecycle<'_> {
 }
 
 impl Ledger<'_> {
+    #[cfg(feature = "l9")]
+    pub(super) fn retains_disposition_expiry(&self, allow: &str) -> bool {
+        self.history
+            .action_at(allow)
+            .is_some_and(|action| action["keeps_expiry"] == true)
+    }
+
+    #[cfg(feature = "l9")]
+    pub(crate) fn confirm_disposition(
+        &mut self,
+        confirmation: &crate::later::l9::Confirmation,
+        now: DateTime<Utc>,
+    ) -> io::Result<Document> {
+        let allow = &confirmation.decision;
+        let action = self
+            .history
+            .action_at(allow)
+            .filter(|action| action["keeps_expiry"] == true)
+            .ok_or_else(|| invalid("decision has no disposition lease"))?;
+        let lifecycle = self.lifecycle(allow)?;
+        let prior = lifecycle
+            .lease_until()
+            .filter(|end| *end == confirmation.lease_until && lifecycle.can_confirm(now))
+            .filter(|_| {
+                lifecycle.execution["verified"] == true
+                    && lifecycle.execution["result"] == "applied"
+            })
+            .ok_or_else(|| {
+                invalid("confirmation requires the current end of a verified open lease")
+            })?;
+        if now < time(&lifecycle.lease["recorded"])? {
+            return Err(invalid("confirmation precedes the previous lease event"));
+        }
+        let lease_until = add_duration(prior, string(&action["lease"]))?;
+        let (event, decision, fields) = Transition::Extended {
+            allow,
+            by: &confirmation.person,
+            lease_until,
+        }
+        .fields()?;
+        self.append(event, decision, now, fields)
+    }
+
     pub(super) fn prepare_effect(
         &self,
         allow: &str,
@@ -339,12 +387,15 @@ impl Ledger<'_> {
     pub(crate) fn reconcile_expiries(
         &mut self,
         now: DateTime<Utc>,
+        selects: impl Fn(Option<&Value>) -> bool,
         mut attempt: impl FnMut(Expiry<'_>) -> End,
     ) -> io::Result<Vec<Document>> {
         let due: Vec<_> = self
             .lifecycles()
             .into_iter()
-            .filter(|(_, lifecycle)| lifecycle.due(now))
+            .filter(|(allow, lifecycle)| {
+                lifecycle.due(now) && selects(self.history.action_at(allow))
+            })
             .map(|(allow, lifecycle)| (allow.to_owned(), lifecycle.execution.clone()))
             .collect();
         let mut ends = Vec::new();
@@ -483,8 +534,7 @@ impl Ledger<'_> {
                 }
                 "ended" | "undone" => {
                     if let Some(action) = actions.get_mut(allow) {
-                        action.in_force =
-                            record["result"] == "failed" || record["verified"] != true;
+                        action.in_force = !end_stops_action(record);
                         action.end = Some(record);
                         action.expiry_recorded |= record["event"] == "ended";
                     }

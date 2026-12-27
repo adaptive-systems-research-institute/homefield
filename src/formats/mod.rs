@@ -54,6 +54,8 @@ pub enum Kind {
     Layer,
     #[cfg(feature = "l1")]
     Promotion,
+    #[cfg(feature = "l10")]
+    ToolPin,
 }
 
 impl Kind {
@@ -74,6 +76,27 @@ impl Kind {
         Self::Restriction,
         Self::Lift,
     ];
+
+    pub(crate) fn uses_rule_signatures(self) -> bool {
+        #[cfg(feature = "l1")]
+        if self == Self::Promotion {
+            return true;
+        }
+        #[cfg(feature = "l10")]
+        if self == Self::ToolPin {
+            return true;
+        }
+        matches!(
+            self,
+            Self::ActionType
+                | Self::FindingClass
+                | Self::Grant
+                | Self::Property
+                | Self::Defaults
+                | Self::Signers
+                | Self::Lift
+        )
+    }
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -97,6 +120,8 @@ impl Kind {
             Self::Layer => "layer",
             #[cfg(feature = "l1")]
             Self::Promotion => "promotion",
+            #[cfg(feature = "l10")]
+            Self::ToolPin => "tool_pin",
         }
     }
 }
@@ -122,6 +147,10 @@ impl FromStr for Kind {
         #[cfg(feature = "l8")]
         if name == "grant_proposal" {
             return Ok(Self::GrantProposal);
+        }
+        #[cfg(feature = "l10")]
+        if name == Self::ToolPin.as_str() {
+            return Ok(Self::ToolPin);
         }
         Self::ALL
             .into_iter()

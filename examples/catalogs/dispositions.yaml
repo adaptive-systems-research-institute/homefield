@@ -1,0 +1,154 @@
+# L9 catalog proposals. Activate the finding class and inverse before the exception types.
+kind: action_type
+spec: adf/0.1
+id: close_finding
+verb: close_finding
+target: host
+arguments: {}
+function: harden
+technique: null
+preconditions: []
+effect: Close the cited finding in the active queue.
+changes_state: true
+reversibility:
+  restore: none
+  persistence: until_undone
+  undo: null
+  undo_effort: procedure
+  undo_window: none
+  tested_on:
+  - workstation
+  - server
+preparation: []
+disruption: none
+destroys_value: false
+no_value_for: []
+loss_while_in_force: ''
+residue: []
+reach: target
+reach_count: null
+verification: resource.disposition_active
+unverifiable: null
+lease: none
+rate_limit: 20
+fallback: null
+on_adf_failure: hold
+replaces: null
+signatures: []
+closes:
+- host.intrusion
+lock: A1
+---
+kind: action_type
+spec: adf/0.1
+id: suppress_detection
+verb: suppress_detection
+target: host
+arguments: {}
+function: harden
+technique: null
+preconditions: []
+effect: Register a leased suppression for the cited finding.
+changes_state: true
+reversibility:
+  restore: exact
+  persistence: until_undone
+  undo: remove_disposition
+  undo_effort: automatic
+  undo_window: none
+  tested_on:
+  - workstation
+  - server
+preparation: []
+disruption: none
+destroys_value: false
+no_value_for: []
+loss_while_in_force: ''
+residue: []
+reach: target
+reach_count: null
+verification: resource.disposition_active
+unverifiable: null
+lease: 10m
+rate_limit: 20
+fallback: null
+on_adf_failure: hold
+replaces: null
+signatures: []
+keeps_expiry: true
+---
+kind: action_type
+spec: adf/0.1
+id: add_allow_list_entry
+verb: add_allow_list_entry
+target: host
+arguments: {}
+function: harden
+technique: null
+preconditions: []
+effect: Register a leased allow-list entry for the cited finding.
+changes_state: true
+reversibility:
+  restore: exact
+  persistence: until_undone
+  undo: remove_disposition
+  undo_effort: automatic
+  undo_window: none
+  tested_on:
+  - workstation
+  - server
+preparation: []
+disruption: none
+destroys_value: false
+no_value_for: []
+loss_while_in_force: ''
+residue: []
+reach: target
+reach_count: null
+verification: resource.disposition_active
+unverifiable: null
+lease: 15m
+rate_limit: 20
+fallback: null
+on_adf_failure: hold
+replaces: null
+signatures: []
+keeps_expiry: true
+---
+kind: action_type
+spec: adf/0.1
+id: remove_disposition
+verb: remove_disposition
+target: host
+arguments: {}
+function: restore
+technique: null
+preconditions: []
+effect: End the original disposition and restore evaluation.
+changes_state: true
+reversibility:
+  restore: exact
+  persistence: until_undone
+  undo: null
+  undo_effort: automatic
+  undo_window: none
+  tested_on:
+  - workstation
+  - server
+preparation: []
+disruption: none
+destroys_value: false
+no_value_for: []
+loss_while_in_force: ''
+residue: []
+reach: target
+reach_count: null
+verification: '!resource.disposition_active'
+unverifiable: null
+lease: none
+rate_limit: 20
+fallback: null
+on_adf_failure: hold
+replaces: null
+signatures: []
+lock: A0

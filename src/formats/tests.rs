@@ -1240,3 +1240,21 @@ fn l7_layer_is_an_unsupported_policy_input_without_the_feature() {
     assert_eq!(error.field, "/kind");
     assert_eq!(error.problem, Problem::Unsupported);
 }
+
+#[cfg(not(feature = "l9"))]
+#[test]
+fn l9_fields_are_unreadable_in_their_containing_action_type() {
+    for (field, value) in [
+        ("keeps_expiry", json!(true)),
+        ("closes", json!(["host.intrusion"])),
+    ] {
+        let mut action = example(Kind::ActionType);
+        action[field] = value;
+        assert_error(
+            validate_example(&action, Kind::ActionType).unwrap_err(),
+            Kind::ActionType,
+            &format!("/{field}"),
+            Problem::Unsupported,
+        );
+    }
+}

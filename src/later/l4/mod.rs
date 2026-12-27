@@ -36,6 +36,7 @@ impl Origin {
 }
 
 /// Only the receiving interface or replay of a verified record can bind origin.
+#[derive(Clone, Copy)]
 pub struct BoundRequest<'a> {
     pub(crate) document: &'a Value,
     pub(crate) origin: Origin,

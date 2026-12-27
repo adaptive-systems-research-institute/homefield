@@ -6,6 +6,8 @@ mod l1;
 #[cfg(feature = "l2")]
 mod reversal;
 mod storage;
+#[cfg(feature = "l10")]
+mod tool_pins;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -101,6 +103,8 @@ pub struct PolicyRequest<'a> {
 pub struct AuthorityStore {
     ledger: Ledger<'static>,
     files: Storage,
+    #[cfg(feature = "l10")]
+    tool_states: crate::later::l10::ToolStates,
     state: State,
     installer: String,
     components: BTreeSet<String>,
@@ -130,6 +134,8 @@ impl AuthorityStore {
         let store = Self {
             ledger,
             files,
+            #[cfg(feature = "l10")]
+            tool_states: crate::later::l10::ToolStates::open(root)?,
             state,
             installer: installer.into(),
             components: components.into_iter().collect(),
@@ -174,6 +180,18 @@ impl AuthorityStore {
     ) -> Result<Document, StoreError> {
         self.current_signers()?;
         Ok(self.ledger.confirm_lease(decision, person, now)?)
+    }
+
+    #[cfg(feature = "l9")]
+    pub fn confirm_disposition(
+        &mut self,
+        confirmation: &crate::later::l9::Confirmation,
+        now: DateTime<Utc>,
+    ) -> Result<Document, StoreError> {
+        self.current_signers()?
+            .verify_disposition_confirmation(confirmation)
+            .map_err(|_| StoreError::Rejected("invalid human disposition confirmation"))?;
+        Ok(self.ledger.confirm_disposition(confirmation, now)?)
     }
 
     pub fn copy_status(&self) -> Option<CopyStatus> {
@@ -260,6 +278,10 @@ impl AuthorityStore {
         let now = policy_time(now);
         #[cfg(feature = "l1")]
         self.recheck_promotions(now)?;
+        #[cfg(feature = "l10")]
+        if document.kind() == Kind::ToolPin {
+            return Err(StoreError::Rejected("load tool pins through the issuer"));
+        }
         if !compiler::versioned(document.kind()) {
             return Err(StoreError::Rejected("expected a versioned policy document"));
         }
@@ -603,6 +625,11 @@ impl AuthorityStore {
 
     pub(crate) fn matches_estate(&self, key: &LedgerKey) -> bool {
         self.ledger_key.matches(key)
+    }
+
+    #[cfg(feature = "l9")]
+    pub(crate) fn disposition_ledger_key(&self) -> LedgerKey {
+        self.ledger_key.clone()
     }
 
     pub(crate) fn ledger(&mut self) -> &mut Ledger<'static> {
@@ -974,7 +1001,15 @@ impl AuthorityStore {
         self.promotion_deadline(now)?;
         let mut versions = Vec::new();
         for entry in self.state.versions.values() {
-            self.files.verify(entry)?;
+            #[cfg(feature = "l10")]
+            let is_tool_pin = entry.document.kind() == Kind::ToolPin;
+            #[cfg(not(feature = "l10"))]
+            let is_tool_pin = false;
+            // Tool pin versions come from the verified ledger. An unreadable
+            // pin file withdraws its tool at the issuer boundary.
+            if !is_tool_pin {
+                self.files.verify(entry)?;
+            }
             let document = AuthenticatedDocument::from_store(&entry.document);
             #[cfg(feature = "l7")]
             let document = if entry.document.kind() == Kind::Signers {

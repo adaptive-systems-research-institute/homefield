@@ -275,6 +275,61 @@ fn documents(path: &Path) -> Value {
     serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
 }
 
+#[cfg(feature = "l9")]
+#[test]
+fn shadow_disposition_counts_a_cited_installation_finding() {
+    let fixture = Fixture::new();
+    success(fixture.install(&fixture.owner));
+    let signers = fixture.sign_draft("signers");
+    success(fixture.use_install("bootstrap", &[signers.as_os_str()]));
+    let mut action = parse_document(
+        include_str!("../examples/catalogs/dispositions.yaml")
+            .split("\n---\n")
+            .next()
+            .unwrap(),
+    )
+    .unwrap()
+    .value()
+    .clone();
+    action["target"] = json!("service");
+    action["closes"] = json!(["service.review"]);
+    fs::write(fixture.draft("close_finding"), action.to_string()).unwrap();
+    let producer = "agent:test-reader";
+    let class = json!({
+        "kind": "finding_class", "spec": "adf/0.1", "id": "service.review",
+        "subject": ["service"], "producers": [{"id": producer, "deterministic": false}],
+        "replaces": null, "signatures": [],
+    });
+    fs::write(fixture.draft("service.review"), class.to_string()).unwrap();
+
+    let mut request = documents(&fixture.request);
+    request["action_type"] = json!("close_finding");
+    request["findings"] = json!(["f-review"]);
+    fs::write(&fixture.request, request.to_string()).unwrap();
+    let decide = || value(fixture.use_install("decide", &[fixture.request.as_os_str()]));
+    let missing = decide();
+    assert_eq!(missing["document"]["outcome"], "refuse", "{missing}");
+    assert_eq!(missing["document"]["refusal"], "precondition", "{missing}");
+
+    let inbox = fixture.root.join("findings");
+    fs::create_dir(&inbox).unwrap();
+    let finding = json!({
+        "kind": "finding", "spec": "adf/0.1", "id": "f-review",
+        "class": "service.review", "subject": "service:website", "assets": [],
+        "property": null, "produced_by": producer, "sources": ["source:inventory"],
+        "observed": request["requested"], "evidence_ref": sha256(b"fixture evidence"),
+    });
+    let hash = sha256(b"f-review");
+    fs::write(
+        inbox.join(format!("{}.json", &hash[7..])),
+        json!({"finding": finding, "producer": producer}).to_string(),
+    )
+    .unwrap();
+    let cited = decide();
+    assert_eq!(cited["document"]["shadow"], true);
+    assert_eq!(cited["document"]["outcome"], "require_approval", "{cited}");
+}
+
 #[test]
 fn one_owner_bootstraps_checks_decides_and_preserves_a_stop_on_reinstall() {
     let fixture = Fixture::new();
