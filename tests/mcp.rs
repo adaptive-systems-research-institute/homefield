@@ -2,6 +2,9 @@
 
 #[path = "mcp/agents.rs"]
 mod agents;
+#[cfg(feature = "l8")]
+#[path = "mcp/l8.rs"]
+mod l8;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -541,7 +544,9 @@ async fn roles_project_safe_data_and_grade_only_readable_related_findings() {
             "read_findings",
             "preview_action",
             "request_action",
-            "read_decision"
+            "read_decision",
+            #[cfg(feature = "l8")]
+            "propose_grant",
         ]
     );
 

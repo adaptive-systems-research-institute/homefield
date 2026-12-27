@@ -277,7 +277,13 @@ async fn reader_and_planner_replay() {
     let allowlists: Value =
         serde_json::from_str(include_str!("../../agents/config/allowlists.json")).unwrap();
     assert_eq!(json!(reader.tools().await), allowlists["reader"]);
-    assert_eq!(json!(planner.tools().await), allowlists["planner"]);
+    let expected = allowlists["planner"].as_array().unwrap().clone();
+    #[cfg(feature = "l8")]
+    let expected: Vec<_> = expected
+        .into_iter()
+        .chain(allowlists["planner_l8"].as_array().unwrap().iter().cloned())
+        .collect();
+    assert_eq!(json!(planner.tools().await), json!(expected));
     reader
         .rejected("preview_action", json!({}), "tool_unavailable")
         .await;

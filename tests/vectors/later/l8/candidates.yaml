@@ -1,0 +1,19 @@
+# Homefield candidate cases. The published L8 illustration is read from the pin.
+grant:
+  kind: grant
+  spec: adf/0.1
+  id: shared-candidate
+  signers: [person:owner]
+  expires: 2099-01-01T00:00:00Z
+  scope: resource.type == "server"
+  action_types: [collect_process_list]
+  level: A3
+alternate_scope: 'resource.type == "server" && resource.criticality <= 3'
+validation:
+  - {field: '/findings', value: [], error: invalid_grant_proposal}
+  - {field: '/findings', value: ['finding-invented'], error: invalid_proposal_evidence}
+  - {field: '/findings', value: ['finding-id-marker'], error: invalid_proposal_evidence}
+  - {field: '/proposed_by', value: 'agent:other-planner', error: invalid_grant_proposal}
+  - {field: '/grant/state', value: active, error: invalid_grant_proposal}
+  - {field: '/grant/signatures', value: ['invented'], error: invalid_grant_proposal}
+  - {field: '/grant/lease', value: '10m', error: invalid_grant_proposal}

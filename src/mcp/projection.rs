@@ -242,6 +242,11 @@ impl References {
         self.findings.clear();
     }
 
+    #[cfg(feature = "l8")]
+    pub(super) fn resolve_finding(&self, reference: &str) -> Option<&str> {
+        self.findings.get(reference).map(String::as_str)
+    }
+
     pub(super) fn resolve_request(&self, arguments: &mut Map<String, Value>) {
         if let Some(target) = arguments.get_mut("target") {
             self.resolve_target(target);
