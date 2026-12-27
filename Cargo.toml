@@ -9,6 +9,7 @@ autobins = false
 exclude = ["experiments/cedar-probe"]
 
 [features]
+l8 = []
 l11 = []
 
 [[bin]]

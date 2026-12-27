@@ -1,4 +1,5 @@
 {
   "reader": ["submit_finding"],
-  "planner": ["read_map", "read_findings", "preview_action", "request_action", "read_decision"]
+  "planner": ["read_map", "read_findings", "preview_action", "request_action", "read_decision"],
+  "planner_l8": ["propose_grant"]
 }
