@@ -168,6 +168,12 @@ impl FactSchema {
             "reach_known": {"type": "Boolean"},
             "reached_limits": {"type": "Set", "element": {"type": "String"}}
         });
+        #[cfg(feature = "l4")]
+        let policy_context = {
+            let mut policy_context = policy_context;
+            policy_context["origin"] = json!({"type": "String", "required": false});
+            policy_context
+        };
         #[cfg(feature = "l6")]
         let policy_context = {
             let mut policy_context = policy_context;

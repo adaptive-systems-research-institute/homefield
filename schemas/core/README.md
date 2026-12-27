@@ -8,7 +8,12 @@ Homefield checks YAML syntax and its restricted data model before applying the s
 
 Validation is local to the supplied documents. Signature verification, version continuity, issuing unique decision IDs, and gate policy ordering require context from their respective callers.
 
+With the `l4` Cargo feature, Homefield extends the core definitions for requests,
+decisions and grants with [the L4 fields](../later/l4/fields.schema.json).
+A nested decision in evidence uses the same extended definition.
+
 Builds with `l6` extend the definitions in memory using [the L6 field overlay](../later/l6/fields.json).
 The overlay adds optional properties to the named core definitions, including
-the lock definition shared by defaults and restrictions. The core schema can
-still be used on its own to validate documents for a core-only build.
+the lock definition shared by defaults and restrictions.
+
+The core schema describes the build with every Later item absent.
