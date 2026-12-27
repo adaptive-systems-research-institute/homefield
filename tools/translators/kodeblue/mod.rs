@@ -166,6 +166,45 @@ impl Rule {
 /// replay key. The grant draft retains shape and expiry for the later handoff.
 pub struct Kodeblue;
 
+#[cfg(feature = "l12")]
+impl Kodeblue {
+    /// Translate the standing rule for an estate with L12 support. The grant
+    /// is an unsigned owner draft, and the core comparison uses its own mapping.
+    pub fn translate_l12(
+        &self,
+        input: &PolicyInput<'_>,
+    ) -> Result<(Translation, homefield::formats::Document), String> {
+        let policy = Policy::parse(input)?;
+        let class = match policy.rule.detection.as_str() {
+            "fixture.repeated-failed-login" => "auth.bruteforce",
+            detection => return Err(format!("no finding class mapped for {detection}")),
+        };
+        let mut translation = self.translate(input)?;
+        let mut action = policy.action();
+        action["rate_limit"] = json!(
+            policy
+                .core
+                .block_address_per_hour
+                .min(policy.rule.max_per_hour)
+        );
+        action["preconditions"] =
+            json!([policy.rule.scope(), "resource.kodeblue_dependency_clear"]);
+        translation.documents[0] = mapped(
+            sign(&fixture_key(1), action).value(),
+            [RESPONSE, RULE, INFRA],
+        )?;
+        let mut grant = policy.rule.withheld_grant()?;
+        grant["finding_classes"] = json!([class]);
+        let grant = homefield::formats::parse_document_as(
+            &grant.to_string(),
+            homefield::formats::Kind::Grant,
+        )
+        .map_err(|error| error.to_string())?;
+        translation.gaps.remove("detection-filter");
+        Ok((translation, grant))
+    }
+}
+
 impl Translator for Kodeblue {
     fn translate(&self, input: &PolicyInput<'_>) -> Result<Translation, String> {
         let policy = Policy::parse(input)?;

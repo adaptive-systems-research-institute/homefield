@@ -1,0 +1,18 @@
+{
+  "rule": "fixture-address-rule",
+  "detection": "fixture.repeated-failed-login",
+  "mapped_class": "auth.bruteforce",
+  "source_rule_count_cap": 2,
+  "type_count_cap": 2,
+  "lease": null,
+  "expires": "2026-01-07T11:00:00Z",
+  "cases": [
+    {"id":"matching","source_case":"block-in-scope","citations":["f-matching"],"type_count":0,"default":"A0","outcome":"allow","autonomy":"A3","grant_applies":true},
+    {"id":"unlisted","citations":["f-unlisted"],"type_count":0,"default":"A0","outcome":"advise","autonomy":"A0","grant_applies":false},
+    {"id":"matching-with-default","citations":["f-matching"],"type_count":0,"default":"A3","outcome":"allow","autonomy":"A3","grant_applies":true},
+    {"id":"mixed-with-default","citations":["f-matching","f-unlisted"],"type_count":0,"default":"A3","outcome":"allow","autonomy":"A3","grant_applies":false},
+    {"id":"mixed-reversed-with-default","citations":["f-unlisted","f-matching"],"type_count":0,"default":"A3","outcome":"allow","autonomy":"A3","grant_applies":false},
+    {"id":"matching-at-type-cap","citations":["f-matching"],"type_count":2,"default":"A0","outcome":"require_approval","autonomy":"A1","grant_applies":true},
+    {"id":"matching-outside-scope","source_case":"block-out-of-scope","citations":["f-matching"],"type_count":0,"default":"A0","outcome":"refuse","autonomy":null,"refusal":"precondition","grant_applies":false}
+  ]
+}

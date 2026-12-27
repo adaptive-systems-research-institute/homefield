@@ -760,6 +760,47 @@ fn all_twelve_evidence_events_have_exact_payloads() {
 }
 
 #[test]
+fn finding_classes_is_an_l12_grant_field() {
+    let mut grant = example(Kind::Grant);
+    grant["finding_classes"] = json!(["auth.bruteforce"]);
+    #[cfg(not(feature = "l12"))]
+    assert_error(
+        validate_example(&grant, Kind::Grant).unwrap_err(),
+        Kind::Grant,
+        "/finding_classes",
+        Problem::Unsupported,
+    );
+    #[cfg(feature = "l12")]
+    {
+        validate_example(&grant, Kind::Grant).unwrap();
+        grant["finding_classes"] = json!([]);
+        validate_example(&grant, Kind::Grant).unwrap();
+        for (bad, path) in [
+            (Value::Null, "/finding_classes"),
+            (json!("auth.bruteforce"), "/finding_classes"),
+            (json!([17]), "/finding_classes/0"),
+            (json!(["not an identifier"]), "/finding_classes/0"),
+        ] {
+            grant["finding_classes"] = bad;
+            assert_error(
+                validate_example(&grant, Kind::Grant).unwrap_err(),
+                Kind::Grant,
+                path,
+                Problem::Invalid,
+            );
+        }
+    }
+    let mut request = example(Kind::ActionRequest);
+    request["finding_classes"] = json!(["auth.bruteforce"]);
+    assert_error(
+        validate_example(&request, Kind::ActionRequest).unwrap_err(),
+        Kind::ActionRequest,
+        "/finding_classes",
+        Problem::Unsupported,
+    );
+}
+
+#[test]
 fn unsupported_additions_fail_by_containing_kind() {
     for kind in Kind::ALL {
         let mut value = example(kind);

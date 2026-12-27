@@ -1,0 +1,14 @@
+[
+  {"id":"matching","citations":["f-3001"],"strength":"mechanical","grant_applies":true},
+  {"id":"matching-off-target","citations":["f-3001","f-off-target-matching"],"strength":"mechanical","grant_applies":true},
+  {"id":"unlisted-target","citations":["f-3001","f-unlisted"],"permute":true,"strength":"mechanical","grant_applies":false},
+  {"id":"unlisted-off-target-repeated","citations":["f-3001","f-off-target","f-3001"],"permute":true,"strength":"mechanical","grant_applies":false},
+  {"id":"two-listed-classes","citations":["f-3001","f-off-target"],"classes":["auth.bruteforce","auth.other"],"permute":true,"strength":"mechanical","grant_applies":true},
+  {"id":"repeated-matching","citations":["f-3001","f-3001"],"strength":"mechanical","grant_applies":true},
+  {"id":"unreadable-repeated","citations":["f-missing","f-3001","f-missing"],"permute":true,"strength":"mechanical","grant_applies":false},
+  {"id":"no-citations","citations":[],"strength":"single","grant_applies":false},
+  {"id":"absent-filter","citations":[],"classes":null,"strength":"single","grant_applies":true},
+  {"id":"empty-filter","citations":["f-3001"],"classes":[],"strength":"mechanical","grant_applies":false},
+  {"id":"missing-catalog-class","citations":["f-3001"],"classes":["auth.bruteforce","auth.missing"],"strength":"mechanical","grant_applies":false},
+  {"id":"removed-catalog-class","citations":["f-3001"],"classes":["auth.bruteforce","auth.other"],"remove_class":"auth.other","strength":"mechanical","grant_applies":false}
+]

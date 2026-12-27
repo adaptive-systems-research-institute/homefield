@@ -179,6 +179,13 @@ pub fn prepare<'schema>(
     let mut restrictions = current.inputs.restrictions.to_vec();
     match change.kind() {
         Kind::Grant => {
+            #[cfg(feature = "l12")]
+            if let Some(class) = crate::later::l12::unknown_class(change.value(), |class| {
+                base.documents
+                    .contains_key(&(Kind::FindingClass.as_str(), class))
+            }) {
+                return Err(admission(format!("unknown grant finding class {class}")));
+            }
             let existing = grants
                 .iter_mut()
                 .find(|grant| grant.document.document().value()["id"] == change.value()["id"])
