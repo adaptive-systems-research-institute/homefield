@@ -506,8 +506,13 @@ pub(crate) fn project<'a>(
         }))
         .chain(
             documents
-                .get(&(Kind::Defaults.as_str(), ""))
-                .into_iter()
+                .values()
+                .filter(|document| {
+                    let has_locks = document.kind() == Kind::Defaults;
+                    #[cfg(feature = "l7")]
+                    let has_locks = has_locks || document.kind() == Kind::Layer;
+                    has_locks
+                })
                 .flat_map(|document| array(&document.value()["locks"]))
                 .filter_map(crate::later::l2::lock_expiry),
         );
@@ -588,7 +593,7 @@ pub(crate) fn compile_projection<'schema, const SHADOW: bool>(
         #[cfg(feature = "l7")]
         let grant_scope = match document.kind() {
             Kind::Layer => {
-                builder.layer(document, &layers)?;
+                builder.layer(document, &layers, decided)?;
                 continue;
             }
             Kind::Grant => {
@@ -871,6 +876,7 @@ impl<'schema> Rules<'schema> {
         &mut self,
         document: &Document,
         layers: &crate::later::l7::Layers<'_>,
+        _decided: DateTime<Utc>,
     ) -> Result<(), CompileError> {
         use crate::later::l7;
 
@@ -882,6 +888,10 @@ impl<'schema> Rules<'schema> {
             .compile(scope, super::conditions::ConditionUse::Precondition)
             .map_err(CompileError::new)?;
         for lock in array(&document.value()["locks"]) {
+            #[cfg(feature = "l2")]
+            if crate::later::l2::lock_expiry(lock).is_some_and(|end| _decided >= end) {
+                continue;
+            }
             let name = l7::lock_id(name, lock);
             let scoped = layers
                 .scope(l7::id(document), lock["scope"].as_str())

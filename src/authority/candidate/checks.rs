@@ -170,6 +170,10 @@ fn source_rules<'a>(
                     .iter()
                     .enumerate()
                 {
+                    #[cfg(feature = "l2")]
+                    if crate::later::l2::lock_expiry(lock).is_some_and(|end| _now >= end) {
+                        continue;
+                    }
                     let mut rule = ceiling(
                         format!("layer_lock:{}", l7::lock_id(name, lock)),
                         format!("/locks/{index}"),
