@@ -142,6 +142,8 @@ pub struct PolicyFacts<'a> {
     pub origin: Option<crate::later::l4::Origin>,
     /// Count for this action type from the appropriate live or shadow ledger.
     pub hourly_count: Option<u64>,
+    #[cfg(feature = "l6")]
+    pub position: crate::later::l6::PositionEvidence,
     /// Present when every citation was readable and at least one was supplied.
     #[cfg(feature = "l12")]
     pub cited_finding_classes: Option<BTreeSet<&'a str>>,
@@ -247,6 +249,12 @@ impl<const SHADOW: bool> CompiledPolicy<'_, SHADOW> {
             if let Some(origin) = facts.origin {
                 context["origin"] = json!(origin.as_str());
             }
+            context
+        };
+        #[cfg(feature = "l6")]
+        let context = {
+            let mut context = context;
+            facts.position.add_context(&mut context);
             context
         };
         #[cfg(feature = "l12")]
@@ -645,25 +653,33 @@ impl<'schema> Rules<'schema> {
                 );
                 #[cfg(feature = "l4")]
                 let strength = strength + &crate::later::l4::grant_selector(value);
-                let predicate = format!(
+                let selectors = format!(
                     "context.level <= {} && context.reach_known && {} && context.band <= {} && {strength}",
                     level as i64,
                     action_selector(&value["action_types"]),
                     band as i64
                 );
+                #[cfg(feature = "l6")]
+                let selectors = match value.get("positions") {
+                    Some(positions) => format!(
+                        "{selectors} && {}",
+                        crate::later::l6::grant_selector(positions)
+                    ),
+                    None => selectors,
+                };
                 #[cfg(feature = "l12")]
-                let predicate = match crate::later::l12::classes(value) {
+                let selectors = match crate::later::l12::classes(value) {
                     Some([]) => return Ok(()),
                     Some(_) => format!(
-                        "{predicate} && context has cited_finding_classes && {}.containsAll(context.cited_finding_classes)",
+                        "{selectors} && context has cited_finding_classes && {}.containsAll(context.cited_finding_classes)",
                         value[L12_GRANT_FIELD],
                     ),
-                    None => predicate,
+                    None => selectors,
                 };
                 self.rule(
                     format!("grant:{}", string(&value["id"])),
                     grant_origin(&hash, level, value),
-                    predicate,
+                    selectors,
                     Some(string(&value["scope"])),
                     None,
                 )?;
@@ -736,6 +752,10 @@ impl<'schema> Rules<'schema> {
         }
         if let Some(actions) = lock.get("action_types") {
             selectors.push(action_selector(actions));
+        }
+        #[cfg(feature = "l6")]
+        if let Some(positions) = lock.get("positions") {
+            selectors.push(crate::later::l6::lock_selector(positions));
         }
         let mut provenance = origin(hash, RuleKind::Lock, ceiling);
         provenance.condition_label = lock["id"].as_str().map(str::to_owned);

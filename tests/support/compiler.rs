@@ -139,6 +139,8 @@ fn read_facts(band: Band, strength: Strength) -> PolicyFacts<'static> {
         #[cfg(feature = "l4")]
         origin: None,
         hourly_count: None,
+        #[cfg(feature = "l6")]
+        position: Default::default(),
         #[cfg(feature = "l12")]
         cited_finding_classes: None,
     }
@@ -784,6 +786,8 @@ fn a2_exclusion_uses_declared_lease_and_restore() {
         #[cfg(feature = "l4")]
         origin: None,
         hourly_count: Some(0),
+        #[cfg(feature = "l6")]
+        position: Default::default(),
         #[cfg(feature = "l12")]
         cited_finding_classes: None,
     };
