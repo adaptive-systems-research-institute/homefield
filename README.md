@@ -48,6 +48,9 @@ Install a local Map instance with your public key and a read-only inventory
 export. The [one-owner walkthrough](docs/implementation/first-run.md) covers
 external signing, property checks, shadow decisions and ledger verification.
 
+Enable the optional `l8` feature for
+[MCP grant proposals](docs/implementation/mcp.md#grant-proposals).
+
 Export an evidence directory with its configured OpenSSH ledger public key.
 Close the writer before using either export. Both commands emit JSON Lines.
 

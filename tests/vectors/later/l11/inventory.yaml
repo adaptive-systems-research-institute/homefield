@@ -1,0 +1,79 @@
+format: 1
+observed: 2026-12-27T12:00:00Z
+assets:
+  - kind: asset
+    spec: adf/0.1
+    id: service:marker
+    type: service
+    owner: person:fixture
+    criticality: 0
+    shared_writable: false
+    tags: []
+    depends_on: []
+    dependents: []
+    reachable_by: []
+    source: source:inventory
+    confirmed: 2026-12-27T12:00:00Z
+    fresh_for: 1h
+    facts: []
+    decoy: true
+  - kind: asset
+    spec: adf/0.1
+    id: service:business
+    type: service
+    owner: person:fixture
+    criticality: 1
+    shared_writable: false
+    tags: []
+    depends_on: []
+    dependents: []
+    reachable_by: []
+    source: source:inventory
+    confirmed: 2026-12-27T12:00:00Z
+    fresh_for: 1d
+    facts: []
+  - kind: asset
+    spec: adf/0.1
+    id: source:inventory
+    type: source
+    owner: person:fixture
+    criticality: 1
+    shared_writable: false
+    tags: []
+    depends_on: []
+    dependents: []
+    reachable_by: []
+    source: source:inventory
+    confirmed: 2026-12-27T12:00:00Z
+    fresh_for: 1d
+    facts: []
+  - kind: asset
+    spec: adf/0.1
+    id: source:marker-monitor
+    type: source
+    owner: person:fixture
+    criticality: 1
+    shared_writable: false
+    tags: []
+    depends_on: []
+    dependents: []
+    reachable_by: []
+    source: source:inventory
+    confirmed: 2026-12-27T12:00:00Z
+    fresh_for: 1d
+    facts: []
+  - kind: asset
+    spec: adf/0.1
+    id: source:routine
+    type: source
+    owner: person:fixture
+    criticality: 1
+    shared_writable: false
+    tags: []
+    depends_on: []
+    dependents: []
+    reachable_by: []
+    source: source:inventory
+    confirmed: 2026-12-27T12:00:00Z
+    fresh_for: 1d
+    facts: []

@@ -183,6 +183,8 @@ fn connector_contract_matches_range_and_replay_and_performs_only_reads() {
             Activity::Host { .. } => kind == "host",
             Activity::Identity { .. } => kind == "identity",
             Activity::File { .. } => kind == "file",
+            #[cfg(feature = "l11")]
+            Activity::DecoyContact { .. } => kind == "decoy_contact",
         }));
     }
     assert_eq!(before, disk_snapshot());

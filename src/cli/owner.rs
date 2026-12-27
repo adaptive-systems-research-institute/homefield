@@ -69,11 +69,28 @@ pub(super) fn dispatch(command: &OsStr, args: &[std::ffi::OsString]) -> Option<C
                 _ => return None,
             }
         }
+        #[cfg(feature = "l8")]
+        ("review-proposal", [root, id]) => review_proposal(root, id.as_os_str(), false),
+        #[cfg(feature = "l8")]
+        ("review-proposal", [root, id, flag]) if *flag == Path::new("--shadow") => {
+            review_proposal(root, id.as_os_str(), true)
+        }
         ("pause", [root, _]) => pause(root, &args[1]),
         ("inspect", [root]) => inspect(root),
         ("attach-signature", [draft, _, signature]) => attach_signature(draft, &args[1], signature),
         _ => return None,
     })
+}
+
+#[cfg(feature = "l8")]
+fn review_proposal(root: &Path, id: &OsStr, shadow: bool) -> CliResult<()> {
+    Installation::read(root)?;
+    let id = id
+        .to_str()
+        .ok_or_else(|| invalid("expected a proposal ID"))?;
+    let store = crate::later::l8::Proposals::view(root, shadow);
+    print_json(&store.review(id)?);
+    Ok(())
 }
 
 fn active(flags: &[&Path]) -> Option<bool> {

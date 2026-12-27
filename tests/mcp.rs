@@ -5,6 +5,9 @@ mod agents;
 #[cfg(feature = "l4")]
 #[path = "mcp/l4.rs"]
 mod l4;
+#[cfg(feature = "l8")]
+#[path = "mcp/l8.rs"]
+mod l8;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -296,6 +299,82 @@ impl Fixture {
     }
 }
 
+#[cfg(feature = "l11")]
+#[tokio::test]
+async fn planner_map_and_requests_exclude_decoys_from_routine_work() {
+    const MARKER: &str = "host:decoy";
+    for marked in [false, true] {
+        let fixture = Fixture::with_assets(|now| {
+            vec![json!({
+                "kind":"asset", "spec":"adf/0.1", "id":MARKER, "type":"server",
+                "owner":OWNER, "criticality":0, "shared_writable":false, "tags":[],
+                "depends_on":[], "dependents":[], "reachable_by":[], "facts":[],
+                "source":SOURCE, "confirmed":timestamp(now), "fresh_for":"1d",
+                "address":"192.0.2.42", "decoy":marked,
+            })]
+        });
+        let _server = fixture.start().await;
+        let mut planner = Client::connect(&fixture.socket, 2).await.unwrap();
+        let map = planner.success("read_map", json!({})).await;
+        assert_eq!(
+            map["assets"].as_array().unwrap().len(),
+            if marked { 3 } else { 4 }
+        );
+        let real = planner
+            .success("request_action", fixture.request(TARGET, &[]))
+            .await;
+        assert_eq!(real["outcome"], "require_approval");
+
+        let direct = planner
+            .success("request_action", fixture.request(MARKER, &[]))
+            .await;
+        assert_eq!(direct["outcome"], if marked { "refuse" } else { "allow" });
+        if marked {
+            assert_eq!(direct["refusal"], "facts");
+            let mut request = fixture.request(TARGET, &[]);
+            request["arguments"]["where"] = json!(MARKER);
+            let through_argument = planner.success("preview_action", request).await;
+            assert_eq!(through_argument["refusal"], "facts");
+
+            let mut invalid = fixture.request(MARKER, &[]);
+            invalid["requested"] = json!("bad time");
+            assert_eq!(
+                planner.success("request_action", invalid).await["refusal"],
+                "invalid_request"
+            );
+        }
+    }
+}
+
+#[cfg(not(feature = "l11"))]
+#[tokio::test]
+async fn unsupported_decoy_revision_is_unreadable_for_a_gate_asset_argument() {
+    let fixture = Fixture::new();
+    let estate = fixture.root.join("estate");
+    let revision = estate.join(format!("{}.json", timestamp(fixture.now)));
+    let mut content: Value = serde_json::from_slice(&fs::read(&revision).unwrap()).unwrap();
+    content["assets"][0]["decoy"] = json!(true);
+    fs::write(revision, content.to_string()).unwrap();
+
+    let server = fixture.start().await;
+    let mut planner = Client::connect(&fixture.socket, 2).await.unwrap();
+    planner
+        .rejected("read_map", json!({}), "map_unavailable")
+        .await;
+    let decision = planner
+        .success("request_action", fixture.request(TARGET, &[]))
+        .await;
+    assert_eq!(decision["refusal"], "facts");
+    drop(planner);
+    drop(server);
+    let authority = open_store(&fixture.root);
+    let recorded = authority.records().last().unwrap().value();
+    assert_eq!(
+        recorded["document"]["reasons"],
+        json!([format!("argument where names unreadable asset {TARGET}")])
+    );
+}
+
 #[tokio::test]
 async fn shadow_socket_records_the_configured_harness_and_cost() {
     let fixture = Fixture::new();
@@ -552,7 +631,9 @@ async fn roles_project_safe_data_and_grade_only_readable_related_findings() {
             "read_findings",
             "preview_action",
             "request_action",
-            "read_decision"
+            "read_decision",
+            #[cfg(feature = "l8")]
+            "propose_grant",
         ]
     );
 

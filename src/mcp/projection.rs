@@ -48,7 +48,7 @@ impl Projector {
 
     pub(super) fn map(&self, map: &Snapshot, now: DateTime<Utc>, refs: &mut References) -> Value {
         let targets: BTreeMap<_, _> = map
-            .assets(now)
+            .routine_assets(now)
             .filter(|asset| asset.is_fresh() && asset.validation_error().is_none())
             .map(|asset| (asset.id(), self.target(asset.id())))
             .collect();
@@ -247,6 +247,11 @@ impl References {
     pub(super) fn clear_findings(&mut self) {
         self.subjects.clear();
         self.findings.clear();
+    }
+
+    #[cfg(feature = "l8")]
+    pub(super) fn resolve_finding(&self, reference: &str) -> Option<&str> {
+        self.findings.get(reference).map(String::as_str)
     }
 
     pub(super) fn resolve_request(&self, arguments: &mut Map<String, Value>) {

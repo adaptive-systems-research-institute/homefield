@@ -55,6 +55,10 @@ pub enum Activity {
         writer: String,
         reader: String,
     },
+    #[cfg(feature = "l11")]
+    DecoyContact {
+        asset: String,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -82,6 +86,8 @@ impl Telemetry {
                 }
                 Activity::Host { asset } => typed_identifier(asset),
                 Activity::Identity { identity } => typed_identifier(identity),
+                #[cfg(feature = "l11")]
+                Activity::DecoyContact { asset } => typed_identifier(asset),
                 Activity::File {
                     store,
                     writer,
@@ -155,6 +161,8 @@ pub struct Collector {
     inventory: Cached<Value>,
     telemetry: BTreeMap<String, Cached<Telemetry>>,
     watch: BTreeMap<String, BTreeSet<String>>,
+    #[cfg(feature = "l11")]
+    decoy_watches: BTreeMap<String, String>,
     last_poll: Option<DateTime<Utc>>,
 }
 
@@ -181,8 +189,25 @@ impl Collector {
                 .map(|id| (id, Cached::default()))
                 .collect(),
             watch,
+            #[cfg(feature = "l11")]
+            decoy_watches: BTreeMap::new(),
             last_poll: None,
         })
+    }
+
+    /// Assign a telemetry source to each decoy asset before collection. The
+    /// installer supplies only asset IDs on systems it has verified as owned.
+    #[cfg(feature = "l11")]
+    pub fn watch_owned_decoys(mut self, watches: BTreeMap<String, String>) -> io::Result<Self> {
+        if self.last_poll.is_some()
+            || !watches.iter().all(|(asset, source)| {
+                typed_identifier(asset) && self.telemetry.contains_key(source)
+            })
+        {
+            return Err(invalid("invalid decoy watch configuration"));
+        }
+        self.decoy_watches = watches;
+        Ok(self)
     }
 
     /// The caller owns the clock. Start a new collector to rewind a replay.
@@ -241,6 +266,8 @@ impl Collector {
             status,
             current,
             watch: self.watch.clone(),
+            #[cfg(feature = "l11")]
+            decoy_watches: self.decoy_watches.clone(),
             inventory_readable,
         })
     }
@@ -312,6 +339,8 @@ pub struct SensingSnapshot {
     status: BTreeMap<String, SourceStatus>,
     current: BTreeMap<String, Telemetry>,
     watch: BTreeMap<String, BTreeSet<String>>,
+    #[cfg(feature = "l11")]
+    decoy_watches: BTreeMap<String, String>,
     inventory_readable: bool,
 }
 
@@ -323,6 +352,18 @@ impl SensingSnapshot {
 
     pub fn sources(&self) -> &BTreeMap<String, SourceStatus> {
         &self.status
+    }
+
+    #[cfg(feature = "l11")]
+    pub(crate) fn decoy_source(&self, asset: &str) -> Option<&str> {
+        self.decoy_watches.get(asset).map(String::as_str)
+    }
+
+    #[cfg(feature = "l11")]
+    pub(crate) fn current_inventory(&self) -> Option<(&Snapshot, DateTime<Utc>)> {
+        self.estate()
+            .filter(|_| self.inventory_readable)
+            .map(|estate| (estate, self.at))
     }
 
     /// Fresh, readable telemetry, with the source that supplied each event.
