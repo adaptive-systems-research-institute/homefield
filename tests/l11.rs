@@ -292,3 +292,37 @@ mod enabled {
         }
     }
 }
+
+#[test]
+fn action_schema_follows_l11_selection() {
+    let declarations: Vec<Value> =
+        serde_yaml_ng::from_str(include_str!("../src/later/l11/actions.yaml")).unwrap();
+    let parse = |document: &Value| parse_document_as(&document.to_string(), Kind::ActionType);
+    for declaration in declarations {
+        let placing = declaration["id"] == "place_decoy";
+        if cfg!(feature = "l11") {
+            assert!(parse(&declaration).is_ok());
+            for (field, invalid) in [
+                ("function", json!("harden")),
+                ("target", json!("ip_address")),
+                ("arguments", json!({"destination":"address"})),
+                ("verb", json!("other")),
+                ("lease", if placing { json!("none") } else { json!("1m") }),
+                ("fallback", json!("other_action")),
+            ] {
+                let mut mutant = declaration.clone();
+                mutant[field] = invalid;
+                let error = parse(&mutant).unwrap_err();
+                assert_eq!(error.field, format!("/{field}"));
+                assert_eq!(error.problem, Problem::Invalid);
+            }
+            let mut mutant = declaration;
+            mutant["reversibility"]["undo"] = json!("place_decoy");
+            assert_eq!(parse(&mutant).unwrap_err().field, "/reversibility/undo");
+        } else {
+            let error = parse(&declaration).unwrap_err();
+            assert_eq!(error.field, "/id");
+            assert_eq!(error.problem, Problem::Unsupported);
+        }
+    }
+}

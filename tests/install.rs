@@ -34,6 +34,9 @@ mod harden_range;
 mod hold_address_range;
 #[path = "range/hold/mod.rs"]
 mod hold_range;
+#[cfg(feature = "l11")]
+#[path = "range/decoy/mod.rs"]
+mod l11_range;
 #[path = "authority/limits.rs"]
 mod live_limits;
 #[path = "range/map.rs"]

@@ -20,6 +20,12 @@ static SCHEMA: LazyLock<Value> = LazyLock::new(|| {
     schema
 });
 
+#[cfg(feature = "l11")]
+static DECOY_ACTIONS: LazyLock<Value> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../schemas/later/l11/actions.schema.json"))
+        .expect("built-in L11 action schema")
+});
+
 #[derive(Clone, Copy)]
 pub(super) enum Mode {
     Operational,
@@ -82,6 +88,22 @@ pub(super) fn validate_document(
         ));
     }
     validate(def(kind.as_str()), value, kind, path, mode)?;
+    if kind == Kind::ActionType {
+        let reserved = matches!(value["id"].as_str(), Some("place_decoy" | "remove_decoy"));
+        #[cfg(not(feature = "l11"))]
+        if reserved || value["function"] == "deceive" {
+            return Err(FormatError::new(
+                Some(kind),
+                &child(path, if reserved { "id" } else { "function" }),
+                Problem::Unsupported,
+                "L11 action types require the l11 feature",
+            ));
+        }
+        #[cfg(feature = "l11")]
+        if reserved {
+            validate(&DECOY_ACTIONS, value, kind, path, mode)?;
+        }
+    }
     Ok(kind)
 }
 

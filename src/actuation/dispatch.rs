@@ -28,6 +28,8 @@ pub enum Profile {
     Harden,
     Hold,
     Respond,
+    #[cfg(feature = "l11")]
+    RespondWithDeceive,
 }
 
 impl Profile {
@@ -42,6 +44,13 @@ impl Profile {
                         .is_some_and(|approvals| !approvals.is_empty())
             }
             Self::Hold => matches!(action["function"].as_str(), Some("harden" | "isolate")),
+            #[cfg(feature = "l11")]
+            Self::RespondWithDeceive => {
+                use crate::later::l11::actions::{PLACE, REMOVE};
+                (action["function"] == "deceive"
+                    && matches!(action["id"].as_str(), Some(PLACE | REMOVE)))
+                    || Self::Respond.permits(action, decision)
+            }
             Self::Respond => matches!(
                 action["function"].as_str(),
                 Some("harden" | "isolate" | "evict" | "restore")
