@@ -8,6 +8,8 @@ mod yaml;
 
 pub(crate) use scalars::sha256_digest;
 pub(crate) use scalars::{duration, requester, typed_identifier, utc_second};
+#[cfg(all(unix, feature = "l8"))]
+pub(crate) use schema::grant_proposal_tool_schema;
 pub(crate) use {scalars::identifier, schema::is_asset_field};
 
 #[cfg(test)]
@@ -21,6 +23,8 @@ pub use serde_json::Value;
 pub enum Kind {
     ActionType,
     Grant,
+    #[cfg(feature = "l8")]
+    GrantProposal,
     Defaults,
     Decision,
     Asset,
@@ -38,7 +42,7 @@ pub enum Kind {
 }
 
 impl Kind {
-    /// All core document kinds.
+    /// The core Appendix A kinds.
     pub const ALL: [Self; 14] = [
         Self::ActionType,
         Self::Grant,
@@ -60,6 +64,8 @@ impl Kind {
         match self {
             Self::ActionType => "action_type",
             Self::Grant => "grant",
+            #[cfg(feature = "l8")]
+            Self::GrantProposal => "grant_proposal",
             Self::Defaults => "defaults",
             Self::Decision => "decision",
             Self::Asset => "asset",
@@ -91,6 +97,10 @@ impl FromStr for Kind {
         #[cfg(feature = "l7")]
         if name == "layer" {
             return Ok(Self::Layer);
+        }
+        #[cfg(feature = "l8")]
+        if name == "grant_proposal" {
+            return Ok(Self::GrantProposal);
         }
         Self::ALL
             .into_iter()
