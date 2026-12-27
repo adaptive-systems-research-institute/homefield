@@ -923,9 +923,12 @@ fn unsupported_policy_fields_have_unreadable_outcomes() {
 
     drop(store);
     let unsupported_fields = [
+        #[cfg(not(feature = "l4"))]
         ("origins", json!(["person_started"])),
         #[cfg(not(feature = "l5"))]
         ("minimum_confidence", json!(0)),
+        #[cfg(all(feature = "l4", feature = "l5"))]
+        ("later_field", json!(true)),
     ];
     for (field, value) in unsupported_fields {
         let mut unsupported = grant.value().clone();
