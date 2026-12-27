@@ -6,12 +6,21 @@ use serde_json::Map;
 use super::{FormatError, Kind, Problem, Value, child, scalars};
 
 static SCHEMA: LazyLock<Value> = LazyLock::new(|| {
-    let schema = serde_json::from_str(include_str!("../../schemas/core/documents.schema.json"))
-        .expect("built-in Appendix A schema");
+    let schema: Value =
+        serde_json::from_str(include_str!("../../schemas/core/documents.schema.json"))
+            .expect("built-in Appendix A schema");
     #[cfg(feature = "l6")]
     let schema = {
         let mut schema = schema;
         crate::later::l6::extend_document_schema(&mut schema);
+        schema
+    };
+    #[cfg(feature = "l11")]
+    let schema = {
+        let mut schema = schema;
+        schema["$defs"]["asset"]["properties"]["decoy"] =
+            serde_json::from_str(include_str!("../../schemas/later/l11/decoy.schema.json"))
+                .expect("built-in L11 asset field schema");
         schema
     };
     schema
@@ -363,6 +372,13 @@ fn validate_relationships(
     mode: Mode,
 ) -> Result<(), FormatError> {
     let invalid = |field, message| FormatError::invalid(kind, &child(path, field), message);
+    #[cfg(feature = "l11")]
+    if kind == Kind::Asset
+        && object["type"] == "outside_address"
+        && object.get("decoy").is_some_and(|flag| flag == true)
+    {
+        return Err(invalid("decoy", "an outside address cannot be a decoy"));
+    }
     match kind {
         Kind::ActionType => {
             if let Some(count) = object.get("reach_count").and_then(Value::as_str)

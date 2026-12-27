@@ -5,11 +5,12 @@ edition = "2024"
 license = "Apache-2.0"
 autobins = false
 
-[features]
-l6 = []
-
 [workspace]
 exclude = ["experiments/cedar-probe"]
+
+[features]
+l6 = []
+l11 = []
 
 [[bin]]
 name = "homefield"
