@@ -27,7 +27,7 @@ use crate::{
         signatures::{AuthenticatedDocument, LedgerKey, SignerList},
     },
     estate::snapshot::Snapshot,
-    formats::{Document, FormatError, Kind, decode_signing_draft},
+    formats::{Document, FormatError, Kind},
     gate::{
         compiler::CompiledPolicy,
         decide::{
@@ -232,6 +232,11 @@ impl<'a> Ledger<'a> {
             })
     }
 
+    #[cfg(feature = "l1")]
+    pub(crate) fn decision_action(&self, decision: &str) -> Option<&str> {
+        self.history.decision(decision).ok()?["action_type"].as_str()
+    }
+
     pub(crate) fn dispatch_outcome(&self, allow: &str) -> Option<&Document> {
         self.history.result(allow)
     }
@@ -290,12 +295,11 @@ impl<'a> Ledger<'a> {
         let policy_readable = gate_input.checked_policy().is_ok();
         if !SHADOW && let Ok(policy) = gate_input.checked_policy() {
             let decoded;
-            let request = match &gate_input.request {
-                RequestInput::Decoded(request) => Some(*request),
-                RequestInput::Yaml(source) => {
-                    decoded = decode_signing_draft(source).ok();
-                    decoded.as_ref()
-                }
+            let request = if let Some(request) = gate_input.request.decoded() {
+                Some(request)
+            } else {
+                decoded = gate_input.request.decode().ok();
+                decoded.as_ref()
             };
             gate_input.runtime.hourly_count = request
                 .and_then(|request| request["action_type"].as_str())
@@ -319,6 +323,20 @@ impl<'a> Ledger<'a> {
             }
         } else {
             None
+        };
+        #[cfg(feature = "l4")]
+        let ready = match ready {
+            Some((_, asked))
+                if gate_input.request.origin() != crate::later::l4::Origin::read(asked) =>
+            {
+                if policy_readable {
+                    return Err(invalid(
+                        "approval replay requires the recorded initiating origin",
+                    ));
+                }
+                None
+            }
+            _ => ready,
         };
         let mut document = if let Some((hash, asked)) = ready
             && policy_readable
@@ -421,7 +439,7 @@ impl<'a> Ledger<'a> {
             id: DecisionId::new(format!("d-{}", self.history.sequence())).expect("sequence ID"),
             now,
             policy,
-            request: RequestInput::Decoded(&request),
+            request: RequestInput::from_record(&request, original),
             runtime,
         };
         let checked_policy = gate_input.checked_policy().ok();
@@ -664,6 +682,17 @@ impl<'a> Ledger<'a> {
             .history
             .ready_to_replay(asking, asked, now)
             .then(|| replay_request(asked)))
+    }
+
+    pub(crate) fn replay_input<'request>(
+        &self,
+        hash: &str,
+        request: &'request Value,
+    ) -> io::Result<RequestInput<'request>> {
+        Ok(RequestInput::from_record(
+            request,
+            self.history.decision(hash)?,
+        ))
     }
 
     pub(crate) fn deadline_work(&self, now: DateTime<Utc>) -> Vec<String> {

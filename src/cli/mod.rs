@@ -200,12 +200,19 @@ fn usage() -> ExitCode {
          homefield ledger-export <a9|ocsf> <directory> <ledger-public-key>\n       \
          homefield ledger-verify <directory> <ledger-public-key> <initial-signers> <installer> [--head <hash> | --copy <directory>]"
     );
+    #[cfg(feature = "l8")]
+    eprintln!("       homefield review-proposal <installation> <proposal-id> [--shadow]");
     #[cfg(all(unix, feature = "l10"))]
     eprintln!("       homefield tool-review <dir> <adapter-id> <tool>");
     #[cfg(unix)]
     eprintln!(
         "       homefield mcp-serve <installation> <socket> [--shadow <harness>]\n       \
          homefield mcp-connect <socket> <token-file> <service-uid>"
+    );
+    #[cfg(feature = "l1")]
+    eprintln!(
+        "       homefield promotion-check <dir> [<promotion-id> <observation>]\n       \
+         homefield promotion-history <dir>"
     );
     ExitCode::from(2)
 }

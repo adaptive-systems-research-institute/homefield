@@ -462,7 +462,12 @@ fn one_owner_bootstraps_checks_decides_and_preserves_a_stop_on_reinstall() {
     assert_eq!(inspection["profile"], "Map");
     assert_eq!(inspection["default_mode"], "shadow");
     assert_eq!(inspection["actuators"], json!([]));
-    assert_eq!(inspection["supported_additions"], json!([]));
+    let additions = if cfg!(feature = "l1") {
+        json!(["L1"])
+    } else {
+        json!([])
+    };
+    assert_eq!(inspection["supported_additions"], additions);
     assert_eq!(fs::read(&fixture.export).unwrap(), original_export);
     let ledger_key = fs::read(fixture.root.join("ledger")).unwrap();
     let owner_key = fs::read(fixture.owner).unwrap();

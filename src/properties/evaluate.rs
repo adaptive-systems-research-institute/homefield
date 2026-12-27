@@ -93,7 +93,7 @@ impl<'a> Check<'a> {
 
         let mut selected_count = 0;
         for asset in snapshot
-            .assets(now)
+            .routine_assets(now)
             .filter(|asset| target.is_none_or(|id| asset.id() == id))
         {
             let subject = asset.id();
@@ -172,6 +172,9 @@ impl<'a> Check<'a> {
     ) -> crate::catalog::Recheck {
         use crate::catalog::Recheck;
 
+        if asset.is_decoy() {
+            return Recheck::NoAnswer;
+        }
         let facts = self.schema.snapshot(ResolvedTarget::Registered(asset));
         match evaluate(&self.scope, &facts) {
             CheckResult::Failed => Recheck::Fails,

@@ -1,6 +1,8 @@
 //! Gate-owned policy state and the durable boundary for signed changes and stops.
 
 mod history;
+#[cfg(feature = "l1")]
+mod l1;
 mod storage;
 #[cfg(feature = "l10")]
 mod tool_pins;
@@ -149,7 +151,10 @@ impl AuthorityStore {
         schema: &FactSchema,
         now: DateTime<Utc>,
     ) -> io::Result<Reconciliation> {
-        leases::reconcile(&mut self.ledger, adapter, schema, now)
+        let result = leases::reconcile(&mut self.ledger, adapter, schema, now)?;
+        #[cfg(feature = "l1")]
+        self.recheck_promotions(now).map_err(invalid)?;
+        Ok(result)
     }
 
     pub fn lease_status(&self, decision: &str) -> io::Result<LeaseStatus> {
@@ -249,6 +254,8 @@ impl AuthorityStore {
         seeds: &[WitnessSeed<'_>],
     ) -> Result<ActivationReceipt, StoreError> {
         let now = policy_time(now);
+        #[cfg(feature = "l1")]
+        self.recheck_promotions(now)?;
         #[cfg(feature = "l10")]
         if document.kind() == Kind::ToolPin {
             return Err(StoreError::Rejected("load tool pins through the issuer"));
@@ -272,6 +279,8 @@ impl AuthorityStore {
     ) -> Result<GrantSubmission, StoreError> {
         let now = policy_time(now);
         self.ledger.require_writable()?;
+        #[cfg(feature = "l1")]
+        self.recheck_promotions(now)?;
         if received.kind() != Kind::Grant {
             return Err(StoreError::Rejected("expected a grant"));
         }
@@ -429,6 +438,22 @@ impl AuthorityStore {
         if !component && !self.current_signers()?.contains_person(issuer) {
             return Err(StoreError::Rejected("unregistered restriction issuer"));
         }
+        #[cfg(feature = "l1")]
+        if id.starts_with(l1::STOP_PREFIX) {
+            return Err(StoreError::Rejected(
+                "reserved earned autonomy restriction identifier",
+            ));
+        }
+        self.commit_restriction(id, restricts, issuer, now)
+    }
+
+    fn commit_restriction(
+        &mut self,
+        id: &str,
+        restricts: Value,
+        issuer: &str,
+        now: DateTime<Utc>,
+    ) -> Result<Document, StoreError> {
         if self.state.stops.contains_key(id) {
             return Err(StoreError::Rejected(
                 "restriction identifier is already reserved",
@@ -474,6 +499,11 @@ impl AuthorityStore {
         if document.kind() != Kind::Lift {
             return Err(StoreError::Rejected("expected a lift"));
         }
+        #[cfg(feature = "l1")]
+        {
+            self.recheck_promotions(now)?;
+            self.check_promotion_lift(document)?;
+        }
         let checked = self.check(schema, document, None, now, seeds)?;
         let change = self.state.lift_change(&checked.document, now)?;
         let verified = self
@@ -502,6 +532,17 @@ impl AuthorityStore {
         let inputs = self.inputs(now, false)?;
         compiler::compile(schema, &inputs.revision(self.state.generation).inputs, now)
             .map_err(PolicyUnavailable::Compilation)
+    }
+
+    pub(crate) fn compile_current<'schema>(
+        &mut self,
+        schema: &'schema FactSchema,
+        now: DateTime<Utc>,
+    ) -> Result<CompiledPolicy<'schema>, PolicyUnavailable> {
+        #[cfg(feature = "l1")]
+        self.recheck_promotions(now)
+            .map_err(|_| PolicyUnavailable::Locks)?;
+        self.compile(schema, now)
     }
 
     pub fn compile_shadow<'schema>(
@@ -546,7 +587,13 @@ impl AuthorityStore {
         let projection =
             compiler::project(&inputs.revision(self.state.generation).inputs, now, &[])
                 .map_err(PolicyUnavailable::Compilation)?;
-        Ok((projection.digest, projection.next_change))
+        let deadline = projection.next_change;
+        #[cfg(feature = "l1")]
+        let deadline = deadline
+            .into_iter()
+            .chain(self.promotion_deadline(now)?)
+            .min();
+        Ok((projection.digest, deadline))
     }
 
     pub(crate) fn record_shadow<'inputs, 'estate: 'inputs>(
@@ -590,7 +637,7 @@ impl AuthorityStore {
         read_finding: impl FnMut(&str) -> Option<(&'inputs Document, &'inputs str)>,
     ) -> io::Result<Document> {
         let now = policy_time(input.now);
-        let compiled = self.compile(schema, now);
+        let compiled = self.compile_current(schema, now);
         let policy = match compiled {
             Ok(ref policy) => Ok(policy),
             Err(error) => Err(error),
@@ -642,7 +689,7 @@ impl AuthorityStore {
         read_finding: impl FnMut(&str) -> Option<(&'inputs Document, &'inputs str)>,
     ) -> io::Result<Option<Option<DateTime<Utc>>>> {
         let now = policy_time(input.now);
-        let compiled = self.compile(schema, now);
+        let compiled = self.compile_current(schema, now);
         let digest = compiled
             .as_ref()
             .ok()
@@ -818,6 +865,8 @@ impl AuthorityStore {
     }
 
     fn inputs(&self, now: DateTime<Utc>, strict: bool) -> Result<Inputs<'_>, PolicyUnavailable> {
+        #[cfg(feature = "l1")]
+        self.promotion_deadline(now)?;
         let mut versions = Vec::new();
         for entry in self.state.versions.values() {
             #[cfg(feature = "l10")]

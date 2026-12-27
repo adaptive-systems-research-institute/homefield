@@ -48,7 +48,7 @@ impl Projector {
 
     pub(super) fn map(&self, map: &Snapshot, now: DateTime<Utc>, refs: &mut References) -> Value {
         let targets: BTreeMap<_, _> = map
-            .assets(now)
+            .routine_assets(now)
             .filter(|asset| asset.is_fresh() && asset.validation_error().is_none())
             .map(|asset| (asset.id(), self.target(asset.id())))
             .collect();
@@ -158,7 +158,7 @@ impl Projector {
                 )
             },
         );
-        json!({
+        let decision = json!({
             "kind": value["kind"],
             "spec": value["spec"],
             "id": value["id"],
@@ -186,7 +186,14 @@ impl Projector {
             "policy_digest": value["policy_digest"],
             "compiled_digest": value["compiled_digest"],
             "reasons": self.references(&value["reasons"]),
-        })
+        });
+        #[cfg(feature = "l4")]
+        let decision = {
+            let mut decision = decision;
+            crate::later::l4::project(value, &mut decision);
+            decision
+        };
+        decision
     }
 
     fn rules(&self, rules: &Value, fixed_fields: &[&str]) -> Vec<Value> {
@@ -240,6 +247,11 @@ impl References {
     pub(super) fn clear_findings(&mut self) {
         self.subjects.clear();
         self.findings.clear();
+    }
+
+    #[cfg(feature = "l8")]
+    pub(super) fn resolve_finding(&self, reference: &str) -> Option<&str> {
+        self.findings.get(reference).map(String::as_str)
     }
 
     pub(super) fn resolve_request(&self, arguments: &mut Map<String, Value>) {

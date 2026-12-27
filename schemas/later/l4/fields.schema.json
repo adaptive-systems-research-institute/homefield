@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "l4_origin": {
+      "type": "string",
+      "enum": ["person_started", "unattended_agent", "operator_playbook", "rule"]
+    },
+    "action_request": {
+      "properties": {"origin": {"$ref": "#/$defs/l4_origin"}}
+    },
+    "decision": {
+      "properties": {"origin": {"$ref": "#/$defs/l4_origin"}}
+    },
+    "grant": {
+      "properties": {"origins": {"type": "array", "items": {"$ref": "#/$defs/l4_origin"}}}
+    }
+  }
+}

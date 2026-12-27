@@ -378,3 +378,88 @@ fn replay_consumes_old_answers_on_every_result_under_current_terms() {
         }
     }
 }
+
+#[cfg(feature = "l4")]
+#[test]
+fn approvals_and_request_hashes_bind_their_respective_fields() {
+    use crate::later::l4::Origin;
+
+    let fixture = Fixture::new();
+    let signers = signers();
+    let now = now();
+    let policy = fixture.policy_with::<false>(&signers, asking_defaults(&fixture), None, now);
+    let dir = directory();
+    let mut ledger = Ledger::open(dir.path(), &signers, key(2)).unwrap();
+    let raw = &fixture.input["request"];
+    let evaluate = |ledger: &mut Ledger<'_>, origin, asking| {
+        ledger.decide(
+            GateRequest {
+                asking,
+                request: RequestInput::bind(raw, Some(origin)),
+                ..fixture.input(&policy, raw)
+            },
+            &ATTRIBUTION,
+            || Ok(Some(&fixture.estate)),
+            |id| fixture.find(id),
+        )
+    };
+    let ask = evaluate(&mut ledger, Origin::PersonStarted, None).unwrap();
+    let other = evaluate(&mut ledger, Origin::UnattendedAgent, None).unwrap();
+    let decision = &ask.value()["document"];
+    let mut other_decision = other.value()["document"].clone();
+    assert_ne!(decision["id"], other_decision["id"]);
+    other_decision["id"] = decision["id"].clone();
+    assert_eq!(decision["request_hash"], other_decision["request_hash"]);
+    assert_ne!(
+        document_hash(decision).unwrap(),
+        document_hash(&other_decision).unwrap()
+    );
+    other_decision["origin"] = decision["origin"].clone();
+    assert_eq!(*decision, other_decision);
+
+    let mut payload_claim = raw.clone();
+    payload_claim["origin"] = json!("person_started");
+    let rejected = fixture.decide(&mut ledger, fixture.input(&policy, &payload_claim));
+    assert_eq!(rejected.value()["document"]["refusal"], "invalid_request");
+    assert!(rejected.value()["document"].get("origin").is_none());
+
+    let asking = decision_hash(&ask);
+    let vote = answer(&ask, "approve");
+    submit(&mut ledger, &vote, now).unwrap();
+    let count = ledger.records().len();
+    assert!(evaluate(&mut ledger, Origin::UnattendedAgent, Some(asking)).is_err());
+    assert_eq!(count, ledger.records().len());
+    let unreadable = ledger
+        .decide(
+            GateRequest {
+                policy: Err(PolicyUnavailable::Defaults),
+                asking: Some(asking),
+                request: RequestInput::bind(raw, Some(Origin::UnattendedAgent)),
+                ..fixture.input(&policy, raw)
+            },
+            &ATTRIBUTION,
+            || panic!("unreadable policy stops before facts"),
+            |_| None,
+        )
+        .unwrap();
+    assert_eq!(
+        unreadable.value()["document"]["refusal"],
+        "policy_unreadable"
+    );
+
+    let replay = ledger.replay_request(asking, now).unwrap().unwrap();
+    let allowed = fixture.decide(
+        &mut ledger,
+        GateRequest {
+            asking: Some(asking),
+            request: RequestInput::from_record(&replay, decision),
+            ..fixture.input(&policy, &replay)
+        },
+    );
+    assert_eq!(allowed.value()["document"]["outcome"], "allow");
+    assert_eq!(allowed.value()["document"]["origin"], "person_started");
+    assert_eq!(
+        allowed.value()["document"]["approvals"],
+        json!([document_hash(vote.value()).unwrap()])
+    );
+}

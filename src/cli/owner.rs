@@ -73,11 +73,34 @@ pub(super) fn dispatch(command: &OsStr, args: &[std::ffi::OsString]) -> Option<C
                 _ => return None,
             }
         }
+        #[cfg(feature = "l8")]
+        ("review-proposal", [root, id]) => review_proposal(root, id.as_os_str(), false),
+        #[cfg(feature = "l8")]
+        ("review-proposal", [root, id, flag]) if *flag == Path::new("--shadow") => {
+            review_proposal(root, id.as_os_str(), true)
+        }
         ("pause", [root, _]) => pause(root, &args[1]),
         ("inspect", [root]) => inspect(root),
+        #[cfg(feature = "l1")]
+        ("promotion-history", [root]) => promotion_history(root),
+        #[cfg(feature = "l1")]
+        ("promotion-check", [root]) => promotion_check(root, None),
+        #[cfg(feature = "l1")]
+        ("promotion-check", [root, id, report]) => promotion_check(root, Some((id, report))),
         ("attach-signature", [draft, _, signature]) => attach_signature(draft, &args[1], signature),
         _ => return None,
     })
+}
+
+#[cfg(feature = "l8")]
+fn review_proposal(root: &Path, id: &OsStr, shadow: bool) -> CliResult<()> {
+    Installation::read(root)?;
+    let id = id
+        .to_str()
+        .ok_or_else(|| invalid("expected a proposal ID"))?;
+    let store = crate::later::l8::Proposals::view(root, shadow);
+    print_json(&store.review(id)?);
+    Ok(())
 }
 
 fn active(flags: &[&Path]) -> Option<bool> {
@@ -281,7 +304,7 @@ fn decide(root: &Path, request: &Path, active: bool) -> CliResult<()> {
     let now = now();
     let estate = installation.estate()?;
     let evidence = if active {
-        let policy = authority.compile(&schema, now);
+        let policy = authority.compile_current(&schema, now);
         let request = request_source(request, policy.is_err())?;
         record_decision(
             &mut authority,
@@ -383,14 +406,15 @@ fn answer_approval(root: &Path, asking: &OsStr, path: Option<&Path>) -> CliResul
         None
     } else if let Some(request) = authority.replay_request(asking, now)? {
         let schema = first_estate::fact_schema()?;
-        let policy = authority.compile(&schema, now);
+        let policy = authority.compile_current(&schema, now);
         let estate = installation.estate().ok();
         let findings = Findings::view(root, false);
+        let request = authority.ledger().replay_input(asking, &request)?;
         Some(record_decision(
             &mut authority,
             policy,
             estate.as_ref(),
-            RequestInput::Decoded(&request),
+            request,
             DecisionPass::Approval(asking),
             now,
             Some(&findings),
@@ -416,12 +440,13 @@ fn expire_approvals(root: &Path) -> CliResult<()> {
     let mut fallbacks = Vec::new();
     for asking in &work {
         if let Some(request) = authority.expire_approval(asking, now)? {
-            let policy = authority.compile(&schema, now);
+            let policy = authority.compile_current(&schema, now);
+            let request = authority.ledger().replay_input(asking, &request)?;
             let decision = record_decision(
                 &mut authority,
                 policy,
                 estate.as_ref(),
-                RequestInput::Decoded(&request),
+                request,
                 DecisionPass::Fallback(asking),
                 now,
                 Some(&findings),
@@ -492,10 +517,7 @@ fn record_decision<const SHADOW: bool>(
         rechecks: &BTreeMap::new(),
     };
     let citations = std::cell::OnceCell::new();
-    let finding_request = match &request {
-        RequestInput::Decoded(value) => Some(*value),
-        RequestInput::Yaml(_) => None,
-    };
+    let finding_request = request.decoded();
     let read_finding = |id: &str| {
         let findings = findings?;
         let request = finding_request?;
@@ -538,7 +560,7 @@ fn grant(
     let now = now();
     let grant = parse_document_as(&read_input(path)?, Kind::Grant)?;
     let policy = authority
-        .compile(&schema, now)
+        .compile_current(&schema, now)
         .map_err(|error| invalid(error.reason()))?;
     for action in grant.value()["action_types"]
         .as_array()
@@ -602,7 +624,7 @@ fn inspect(root: &Path) -> CliResult<()> {
         "profile": "Map",
         "spec_version": pin.version,
         "spec_digest": format!("sha256:{}", pin.commit),
-        "supported_additions": [],
+        "supported_additions": crate::formats::supported_additions(),
         "default_mode": "shadow",
         "actuators": [],
         "bootstrapped": authority.version(Kind::Signers, "").is_some(),
@@ -610,6 +632,37 @@ fn inspect(root: &Path) -> CliResult<()> {
         "compiled_digest": policy.as_ref().map(|policy| policy.compiled_digest()),
         "ledger_records": authority.records().len(),
     }));
+    Ok(())
+}
+
+#[cfg(feature = "l1")]
+fn promotion_history(root: &Path) -> CliResult<()> {
+    let authority = Installation::read(root)?.open_store()?;
+    print_json(&json!(
+        authority
+            .promotion_history()
+            .map(Document::value)
+            .collect::<Vec<_>>()
+    ));
+    Ok(())
+}
+
+#[cfg(feature = "l1")]
+fn promotion_check(root: &Path, report: Option<(&Path, &Path)>) -> CliResult<()> {
+    let mut authority = Installation::read(root)?.open_store()?;
+    let now = now();
+    let restrictions = if let Some((id, path)) = report {
+        let id = id
+            .to_str()
+            .ok_or_else(|| invalid("expected a promotion ID"))?;
+        let observation = serde_json::from_value(decode_signing_draft(&read_input(path)?)?)?;
+        authority.observe_promotion(id, observation, now)?
+    } else {
+        authority.recheck_promotions(now)?
+    };
+    print_json(&json!(
+        restrictions.iter().map(Document::value).collect::<Vec<_>>()
+    ));
     Ok(())
 }
 
