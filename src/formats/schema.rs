@@ -6,8 +6,26 @@ use serde_json::Map;
 use super::{FormatError, Kind, Problem, Value, child, scalars};
 
 static SCHEMA: LazyLock<Value> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../schemas/core/documents.schema.json"))
-        .expect("built-in Appendix A schema")
+    let core: Value =
+        serde_json::from_str(include_str!("../../schemas/core/documents.schema.json"))
+            .expect("built-in Appendix A schema");
+    #[cfg(feature = "l1")]
+    let core = {
+        let mut core = core;
+        let l1: Value =
+            serde_json::from_str(include_str!("../../schemas/later/promotion.schema.json"))
+                .expect("built-in promotion schema");
+        core["$defs"]
+            .as_object_mut()
+            .expect("core definitions")
+            .extend(l1["$defs"].as_object().expect("L1 definitions").clone());
+        core["$defs"]["evidence_activated"]["properties"]["document"]["anyOf"]
+            .as_array_mut()
+            .expect("activation document kinds")
+            .push(serde_json::json!({"$ref": "#/$defs/promotion"}));
+        core
+    };
+    core
 });
 
 #[derive(Clone, Copy)]
@@ -102,6 +120,7 @@ fn resolve(schema: &Value) -> &Value {
     if let Some(reference) = schema["$ref"].as_str() {
         def(reference
             .strip_prefix("#/$defs/")
+            .or_else(|| reference.strip_prefix("../core/documents.schema.json#/$defs/"))
             .expect("local schema reference"))
     } else {
         schema
@@ -183,12 +202,16 @@ fn validate(
         ));
     }
     if let Some(items) = schema.get("items") {
-        for (index, item) in value
-            .as_array()
-            .expect("schema-checked list")
-            .iter()
-            .enumerate()
+        let list = value.as_array().expect("schema-checked list");
+        if schema["uniqueItems"] == true
+            && list
+                .iter()
+                .enumerate()
+                .any(|(index, item)| list[..index].contains(item))
         {
+            return Err(invalid("expected distinct items"));
+        }
+        for (index, item) in list.iter().enumerate() {
             validate(items, item, kind, &format!("{path}/{index}"), mode)?;
         }
     }

@@ -205,6 +205,11 @@ fn usage() -> ExitCode {
         "       homefield mcp-serve <installation> <socket> [--shadow <harness>]\n       \
          homefield mcp-connect <socket> <token-file> <service-uid>"
     );
+    #[cfg(feature = "l1")]
+    eprintln!(
+        "       homefield promotion-check <dir> [<promotion-id> <observation>]\n       \
+         homefield promotion-history <dir>"
+    );
     ExitCode::from(2)
 }
 

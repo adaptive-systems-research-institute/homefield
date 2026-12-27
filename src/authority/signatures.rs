@@ -266,7 +266,7 @@ impl SignerList {
         document: &'a Document,
     ) -> Result<BTreeMap<&'a str, &'a str>, SignatureError> {
         let kind = document.kind();
-        if !matches!(
+        let signed = matches!(
             kind,
             Kind::ActionType
                 | Kind::FindingClass
@@ -275,7 +275,10 @@ impl SignerList {
                 | Kind::Defaults
                 | Kind::Signers
                 | Kind::Lift
-        ) {
+        );
+        #[cfg(feature = "l1")]
+        let signed = signed || kind == Kind::Promotion;
+        if !signed {
             return Err(SignatureError::WrongDocumentKind(kind));
         }
         let candidates = signature_entries(document)?;
