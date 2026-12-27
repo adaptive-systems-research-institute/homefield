@@ -452,14 +452,14 @@ fn proposed_kodeblue_class_filter_vectors() {
         "../../../tests/vectors/later/l12/kodeblue.json"
     ))
     .unwrap();
-    let translation = Kodeblue.translate_l12(&POLICY).unwrap();
+    let (translation, grant) = Kodeblue.translate_l12(&POLICY).unwrap();
     let policy = Policy::parse(&POLICY).unwrap();
     assert_eq!(fixture["detection"], policy.rule.detection);
     assert_eq!(fixture["source_rule_count_cap"], policy.rule.max_per_hour);
     assert!(translation.gaps.contains_key("host-and-rule-caps"));
     assert!(!translation.gaps.contains_key("detection-filter"));
 
-    let grant = translation.documents.last().unwrap().document().value();
+    let grant = grant.value();
     let action = translation.documents[0].document().value();
     assert_eq!(grant["id"], fixture["rule"]);
     assert_eq!(grant["finding_classes"], json!([fixture["mapped_class"]]));
@@ -472,7 +472,7 @@ fn proposed_kodeblue_class_filter_vectors() {
     assert_eq!(action["lease"], "none");
     assert_eq!(action["rate_limit"], fixture["type_count_cap"]);
 
-    let requests: Vec<Case> = serde_json::from_str(REQUESTS).unwrap();
+    let requests: Vec<Case> = serde_json::from_str(include_str!("../requests.json")).unwrap();
     let source_case = requests
         .iter()
         .find(|case| case.id == "block-in-scope")
@@ -508,8 +508,19 @@ fn proposed_kodeblue_class_filter_vectors() {
     vector["findings"] = json!(findings);
     vector["state"]["rechecks"] = json!({"f-matching": "holds"});
     let rows = fixture["cases"].as_array().unwrap();
-    assert_eq!(rows.len(), 6);
+    assert_eq!(rows.len(), 7);
     for (index, row) in rows.iter().enumerate() {
+        let mut vector = vector.clone();
+        if row["source_case"] == "block-out-of-scope" {
+            let out_of_scope = requests
+                .iter()
+                .find(|case| case.id == "block-out-of-scope")
+                .unwrap();
+            let (outside, _) = candidate(&policy, action, out_of_scope).unwrap();
+            vector["request"] = outside["request"].clone();
+            vector["estate"] = outside["estate"].clone();
+            vector["findings"][0]["subject"] = vector["request"]["target"].clone();
+        }
         vector["request"]["findings"] = row["citations"].clone();
         vector["state"]["rate_limit_counts"]["block_address"] = row["type_count"].clone();
         for band in ["low", "moderate", "high"] {
@@ -523,6 +534,7 @@ fn proposed_kodeblue_class_filter_vectors() {
         assert_decision(&result);
         assert_eq!(result["outcome"], row["outcome"], "{}: {result}", row["id"]);
         assert_eq!(result["autonomy"], row["autonomy"], "{}", row["id"]);
+        assert_eq!(result["refusal"], row["refusal"], "{}", row["id"]);
         let has_grant = result["raised_by"]
             .as_array()
             .unwrap()

@@ -170,7 +170,10 @@ pub struct Kodeblue;
 impl Kodeblue {
     /// Translate the standing rule for an estate with L12 support. The grant
     /// is an unsigned owner draft, and the core comparison uses its own mapping.
-    pub fn translate_l12(&self, input: &PolicyInput<'_>) -> Result<Translation, String> {
+    pub fn translate_l12(
+        &self,
+        input: &PolicyInput<'_>,
+    ) -> Result<(Translation, homefield::formats::Document), String> {
         let policy = Policy::parse(input)?;
         let class = match policy.rule.detection.as_str() {
             "fixture.repeated-failed-login" => "auth.bruteforce",
@@ -192,9 +195,13 @@ impl Kodeblue {
         )?;
         let mut grant = policy.rule.withheld_grant()?;
         grant["finding_classes"] = json!([class]);
-        translation.documents.push(mapped(&grant, [RULE])?);
+        let grant = homefield::formats::parse_document_as(
+            &grant.to_string(),
+            homefield::formats::Kind::Grant,
+        )
+        .map_err(|error| error.to_string())?;
         translation.gaps.remove("detection-filter");
-        Ok(translation)
+        Ok((translation, grant))
     }
 }
 
