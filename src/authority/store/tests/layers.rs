@@ -107,6 +107,83 @@ fn raised(decision: &Document, grant: &str) -> bool {
 }
 
 #[test]
+fn shadow_grant_respects_the_signed_authority_before_using_draft_scope() {
+    use crate::gate::decide::{DecisionId, DecisionInput, decide};
+
+    let (mut fixture, mut store) = signed_fixture();
+    estate(&mut fixture, &json!(["site"]));
+    activate(
+        &fixture,
+        &mut store,
+        layer("fleet", None, (OWNER, 1)),
+        &[(OWNER, 1)],
+    )
+    .unwrap();
+    activate(
+        &fixture,
+        &mut store,
+        layer("site", None, SITE),
+        &[(OWNER, 1)],
+    )
+    .unwrap();
+    activate(
+        &fixture,
+        &mut store,
+        layer("overlap", None, OVERLAP),
+        &[(OWNER, 1)],
+    )
+    .unwrap();
+    let draft = grant("root-grant", &[OWNER], 120);
+    let signed = sign(draft.clone(), &[(OWNER, 1)]);
+    let evaluate = |grant: &Document| {
+        let policy = store
+            .compile_shadow(&fixture.schema, at(2), &[grant])
+            .unwrap();
+        decide(
+            DecisionInput {
+                id: DecisionId::new("shadow-decision".into()).unwrap(),
+                now: at(2),
+                policy: Ok(&policy),
+                request: RequestInput::Decoded(fixture.request.value()),
+                runtime: RuntimeSnapshot {
+                    pause: Some(false),
+                    hourly_count: Some(0),
+                    ledger_writable: true,
+                    rechecks: &fixture.rechecks,
+                },
+            },
+            || Ok(Some(&fixture.estate)),
+            |_| None,
+        )
+    };
+    assert_eq!(evaluate(&document(&draft))["autonomy"], "A1");
+    let shadow = evaluate(&signed);
+    assert_eq!(shadow["autonomy"], "A3", "{shadow}");
+    let delegated = grant("layer-grant", &[SITE.0, OVERLAP.0], 120);
+    assert_eq!(evaluate(&document(&delegated))["autonomy"], "A1");
+    assert_eq!(
+        evaluate(&sign(delegated.clone(), &[SITE]))["autonomy"],
+        "A3"
+    );
+    let ambiguous = sign(delegated, &[SITE, OVERLAP]);
+    assert!(
+        store
+            .compile_shadow(&fixture.schema, at(2), &[&ambiguous])
+            .unwrap_err()
+            .reason()
+            .contains("more than one layer quorum")
+    );
+    assert!(matches!(
+        store
+            .submit_grant(&fixture.schema, &signed, None, at(2), &fixture.seeds())
+            .unwrap(),
+        GrantSubmission::Activated(_),
+    ));
+    let live = fixture.request(&mut store, 2);
+    assert_eq!(shadow["autonomy"], live.value()["document"]["autonomy"]);
+}
+
+#[test]
 fn layer_schema_requires_explicit_parent_and_rejects_defaults() {
     let layer = layer("fleet", None, FLEET);
     assert_eq!(document(&layer).kind(), Kind::Layer);

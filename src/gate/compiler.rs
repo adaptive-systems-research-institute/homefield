@@ -12,6 +12,11 @@ use chrono::{DateTime, Utc};
 use num_bigint::BigUint;
 use serde_json::json;
 
+#[cfg(feature = "l7")]
+use crate::{
+    authority::signatures::signatures_needed,
+    later::l7::{GrantAuthority, Layers},
+};
 use crate::{
     authority::{
         canonical::{document_hash, sha256},
@@ -302,6 +307,8 @@ pub(crate) fn project<'a>(
     let mut grant_layers = BTreeMap::new();
     #[cfg(feature = "l7")]
     let mut shadow_grants = BTreeSet::new();
+    #[cfg(feature = "l7")]
+    let mut current_signers = None;
     for version in inputs.versions {
         let document = version.document.document();
         if !versioned(document.kind()) {
@@ -316,6 +323,10 @@ pub(crate) fn project<'a>(
         .in_force_at(decided)
         {
             select(&mut documents, &mut member_hashes, document)?;
+            #[cfg(feature = "l7")]
+            if document.kind() == Kind::Signers {
+                current_signers = version.document.signer_list();
+            }
         }
     }
     for restriction in inputs.restrictions {
@@ -371,6 +382,20 @@ pub(crate) fn project<'a>(
         }
         select(&mut proposed, &mut member_hashes, document)?;
     }
+    #[cfg(feature = "l7")]
+    let shadow_authority = if proposed
+        .keys()
+        .any(|(kind, _)| *kind == Kind::Grant.as_str())
+    {
+        let signers = current_signers
+            .ok_or_else(|| CompileError::new("missing authenticated shadow signer list".into()))?;
+        let defaults = documents.get(&(Kind::Defaults.as_str(), "")).copied();
+        let needed =
+            signatures_needed(defaults).map_err(|error| CompileError::new(error.to_string()))?;
+        Some((Layers::new(documents.values().copied()), signers, needed))
+    } else {
+        None
+    };
     for (key, document) in proposed {
         if document.kind() == Kind::Grant {
             let digest = hash(document)?;
@@ -392,10 +417,21 @@ pub(crate) fn project<'a>(
             {
                 continue;
             }
-        }
-        #[cfg(feature = "l7")]
-        if document.kind() == Kind::Grant {
-            shadow_grants.insert(key.1);
+            #[cfg(feature = "l7")]
+            if let Some((layers, signers, needed)) = &shadow_authority {
+                let signatures = layers
+                    .grant_signatures(document, signers)
+                    .map_err(CompileError::new)?;
+                match signatures.select(*needed).map_err(CompileError::new)? {
+                    GrantAuthority::Organization(_) => {}
+                    GrantAuthority::Layer(layer, _) => {
+                        grant_layers.insert(key.1, layer);
+                    }
+                    GrantAuthority::Proposed { .. } => {
+                        shadow_grants.insert(key.1);
+                    }
+                }
+            }
         }
         documents.insert(key, document);
     }
@@ -475,7 +511,7 @@ pub(crate) fn compile_projection<'schema, const SHADOW: bool>(
     .map_err(|error| CompileError::new(error.to_string()))?;
     let mut builder = Rules::new(facts);
     #[cfg(feature = "l7")]
-    let layers = crate::later::l7::Layers::new(documents.values().copied());
+    let layers = Layers::new(documents.values().copied());
     for document in documents.values() {
         // In shadow the B.4 membership can change without changing a
         // compiled rule (for example, a proposal for an unused property).

@@ -80,7 +80,7 @@ impl From<CanonicalError> for SignatureError {
 }
 
 /// A configured evidence-only public key, separate from human authority.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct LedgerKey(PublicKey);
 
 impl LedgerKey {
@@ -130,7 +130,7 @@ impl LedgerKey {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 struct Person {
     key: PublicKey,
     rules: bool,
@@ -140,35 +140,49 @@ struct Person {
 /// A verified rules document. An admitted proposal may still be below quorum
 /// and is only eligible for policy evaluation after activation.
 #[derive(Clone, Copy, Debug)]
-pub struct AuthenticatedDocument<'a>(&'a Document, #[cfg(feature = "l7")] Option<&'a str>);
+pub struct AuthenticatedDocument<'a> {
+    document: &'a Document,
+    #[cfg(feature = "l7")]
+    layer: Option<&'a str>,
+    #[cfg(feature = "l7")]
+    signer_list: Option<&'a SignerList>,
+}
 
 impl<'a> AuthenticatedDocument<'a> {
     pub(crate) fn from_store(document: &'a Document) -> Self {
-        Self(
+        Self {
             document,
             #[cfg(feature = "l7")]
-            None,
-        )
+            layer: None,
+            #[cfg(feature = "l7")]
+            signer_list: None,
+        }
     }
 
     #[cfg(feature = "l7")]
-    pub(crate) fn with_layer(self, layer: Option<&'a str>) -> Self {
-        Self(self.0, layer)
+    pub(crate) fn with_layer(mut self, layer: Option<&'a str>) -> Self {
+        self.layer = layer;
+        self
     }
 
     #[cfg(feature = "l7")]
     pub(crate) fn layer(self) -> Option<&'a str> {
-        self.1
+        self.layer
+    }
+
+    #[cfg(feature = "l7")]
+    pub(crate) fn signer_list(self) -> Option<&'a SignerList> {
+        self.signer_list
     }
 
     pub fn document(self) -> &'a Document {
-        self.0
+        self.document
     }
 }
 
 /// An authenticated A.10 signer list. The installer or the preceding list
 /// must authorize it before its keys are usable.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct SignerList {
     people: BTreeMap<String, Person>,
     ledger_key: LedgerKey,
@@ -217,7 +231,13 @@ impl SignerList {
     }
 
     pub fn authenticated_document(&self) -> AuthenticatedDocument<'_> {
-        AuthenticatedDocument::from_store(&self.source)
+        let document = AuthenticatedDocument::from_store(&self.source);
+        #[cfg(feature = "l7")]
+        let document = AuthenticatedDocument {
+            signer_list: Some(self),
+            ..document
+        };
+        document
     }
 
     pub fn ledger_key(&self) -> &LedgerKey {

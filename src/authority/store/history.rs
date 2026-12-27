@@ -16,6 +16,7 @@ use crate::{
 
 use super::{invalid, text, timestamp};
 
+#[cfg_attr(feature = "l1", derive(Clone))]
 pub(super) struct PolicyDocument {
     pub(super) document: Document,
     pub(super) hash: String,

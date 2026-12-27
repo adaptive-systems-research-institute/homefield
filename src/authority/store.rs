@@ -891,8 +891,19 @@ impl AuthorityStore {
         let mut versions = Vec::new();
         for entry in self.state.versions.values() {
             self.files.verify(entry)?;
+            let document = AuthenticatedDocument::from_store(&entry.document);
+            #[cfg(feature = "l7")]
+            let document = if entry.document.kind() == Kind::Signers {
+                self.state
+                    .signers
+                    .as_ref()
+                    .expect("signer list and authority are paired")
+                    .authenticated_document()
+            } else {
+                document
+            };
             versions.push(Version {
-                document: AuthenticatedDocument::from_store(&entry.document),
+                document,
                 current: true,
             });
         }
