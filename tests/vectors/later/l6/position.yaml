@@ -1,0 +1,80 @@
+- id: deepest-tie-one-unscoped
+  findings: [[outside, observer, null], [foothold, observer, null], [established, check, check], [established, person, null]]
+  grant: [established]
+  lock: [foothold, established]
+  expected:
+    outcome: require_approval
+    autonomy: A1
+    raised_by: [{default: low.mechanical, level: A3}, {grant: position-grant, level: A3}]
+    lowered_by: [{lock: unmapped-intruder, highest: A1}]
+
+- id: all-deepest-scoped
+  findings: [[outside, observer, null], [foothold, observer, null], [established, check, check], [established, person, person]]
+  grant: [established]
+  lock: [foothold, established]
+  expected:
+    outcome: allow
+    autonomy: A3
+    raised_by: [{default: low.mechanical, level: A3}, {grant: position-grant, level: A3}]
+    lowered_by: []
+
+- id: forged-human-mark
+  findings: [[established, check, check], [established, model, person]]
+  grant: [established]
+  lock: [established]
+  expected:
+    outcome: require_approval
+    autonomy: A1
+    raised_by: [{default: low.mechanical, level: A3}, {grant: position-grant, level: A3}]
+    lowered_by: [{lock: unmapped-intruder, highest: A1}]
+
+- id: model-self-mark
+  findings: [[established, check, check], [established, model, model]]
+  grant: [established]
+  lock: [established]
+  expected:
+    outcome: require_approval
+    autonomy: A1
+    raised_by: [{default: low.mechanical, level: A3}, {grant: position-grant, level: A3}]
+    lowered_by: [{lock: unmapped-intruder, highest: A1}]
+
+- id: known-unlisted
+  findings: [[foothold, check, check]]
+  grant: [outside]
+  lock: [established]
+  expected:
+    outcome: allow
+    autonomy: A3
+    raised_by: [{default: low.mechanical, level: A3}]
+    lowered_by: []
+
+- id: missing-class-position
+  findings: [[established, check, check], [null, observer, null]]
+  grant: [outside, foothold, established]
+  lock: [outside]
+  expected:
+    outcome: require_approval
+    autonomy: A1
+    raised_by: [{default: low.mechanical, level: A3}]
+    lowered_by: [{lock: unmapped-intruder, highest: A1}]
+
+- id: no-counted-finding
+  findings: []
+  grant: [outside, foothold, established]
+  lock: [established]
+  expected:
+    outcome: require_approval
+    autonomy: A1
+    raised_by: [{default: moderate.single, level: A1}]
+    lowered_by: [{lock: unmapped-intruder, highest: A1}]
+
+- id: core-ceiling-still-applies
+  findings: [[established, check, check], [established, person, person]]
+  grant: [established]
+  lock: [established]
+  core_lock: true
+  expected:
+    outcome: require_approval
+    autonomy: A1
+    raised_by: [{default: low.mechanical, level: A3}, {grant: position-grant, level: A3}]
+    lowered_by: [{lock: core-ceiling, highest: A1}]

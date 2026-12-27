@@ -13,5 +13,10 @@ Validation is local to the supplied documents. Signature verification, version c
 
 With the `l4` Cargo feature, Homefield extends the core definitions for requests,
 decisions and grants with [the L4 fields](../later/l4/fields.schema.json).
-A nested decision in evidence uses the same extended definition. The core schema
-describes the build with every Later item absent.
+A nested decision in evidence uses the same extended definition.
+
+Builds with `l6` extend the definitions in memory using [the L6 field overlay](../later/l6/fields.json).
+The overlay adds optional properties to the named core definitions, including
+the lock definition shared by defaults and restrictions.
+
+The core schema describes the build with every Later item absent.
