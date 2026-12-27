@@ -200,6 +200,8 @@ fn usage() -> ExitCode {
          homefield ledger-export <a9|ocsf> <directory> <ledger-public-key>\n       \
          homefield ledger-verify <directory> <ledger-public-key> <initial-signers> <installer> [--head <hash> | --copy <directory>]"
     );
+    #[cfg(feature = "l8")]
+    eprintln!("       homefield review-proposal <installation> <proposal-id> [--shadow]");
     #[cfg(unix)]
     eprintln!(
         "       homefield mcp-serve <installation> <socket> [--shadow <harness>]\n       \
