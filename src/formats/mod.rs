@@ -156,6 +156,15 @@ impl Document {
         Ok(Self { kind, value })
     }
 
+    pub(crate) fn from_recorded(value: Value, expected: Kind) -> Result<Self, FormatError> {
+        let kind = schema::validate_document(&value, Some(expected), "", schema::Mode::Recorded)?;
+        Ok(Self { kind, value })
+    }
+
+    pub(crate) fn supported_policy_fields(&self) -> bool {
+        schema::supported_policy_fields(self.kind, &self.value)
+    }
+
     pub fn kind(&self) -> Kind {
         self.kind
     }

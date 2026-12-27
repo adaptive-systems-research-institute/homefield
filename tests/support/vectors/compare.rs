@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, fmt::Write};
 
 use serde_json::{Map, Value};
 
-pub(super) fn decision(expected: &Map<String, Value>, actual: &Value) -> Result<(), String> {
+pub(crate) fn decision(expected: &Map<String, Value>, actual: &Value) -> Result<(), String> {
     let actual = actual
         .as_object()
         .ok_or_else(|| format!("/: expected a decision map, got {actual}"))?;

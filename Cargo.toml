@@ -8,6 +8,9 @@ autobins = false
 [workspace]
 exclude = ["experiments/cedar-probe"]
 
+[features]
+l3 = ["dep:chrono-tz"]
+
 [[bin]]
 name = "homefield"
 path = "src/main.rs"
@@ -16,6 +19,7 @@ path = "src/main.rs"
 base64 = "0.23"
 cedar-policy = "~4.15.0"
 chrono = { version = "0.4.46", default-features = false, features = ["serde", "std"] }
+chrono-tz = { version = "0.10", optional = true }
 getrandom = "0.4"
 hmac = { version = "0.13", default-features = false }
 miette = { version = "7.6", default-features = false }

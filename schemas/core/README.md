@@ -2,6 +2,9 @@
 
 `documents.schema.json` describes the decoded Appendix A documents. Use its root to validate any core kind or select a definition in `$defs`. The evidence definitions include the common fields and the exact fields of each A.9 event.
 
+The [L3 schema extension](../later/l3/extensions.json) adds optional properties
+to the `grant` and `defaults` definitions when the `l3` feature is enabled.
+
 Run `homefield validate path/to/document.yaml` or pass `-` to read standard input. The Rust entry points are `homefield::formats::parse_document` and `parse_document_as`. They preserve decoded values and return a kind and a JSON Pointer with each format error, when the input identifies a kind or the caller supplies one.
 
 Homefield checks YAML syntax and its restricted data model before applying the schema. Its `adf-*` format checks cover B.5 names, UTC times and durations, SHA-256 values, and OpenSSH key and signature structure. Validation also checks field relationships such as event and approval agreement, duplicate and reserved asset facts, and catalog argument values against the selected action type. For external JSON Schema consumers, custom formats are annotations unless the validator registers them.
