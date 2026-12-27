@@ -1,0 +1,29 @@
+{
+  "result": {
+    "tools": [
+      {
+        "name": "inspect_sample",
+        "description": "Inspect a synthetic inventory sample.",
+        "inputSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "target": {"type": "string", "pattern": "^host:"},
+            "arguments": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "asset": {"type": "string", "format": "adf-typed-identifier"},
+                "address": {"type": "string", "format": "adf-address"},
+                "count": {"type": "integer", "minimum": 0},
+                "duration": {"type": "string", "format": "adf-duration", "pattern": "^[0-9]+[smhd]$"}
+              },
+              "required": ["asset", "address", "count", "duration"]
+            }
+          },
+          "required": ["target", "arguments"]
+        }
+      }
+    ]
+  }
+}

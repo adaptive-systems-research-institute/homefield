@@ -1,0 +1,6 @@
+namespace Adapter {
+    @mcp_principal("Caller")
+    entity Caller;
+    @mcp_resource("Server")
+    entity Server;
+}
