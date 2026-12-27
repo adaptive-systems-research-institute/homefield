@@ -184,7 +184,13 @@ impl Dispatch<'_> {
         now: DateTime<Utc>,
     ) -> Result<Document, ActuationError> {
         let authority = Authorization::read(store, allow)?;
-        if !matches!(self.profile, Profile::Respond)
+        let supports_eviction_check = match self.profile {
+            Profile::Respond => true,
+            #[cfg(feature = "l11")]
+            Profile::RespondWithDeceive => true,
+            _ => false,
+        };
+        if !supports_eviction_check
             || !target.starts_with("identity:")
             || authority.decision["target"] != target
             || authority.decision["computed"]["target"] != target
