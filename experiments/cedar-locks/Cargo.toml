@@ -1,0 +1,16 @@
+[package]
+name = "cedar-locks-experiment"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "Apache-2.0"
+
+[workspace]
+
+[dependencies]
+cedar-policy = "=4.15.0"
+cedar-policy-symcc = "=0.9.1"
+homefield = { path = "../..", default-features = false }
+serde_json = "1"
+ssh-key = { version = "0.7", default-features = false, features = ["crypto", "std"] }
+tokio = { version = "1", features = ["macros", "process", "rt", "time"] }
