@@ -120,6 +120,8 @@ impl State {
     ) -> io::Result<Change> {
         let entry = PolicyDocument::new(document)?;
         let document = &entry.document;
+        #[cfg(feature = "l1")]
+        self.validate_promotion_binding(&entry, now)?;
         if document.kind() == Kind::Grant {
             let signers = self
                 .signers

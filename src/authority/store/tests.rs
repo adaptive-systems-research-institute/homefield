@@ -18,6 +18,8 @@ use crate::{
 use super::*;
 
 mod deadlines;
+#[cfg(feature = "l1")]
+mod promotions;
 #[cfg(feature = "l2")]
 mod reversal;
 

@@ -237,6 +237,11 @@ impl<'a> Ledger<'a> {
             })
     }
 
+    #[cfg(feature = "l1")]
+    pub(crate) fn decision_action(&self, decision: &str) -> Option<&str> {
+        self.history.decision(decision).ok()?["action_type"].as_str()
+    }
+
     pub(crate) fn dispatch_outcome(&self, allow: &str) -> Option<&Document> {
         self.history.result(allow)
     }
