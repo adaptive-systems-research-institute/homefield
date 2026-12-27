@@ -384,6 +384,7 @@ impl History {
                         || !matches!(string(&document["outcome"]), "advise" | "refuse")
                         || document["request_hash"] != original["request_hash"]
                         || document["requested_by"] != original["requested_by"]
+                        || document.get("origin") != original.get("origin")
                     {
                         return Err(invalid("invalid recheck evidence for live allow"));
                     }
@@ -398,6 +399,7 @@ impl History {
                         || time(&document["decided"])? < time(&expiry["recorded"])?
                         || document["request_hash"] != request_hash(&expected).map_err(invalid)?
                         || document["requested_by"] != expected["requested_by"]
+                        || document.get("origin") != self.decision(parent)?.get("origin")
                     {
                         return Err(invalid("fallback does not match the expired request"));
                     }
@@ -406,6 +408,7 @@ impl History {
                     let asked = self.asking(asking_hash)?;
                     if document["shadow"] != asked["shadow"]
                         || document["request_hash"] != asked["request_hash"]
+                        || document.get("origin") != asked.get("origin")
                         || (legacy && !matches!(string(&document["outcome"]), "advise" | "refuse"))
                         || (!legacy
                             && (document["requested_by"] != asked["requested_by"]
@@ -531,6 +534,7 @@ impl History {
             if self.used_approvals.contains(hash)
                 || approval["request_hash"] != decision["request_hash"]
                 || asking["shadow"] != decision["shadow"]
+                || asking.get("origin") != decision.get("origin")
                 || time(&record["recorded"])? > time(&decision["decided"])?
                 || question.is_some_and(|prior| prior != asking_hash)
                 || !people.insert(string(&approval["approver"]))

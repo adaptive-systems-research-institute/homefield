@@ -420,11 +420,12 @@ fn answer_approval(root: &Path, asking: &OsStr, path: Option<&Path>) -> CliResul
         let policy = authority.compile_current(&schema, now);
         let estate = installation.estate().ok();
         let findings = Findings::view(root, false);
+        let request = authority.ledger().replay_input(asking, &request)?;
         Some(record_decision(
             &mut authority,
             policy,
             estate.as_ref(),
-            RequestInput::Decoded(&request),
+            request,
             DecisionPass::Approval(asking),
             now,
             Some(&findings),
@@ -451,11 +452,12 @@ fn expire_approvals(root: &Path) -> CliResult<()> {
     for asking in &work {
         if let Some(request) = authority.expire_approval(asking, now)? {
             let policy = authority.compile_current(&schema, now);
+            let request = authority.ledger().replay_input(asking, &request)?;
             let decision = record_decision(
                 &mut authority,
                 policy,
                 estate.as_ref(),
-                RequestInput::Decoded(&request),
+                request,
                 DecisionPass::Fallback(asking),
                 now,
                 Some(&findings),
@@ -529,14 +531,13 @@ fn record_decision<const SHADOW: bool>(
     let read_finding = |id: &str| {
         let findings = findings?;
         let entry = citations
-            .get_or_init(|| match &request {
-                RequestInput::Decoded(value) => findings.cited(value),
-                #[cfg(feature = "l9")]
-                RequestInput::Yaml(value) => decode_signing_draft(value)
+            .get_or_init(|| match request.decoded() {
+                Some(value) => findings.cited(value),
+                None if cfg!(feature = "l9") => request
+                    .decode()
                     .map(|decoded| findings.cited(&decoded))
                     .unwrap_or_default(),
-                #[cfg(not(feature = "l9"))]
-                RequestInput::Yaml(_) => BTreeMap::new(),
+                None => BTreeMap::new(),
             })
             .get(id)?;
         Some((&entry.document, entry.producer.as_str()))

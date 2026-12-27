@@ -2,6 +2,9 @@
 
 #[path = "mcp/agents.rs"]
 mod agents;
+#[cfg(feature = "l4")]
+#[path = "mcp/l4.rs"]
+mod l4;
 #[cfg(feature = "l8")]
 #[path = "mcp/l8.rs"]
 mod l8;
@@ -119,6 +122,13 @@ impl Fixture {
     }
 
     fn with_assets(extra_assets: impl FnOnce(DateTime<Utc>) -> Vec<Value>) -> Self {
+        Self::with_defaults(extra_assets, |_| {})
+    }
+
+    fn with_defaults(
+        extra_assets: impl FnOnce(DateTime<Utc>) -> Vec<Value>,
+        adjust: impl FnOnce(&mut Value),
+    ) -> Self {
         let parent = tempfile::tempdir_in("target").unwrap();
         let root = parent.path().join("store-error-marker");
         let socket = parent.path().join("api");
@@ -203,6 +213,7 @@ impl Fixture {
         for band in ["low", "moderate", "high"] {
             defaults["approval"][band]["approvers"] = json!([OWNER]);
         }
+        adjust(&mut defaults);
         let defaults = sign(defaults);
         for doc in [sign(action), sign(class)] {
             authority.activate_version(&schema, &doc, now, &[]).unwrap();

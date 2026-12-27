@@ -1,0 +1,20 @@
+# Local candidate matrix. Each row lists the paths that the grant admits.
+paths: [person_started, unattended_agent, operator_playbook, rule]
+masks:
+  - []
+  - [person_started]
+  - [unattended_agent]
+  - [operator_playbook]
+  - [rule]
+  - [person_started, unattended_agent]
+  - [person_started, operator_playbook]
+  - [person_started, rule]
+  - [unattended_agent, operator_playbook]
+  - [unattended_agent, rule]
+  - [operator_playbook, rule]
+  - [person_started, unattended_agent, operator_playbook]
+  - [person_started, unattended_agent, rule]
+  - [person_started, operator_playbook, rule]
+  - [unattended_agent, operator_playbook, rule]
+  - [person_started, unattended_agent, operator_playbook, rule]
+  - null # absent origins admits every path, including unclassified ingress
