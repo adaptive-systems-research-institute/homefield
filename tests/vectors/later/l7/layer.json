@@ -1,0 +1,12 @@
+{
+  "kind": "layer",
+  "spec": "adf/0.1",
+  "id": "fleet",
+  "parent": null,
+  "scope": "true",
+  "signers": [],
+  "locks": [],
+  "protected": [],
+  "replaces": null,
+  "signatures": []
+}

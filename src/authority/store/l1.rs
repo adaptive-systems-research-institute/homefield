@@ -421,10 +421,7 @@ impl AuthorityStore {
             Err(error) => return Err(error),
         };
         Ok(Check {
-            entry: PolicyDocument {
-                document: entry.document.clone(),
-                hash: entry.hash.clone(),
-            },
+            entry: entry.clone(),
             activated_at,
             checkpoint,
             known_failed_undo,
