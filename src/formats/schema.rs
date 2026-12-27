@@ -42,7 +42,6 @@ static SCHEMA: LazyLock<Value> = LazyLock::new(|| {
     schema
 });
 
-#[cfg(feature = "l11")]
 static DECOY_ACTIONS: LazyLock<Value> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../schemas/later/l11/actions.schema.json"))
         .expect("built-in L11 action schema")
@@ -54,10 +53,23 @@ static L3_SCHEMA: LazyLock<Value> = LazyLock::new(|| {
 });
 
 pub(super) fn supported_policy_fields(kind: Kind, value: &Value) -> bool {
+    if !cfg!(feature = "l11") && kind == Kind::ActionType && l11_action_field(value).is_some() {
+        return false;
+    }
     cfg!(feature = "l3")
         || L3_SCHEMA[kind.as_str()]
             .as_object()
             .is_none_or(|fields| fields.keys().all(|name| value.get(name).is_none()))
+}
+
+fn l11_action_field(value: &Value) -> Option<&'static str> {
+    if matches!(value["id"].as_str(), Some("place_decoy" | "remove_decoy")) {
+        Some("id")
+    } else if value["function"] == "deceive" {
+        Some("function")
+    } else {
+        None
+    }
 }
 
 #[cfg(feature = "l8")]
@@ -157,19 +169,20 @@ pub(super) fn validate_document(
         return Ok(kind);
     }
     validate(def(kind.as_str()), value, kind, path, mode)?;
-    if kind == Kind::ActionType {
-        let reserved = matches!(value["id"].as_str(), Some("place_decoy" | "remove_decoy"));
-        #[cfg(not(feature = "l11"))]
-        if reserved || value["function"] == "deceive" {
+    if kind == Kind::ActionType
+        && let Some(field) = l11_action_field(value)
+    {
+        // Recorded declarations retain their shape for history recovery.
+        // The active catalog still checks feature support before use.
+        if !cfg!(feature = "l11") && !matches!(mode, Mode::Recorded) {
             return Err(FormatError::new(
                 Some(kind),
-                &child(path, if reserved { "id" } else { "function" }),
+                &child(path, field),
                 Problem::Unsupported,
                 "L11 action types require the l11 feature",
             ));
         }
-        #[cfg(feature = "l11")]
-        if reserved {
+        if field == "id" {
             validate(&DECOY_ACTIONS, value, kind, path, mode)?;
         }
     }

@@ -6,6 +6,9 @@ CLI starts in the read-only Map profile. An owner selects
 `src/later/l11/actions.yaml` through the normal signature and activation flow, activating removal first.
 The contact class has its own draft. The action catalog, defaults, gate and
 ledger govern each request and retain the lease, rate limit and approval terms.
+Core-only builds can reopen and verify the signed ledger of an installation
+that used L11. If its active catalog includes a Deceive action, the gate
+records `policy_unreadable` under B.6.
 
 Bind a `DecoyEstate` to one owned, local service slot on a path the test
 workflow must read. The installer verifies ownership independently of the map's

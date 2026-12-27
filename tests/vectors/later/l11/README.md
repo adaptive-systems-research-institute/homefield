@@ -15,6 +15,7 @@ L11 vectors.
 | Local placement lifecycle | A signed placement is published only after registration and skip checks. Unknown, disputed and third-party targets, a failed map import and a failed effect commit leave the marker absent. |
 | Lease and independent removal | An expired placement is removed while unrelated edits survive. Confirmation keeps the marker active until its separate removal. The removed marker stays absent after the former lease date. An operator replacement survives expiry. |
 | Catalog schema | Placement requires a lease and names removal as its inverse. Removal has no lease or inverse. A core-only build treats either declaration as unsupported. |
+| Reopen with L11 disabled | A core-only build recovers the signed activation history. An active Deceive declaration makes the catalog unreadable under B.6 on both gate passes. |
 
 Run `cargo test --locked --no-default-features --features l11` and
 `cargo test --locked --no-default-features`. The published comparator,
