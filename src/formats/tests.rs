@@ -794,6 +794,89 @@ fn unsupported_additions_fail_by_containing_kind() {
 }
 
 #[test]
+fn l6_fields_respect_the_build_boundary() {
+    for (kind, pointer, good, bad, invalid_pointer) in [
+        (
+            Kind::ActionType,
+            "/visibility",
+            json!(true),
+            json!("visible"),
+            "/visibility",
+        ),
+        (
+            Kind::FindingClass,
+            "/position",
+            json!("foothold"),
+            json!("unknown"),
+            "/position",
+        ),
+        (
+            Kind::Finding,
+            "/scoped",
+            json!("person:owner"),
+            json!(true),
+            "/scoped",
+        ),
+        (
+            Kind::Grant,
+            "/positions",
+            json!(["outside"]),
+            json!(["unknown"]),
+            "/positions/0",
+        ),
+        (
+            Kind::Defaults,
+            "/locks",
+            json!([{"id": "scoping", "highest": "A1", "positions": ["established"]}]),
+            json!([{"id": "scoping", "highest": "A1", "positions": null}]),
+            "/locks/0/positions",
+        ),
+        (
+            Kind::Restriction,
+            "/restricts",
+            json!({"lock": {"id": "scoping", "highest": "A1", "positions": ["foothold"]}}),
+            json!({"lock": {"id": "scoping", "highest": "A1", "positions": "foothold"}}),
+            "/restricts/lock/positions",
+        ),
+    ] {
+        let mut document = example(kind);
+        let field = pointer.trim_start_matches('/');
+        document[field] = good;
+        if cfg!(feature = "l6") {
+            validate_example(&document, kind).unwrap();
+            document[field] = bad;
+            assert_error(
+                validate_example(&document, kind).unwrap_err(),
+                kind,
+                invalid_pointer,
+                Problem::Invalid,
+            );
+        } else {
+            assert_error(
+                validate_example(&document, kind).unwrap_err(),
+                kind,
+                invalid_pointer.trim_end_matches("/0"),
+                Problem::Unsupported,
+            );
+        }
+    }
+}
+
+#[cfg(feature = "l6")]
+#[test]
+fn l6_observable_action_examples_validate() {
+    let examples = include_str!("../../examples/catalogs/l6/observable.yaml");
+    for (example, id) in examples
+        .split("\n---\n")
+        .zip(["isolate_host", "revoke_sessions"])
+    {
+        let action = parse_document_as(example, Kind::ActionType).unwrap();
+        assert_eq!(action.value()["id"], id);
+        assert_eq!(action.value()["visibility"], true);
+    }
+}
+
+#[test]
 fn other_invalid_values_are_rejected_by_kind_and_field() {
     for (kind, path, bad) in [
         (Kind::ActionType, "/changes_state", "yes"),

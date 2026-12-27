@@ -871,15 +871,26 @@ fn unsupported_policy_fields_have_unreadable_outcomes() {
         "A3"
     );
 
-    for (kind, id) in [
-        (Kind::ActionType, ACTION),
-        (Kind::Defaults, ""),
-        (Kind::Signers, ""),
+    for (kind, id, field, value) in [
+        (Kind::ActionType, ACTION, "later_field", json!(true)),
+        (Kind::Defaults, "", "later_field", json!(true)),
+        (Kind::Signers, "", "later_field", json!(true)),
+        #[cfg(not(feature = "l6"))]
+        (Kind::ActionType, ACTION, "visibility", json!(true)),
+        #[cfg(not(feature = "l6"))]
+        (
+            Kind::Defaults,
+            "",
+            "locks",
+            json!([{
+                "id": "scoping", "highest": "A1", "positions": ["established"]
+            }]),
+        ),
     ] {
         let original = store.version(kind, id).unwrap().value().clone();
         let path = f.path(&original);
         let mut unsupported = original.clone();
-        unsupported["later_field"] = json!(true);
+        unsupported[field] = value;
         fs::write(&path, unsupported.to_string()).unwrap();
         for pass in [None, Some(asking)] {
             let refused = f
@@ -900,7 +911,11 @@ fn unsupported_policy_fields_have_unreadable_outcomes() {
     }
 
     let mut unsupported = grant.value().clone();
-    unsupported["origins"] = json!(["person_started"]);
+    if cfg!(feature = "l6") {
+        unsupported["origins"] = json!(["person_started"]);
+    } else {
+        unsupported["positions"] = json!(["outside"]);
+    }
     fs::write(f.path(grant.value()), unsupported.to_string()).unwrap();
     drop(store);
 
@@ -922,6 +937,93 @@ fn unsupported_policy_fields_have_unreadable_outcomes() {
         )
         .unwrap();
     assert_eq!(rejected.value()["document"]["refusal"], "invalid_request");
+}
+
+#[cfg(feature = "l6")]
+#[test]
+fn position_lock_witnesses_distinguish_unknown_unscoped_and_scoped() {
+    use crate::authority::candidate::WitnessFinding;
+    use crate::gate::conditions::Level;
+
+    let f = Fixture::new();
+    let mut store = f.ready(1);
+    let class = sign(
+        json!({
+            "kind":"finding_class", "spec":"adf/0.1", "id":"intruder",
+            "subject":["host"], "producers":[{"id": OWNER, "deterministic": false}],
+            "position":"foothold", "replaces":null,
+        }),
+        &[(OWNER, 1)],
+    );
+    store
+        .activate_version(&f.schema, &class, at(1), &[])
+        .unwrap();
+    let finding = json!({
+        "kind":"finding", "spec":"adf/0.1", "id":"f-intruder", "class":"intruder",
+        "subject":f.request.value()["target"], "assets":[], "property":null,
+        "produced_by":OWNER, "sources":[], "observed":NOW,
+        "evidence_ref":hash(&json!({"synthetic": "intruder"})),
+    });
+    let unscoped = document(&finding);
+    let mut scoped = finding;
+    scoped["scoped"] = json!(OWNER);
+    let scoped = document(&scoped);
+    let mut request = f.request.value().clone();
+    request["findings"] = json!(["f-intruder"]);
+    let request = document(&request);
+    let unscoped = [WitnessFinding {
+        document: &unscoped,
+        authenticated_producer: OWNER,
+    }];
+    let scoped = [WitnessFinding {
+        document: &scoped,
+        authenticated_producer: OWNER,
+    }];
+    let seed = |id, findings| WitnessSeed {
+        id,
+        request: &request,
+        estate: Some(&f.estate),
+        findings,
+        rechecks: &f.rechecks,
+    };
+    let seeds = [
+        seed("scoped", &scoped),
+        seed("unscoped", &unscoped),
+        seed("unknown", &[]),
+    ];
+
+    let mut defaults = store.version(Kind::Defaults, "").unwrap().value().clone();
+    defaults["replaces"] = hash(&defaults).into();
+    defaults["locks"] = json!([{
+        "id":"scoping", "positions":["foothold"], "action_types":[ACTION], "highest":"A1",
+    }]);
+    let defaults = sign(defaults, &[(OWNER, 1)]);
+    assert!(matches!(
+        store.activate_version(&f.schema, &defaults, at(2), &seeds[..1]),
+        Err(StoreError::Candidate(_))
+    ));
+    let receipt = store
+        .activate_version(&f.schema, &defaults, at(2), &seeds)
+        .unwrap();
+    let witnesses = receipt
+        .checks
+        .witnesses
+        .iter()
+        .filter(|witness| witness.rule_id == "lock:scoping")
+        .collect::<Vec<_>>();
+    assert_eq!(witnesses.len(), 3);
+    assert_eq!(witnesses[0].seed, "scoped");
+    assert!(witnesses[0].position.all_deepest_scoped());
+    assert_eq!(
+        witnesses[0].allowed_levels,
+        [Level::A1, Level::A2, Level::A3]
+    );
+    assert_eq!(witnesses[1].seed, "unknown");
+    assert_eq!(witnesses[1].position.position(), None);
+    assert_eq!(witnesses[1].allowed_levels, [Level::A1]);
+    assert_eq!(witnesses[2].seed, "unscoped");
+    assert_eq!(witnesses[2].position.position(), Some("foothold"));
+    assert_eq!(witnesses[2].allowed_levels, [Level::A1]);
 }
 
 #[test]
