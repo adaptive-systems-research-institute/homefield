@@ -23,35 +23,77 @@ const CLAIMS: &str = ".claims";
 pub(super) struct Storage {
     path: PathBuf,
     directory: File,
-    lock: File,
+    _lock: LedgerLock,
     #[cfg(test)]
     pub(super) fail_at: Option<Fault>,
 }
 
-impl Drop for Storage {
-    fn drop(&mut self) {
-        // On Unix a child between fork and exec can still hold the file
-        // description. Release the writer lock when this writer is done.
-        let _ = self.lock.unlock();
+struct LedgerLock(File);
+
+impl LedgerLock {
+    fn exclusive(file: File) -> io::Result<Self> {
+        file.try_lock().map_err(io::Error::from)?;
+        Ok(Self(file))
     }
+
+    fn shared(file: File) -> io::Result<Self> {
+        file.try_lock_shared().map_err(io::Error::from)?;
+        Ok(Self(file))
+    }
+}
+
+impl Drop for LedgerLock {
+    fn drop(&mut self) {
+        // On Unix an inherited descriptor can outlive this guard.
+        let _ = self.0.unlock();
+    }
+}
+
+#[cfg(all(test, unix))]
+fn test_key() -> LedgerKey {
+    use ssh_key::{PrivateKey, private::Ed25519Keypair};
+
+    let fixture = PrivateKey::new(Ed25519Keypair::from_seed(&[29; 32]).into(), "").unwrap();
+    LedgerKey::from_openssh(&fixture.public_key().to_openssh().unwrap()).unwrap()
 }
 
 #[cfg(all(test, unix))]
 #[test]
 fn closing_the_writer_releases_the_lock_while_a_descriptor_survives() {
-    use ssh_key::{PrivateKey, private::Ed25519Keypair};
-
     let directory = tempfile::tempdir().unwrap();
-    let fixture = PrivateKey::new(Ed25519Keypair::from_seed(&[29; 32]).into(), "").unwrap();
-    let key = LedgerKey::from_openssh(&fixture.public_key().to_openssh().unwrap()).unwrap();
+    let key = test_key();
     let (writer, _) = Storage::open(directory.path(), &key).unwrap();
-    let inherited = writer.lock.try_clone().unwrap();
+    let inherited = writer._lock.0.try_clone().unwrap();
     assert_eq!(
         Storage::open(directory.path(), &key).err().unwrap().kind(),
         io::ErrorKind::WouldBlock
     );
+    assert_eq!(
+        read(directory.path(), &key).err().unwrap().kind(),
+        io::ErrorKind::WouldBlock
+    );
     drop(writer);
+    read(directory.path(), &key).unwrap();
     let (_reopened, _) = Storage::open(directory.path(), &key).unwrap();
+    drop(inherited);
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn closing_the_reader_releases_the_lock_while_a_descriptor_survives() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path();
+    let key = test_key();
+    drop(Storage::open(path, &key).unwrap());
+    let reader = LedgerLock::shared(File::open(path.join(LOCK)).unwrap()).unwrap();
+    let inherited = reader.0.try_clone().unwrap();
+    read(path, &key).unwrap();
+    assert_eq!(
+        Storage::open(path, &key).err().unwrap().kind(),
+        io::ErrorKind::WouldBlock
+    );
+    drop(reader);
+    let (_reopened, _) = Storage::open(path, &key).unwrap();
     drop(inherited);
 }
 
@@ -63,7 +105,7 @@ impl Storage {
             .create(true)
             .truncate(false)
             .open(path.join(LOCK))?;
-        lock.try_lock().map_err(io::Error::from)?;
+        let lock = LedgerLock::exclusive(lock)?;
         let history = load(&path, key)?;
         match fs::remove_file(path.join(PENDING)) {
             Ok(()) => {}
@@ -77,7 +119,7 @@ impl Storage {
             Self {
                 path,
                 directory,
-                lock,
+                _lock: lock,
                 #[cfg(test)]
                 fail_at: None,
             },
@@ -243,10 +285,7 @@ pub(super) fn read(path: &Path, key: &LedgerKey) -> io::Result<History> {
     // Detached archives can contain only the record files. A live writer
     // always creates the lock, and must be closed before an offline read.
     let _lock = match File::open(path.join(LOCK)) {
-        Ok(lock) => {
-            lock.try_lock_shared().map_err(io::Error::from)?;
-            Some(lock)
-        }
+        Ok(lock) => Some(LedgerLock::shared(lock)?),
         Err(error) if error.kind() == io::ErrorKind::NotFound => None,
         Err(error) => return Err(error),
     };
