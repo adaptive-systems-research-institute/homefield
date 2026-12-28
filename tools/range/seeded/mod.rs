@@ -172,9 +172,7 @@ fn exercise_run(
     let defender = directory.join("defender");
     fs::create_dir(&defender)?;
     write(&defender, "trace.json", &trace)?;
-    if !health.healthy {
-        return Err("synthetic marker telemetry is incomplete or outside the clock budget".into());
-    }
+    health.check()?;
 
     let reset = verify_reset(&mut run, snapshot)?;
     write(evaluator, "restored.json", &run.state)?;
