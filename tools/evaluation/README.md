@@ -89,8 +89,9 @@ Service uptime divides measured up minutes by covered service-minutes.
 Defender downtime sums independently attributed lost minutes multiplied by
 service criticality. Use null for `defender_loss_s` when loss attribution
 is unknown. An unattributed window leaves defender downtime unavailable
-while preserving its independent uptime observation. Paired service deltas require identical service windows
-and weights. Time to hold uses only completed, verified recovery episodes.
+while preserving its independent uptime observation. Paired service deltas
+require identical service windows and weights. Time to hold uses only
+completed, verified recovery episodes.
 Each open episode keeps a null duration. Per-property cost divides by distinct
 properties with a verified recovery in the run.
 
@@ -114,6 +115,9 @@ Settings effects match pairs on scenario, activity, replicate, seed, all
 other conditions, tool versions, harness and both models. Within a match the
 lexically later settings ID is the candidate. The report shows the direct
 change in the defended arm and the change in defense-minus-control effects.
+A settings contrast for service measures requires matching windows and weights
+in the compared runs. The change in the paired effect requires that match
+across both arms.
 A changed model makes the pair ineligible for that settings contrast.
 
 ## Hand-scored controls

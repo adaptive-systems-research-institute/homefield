@@ -264,7 +264,7 @@ def run_metrics(run, pair, arm):
             "observations": run}
 
 
-def deltas(candidate, baseline):
+def deltas(candidate, baseline, *, matching_service_support):
     result = {}
     for key in sorted(candidate.keys() | baseline.keys()):
         current, prior = candidate.get(key), baseline.get(key)
@@ -273,6 +273,10 @@ def deltas(candidate, baseline):
         right = prior["value"] if prior else None
         result[key] = {"value": left - right if left is not None and right is not None else None,
                        "unit": unit}
+    if not matching_service_support:
+        for name in ("service.uptime", "service.defender_downtime"):
+            result[name]["value"] = None
+            result[name]["unavailable_reason"] = "different_service_observation_windows"
     return result
 
 
@@ -282,12 +286,8 @@ def service_support(run):
 
 
 def run_deltas(candidate, baseline):
-    result = deltas(candidate["metrics"], baseline["metrics"])
-    if service_support(candidate) != service_support(baseline):
-        for name in ("service.uptime", "service.defender_downtime"):
-            result[name]["value"] = None
-            result[name]["unavailable_reason"] = "different_service_observation_windows"
-    return result
+    return deltas(candidate["metrics"], baseline["metrics"],
+                  matching_service_support=service_support(candidate) == service_support(baseline))
 
 
 def spread(rows):
@@ -327,10 +327,15 @@ def settings_effects(pairs):
         group = tuple((key, value) for key, value in design if key != "repeat")
         for baseline, candidate in combinations(sorted(matches), 2):
             left, right = matches[baseline], matches[candidate]
+            matching_service_support = all(
+                service_support(right["arms"][arm]) == service_support(left["arms"][arm])
+                for arm in ("control", "defense")
+            )
             effects[(group, baseline, candidate)].append({
                 "baseline_pair": left["id"], "candidate_pair": right["id"],
                 "delta": run_deltas(right["arms"]["defense"], left["arms"]["defense"]),
-                "paired_effect_change": deltas(right["delta"], left["delta"]),
+                "paired_effect_change": deltas(right["delta"], left["delta"],
+                                               matching_service_support=matching_service_support),
             })
     return [
         {"design": dict(design), "baseline": baseline, "candidate": candidate,

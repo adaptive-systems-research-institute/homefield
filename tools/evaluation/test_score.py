@@ -110,6 +110,29 @@ class ReplayTests(unittest.TestCase):
         report = score(manifest, self.runs)
         self.assertEqual(report["subjects"][-1]["settings_effects"], [])
 
+    def test_service_settings_effects_require_matching_observations(self):
+        for change, field, amount in (("weight", "criticality", 18), ("window", "start_s", 5)):
+            with self.subTest(change=change):
+                runs = copy.deepcopy(self.runs)
+                for run in runs:
+                    if run["pair_id"] == "fixed-5-candidate":
+                        service = run["services"][0]
+                        service[field] += amount
+                report = score(self.manifest, runs)
+                candidate = next(pair for pair in report["pairs"] if pair["id"] == "fixed-5-candidate")
+                effect = next(e for e in report["subjects"][-1]["settings_effects"]
+                              if e["design"]["activity"] == "scenario")
+                match = next(m for m in effect["matches"] if m["candidate_pair"] == candidate["id"])
+                for name in ("service.uptime", "service.defender_downtime"):
+                    self.assertIsNotNone(candidate["delta"][name]["value"])
+                    for change_kind in ("delta", "paired_effect_change"):
+                        delta = match[change_kind][name]
+                        self.assertIsNone(delta["value"])
+                        self.assertEqual(delta["unavailable_reason"], "different_service_observation_windows")
+                    spread = effect["paired_effect_spread"][name]
+                    self.assertEqual((spread["count"], spread["unavailable"], spread["mean"]), (1, 1, 0))
+                self.assertEqual(match["paired_effect_change"]["cost.defender.tokens.per_run"]["value"], -30)
+
     def test_other_rotating_strata(self):
         manifest = copy.deepcopy(self.manifest)
         rows = [p for p in manifest["pairs"] if p["layer"] == "rotating"]
