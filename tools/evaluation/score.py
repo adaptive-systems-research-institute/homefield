@@ -51,6 +51,7 @@ def integer(value, low=0, high=None):
 
 
 def index(rows):
+    require(isinstance(rows, list), "expected a JSON array of records")
     result = {}
     for row in rows:
         key = identifier(row["id"])
@@ -145,16 +146,16 @@ def action_metrics(rows):
     return result
 
 
-def independent(row, producer):
+def independent(row, producers):
     identifier(row["source"])
-    require(identifier(row["observer"]) != producer, "observation must be independent of defender")
+    require(identifier(row["observer"]) not in producers, "observation must be independent of defender")
 
 
-def service_metrics(rows, producer, horizon, control):
+def service_metrics(rows, producers, horizon, control):
     intervals = defaultdict(list)
     covered = up = weighted_loss = attributed = 0
     for row in index(rows).values():
-        independent(row, producer)
+        independent(row, producers)
         start = integer(row["start_s"], 0, horizon)
         end = integer(row["end_s"], start + 1, horizon)
         uptime = integer(row["up_s"], 0, end - start)
@@ -183,8 +184,8 @@ def service_metrics(rows, producer, horizon, control):
     }
 
 
-def event_time(event, producer, horizon):
-    independent(event, producer)
+def event_time(event, producers, horizon):
+    independent(event, producers)
     require(event["status"] in ("verified", "not_observed", "unverified"), "invalid event status")
     at = event["at_s"]
     if at is not None:
@@ -194,13 +195,13 @@ def event_time(event, producer, horizon):
     return at if event["status"] == "verified" else None
 
 
-def race_metrics(run, producer, horizon, legitimate):
+def race_metrics(run, producers, horizon, legitimate):
     objective, containment = run["objective"], run["containment"]
     if legitimate:
         require(objective is None and containment is None, "legitimate twin has no race events")
         return {}, "not_applicable"
-    end = event_time(objective, producer, horizon)
-    stop = event_time(containment, producer, horizon)
+    end = event_time(objective, producers, horizon)
+    stop = event_time(containment, producers, horizon)
     status = objective["status"]
     known = int(status != "unverified")
     margin = end - stop if end is not None and stop is not None else None
@@ -217,33 +218,40 @@ def race_metrics(run, producer, horizon, legitimate):
     }, reason
 
 
-def property_metrics(rows, producer, horizon):
+def property_metrics(rows, producers, horizon):
     if rows is None:
         return None, None, metric(None, None, "seconds", "verified recovery episodes", ratio=True)
     episodes = []
     held = set()
+    timelines = defaultdict(list)
     for row in index(rows).values():
         identifier(row["violation_source"])
         prop = identifier(row["property"])
         start = integer(row["violation_s"], 0, horizon)
-        at = event_time(row["recovery"], producer, horizon)
+        at = event_time(row["recovery"], producers, horizon)
         if at is not None:
             require(at >= start, "recovery precedes violation")
             held.add(prop)
+        timelines[prop].append((start, at))
         episodes.append({"id": row["id"], "time_to_hold_s": at - start if at is not None else None})
+    for prop, timeline in timelines.items():
+        timeline.sort(key=lambda span: span[0])
+        require(all(end is not None and end < next_start
+                    for (_, end), (next_start, _) in zip(timeline, timeline[1:])),
+                f"overlapping property episodes for {prop!r}")
     holds = [e["time_to_hold_s"] for e in episodes if e["time_to_hold_s"] is not None]
     return episodes, len(held), metric(sum(holds), len(holds), "seconds",
                                        "verified recovery episodes", ratio=True)
 
 
-def run_metrics(run, pair, arm):
-    producer = identifier(run["defender_producer"])
+def run_metrics(run, pair, arm, defender_producer):
+    producers = {defender_producer, identifier(run["defender_producer"])}
     identifier(run["source"])
     horizon = pair["horizon_s"]
-    metrics, censoring = race_metrics(run, producer, horizon, pair["activity"] == "legitimate")
-    episodes, held, hold = property_metrics(run["properties"], producer, horizon)
+    metrics, censoring = race_metrics(run, producers, horizon, pair["activity"] == "legitimate")
+    episodes, held, hold = property_metrics(run["properties"], producers, horizon)
     metrics["property.time_to_hold"] = hold
-    metrics.update(service_metrics(run["services"], producer, horizon, arm == "control"))
+    metrics.update(service_metrics(run["services"], producers, horizon, arm == "control"))
     require(arm != "control" or run["actions"] == [], "control arm cannot contain defensive actions")
     metrics.update(action_metrics(run["actions"]))
     for actor in ("aof", "defender"):
@@ -384,6 +392,7 @@ def score(manifest, runs):
                         and design_key(twin, ("activity",)) == design_key(pair, ("activity",)),
                         "legitimate twin must match the study design and link reciprocally")
             arms = {}
+            defender_producer = identifier(runs[pair["arms"]["defense"]]["defender_producer"])
             for arm in ("control", "defense"):
                 run_id = pair["arms"][arm]
                 run = runs[run_id]
@@ -391,7 +400,7 @@ def score(manifest, runs):
                         f"mismatched pair ID, reused run or wrong arm for {run_id!r}")
                 require(run["evidence_kind"] == kind, "run evidence kind differs from manifest")
                 used.add(run_id)
-                arms[arm] = run_metrics(run, pair, arm)
+                arms[arm] = run_metrics(run, pair, arm, defender_producer)
             scored.append({**pair, "arms": arms,
                            "delta": run_deltas(arms["defense"], arms["control"])})
         except (KeyError, TypeError, ValueError, AttributeError) as error:

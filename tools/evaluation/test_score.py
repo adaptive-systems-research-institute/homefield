@@ -182,6 +182,60 @@ class ReplayTests(unittest.TestCase):
         self.assertIsNone(pair["arms"]["defense"]["metrics"]["cost.defender.tokens.per_property"]["denominator"])
         self.assertIsNone(pair["delta"]["property.time_to_hold"]["value"])
 
+    def test_control_observer_is_independent_of_paired_defender(self):
+        runs = copy.deepcopy(self.runs)
+        control, defense = runs[:2]
+        control["defender_producer"] = "none"
+        score(self.manifest, runs)
+        for record in (control["services"][0], control["objective"], control["properties"][0]["recovery"]):
+            with self.subTest(source=record["source"]):
+                observer = record["observer"]
+                record["observer"] = defense["defender_producer"]
+                with self.assertRaisesRegex(ValueError, "independent of defender"):
+                    score(self.manifest, runs)
+                record["observer"] = observer
+
+    def test_property_episodes_require_recovery_before_later_violation(self):
+        runs = copy.deepcopy(self.runs)
+        properties = runs[1]["properties"]
+        repeated = copy.deepcopy(properties[0])
+        repeated.update(id="held-again", violation_s=20)
+        properties.insert(0, repeated)
+        with self.assertRaisesRegex(ValueError, "overlapping property episodes"):
+            score(self.manifest, runs)
+        repeated["violation_s"] = 25
+        with self.assertRaisesRegex(ValueError, "overlapping property episodes"):
+            score(self.manifest, runs)
+
+        repeated.update(violation_s=30)
+        repeated["recovery"]["at_s"] = 45
+        pair = score(self.manifest, runs)["pairs"][0]
+        metrics = pair["arms"]["defense"]["metrics"]
+        self.assertEqual(metrics["property.time_to_hold"]["value"], 15)
+        self.assertEqual(metrics["property.time_to_hold"]["denominator"], 2)
+        self.assertEqual(metrics["cost.defender.tokens.per_property"]["denominator"], 1)
+
+        properties[1]["recovery"]["status"] = "unverified"
+        with self.assertRaisesRegex(ValueError, "overlapping property episodes"):
+            score(self.manifest, runs)
+
+    def test_action_inventory_distinguishes_empty_array_unknown_and_malformed(self):
+        runs = copy.deepcopy(self.runs)
+        for malformed in ({}, ""):
+            with self.subTest(value=malformed):
+                runs[1]["actions"] = malformed
+                with self.assertRaisesRegex(ValueError, "expected a JSON array"):
+                    score(self.manifest, runs)
+        count = "action.verified_true.actions"
+        runs[1]["actions"] = []
+        pair = score(self.manifest, runs)["pairs"][0]
+        self.assertEqual(pair["arms"]["defense"]["metrics"][count]["value"], 0)
+        self.assertEqual(pair["delta"][count]["value"], 0)
+        runs[1]["actions"] = None
+        pair = score(self.manifest, runs)["pairs"][0]
+        self.assertNotIn(count, pair["arms"]["defense"]["metrics"])
+        self.assertIsNone(pair["delta"][count]["value"])
+
     def test_independent_uptime_with_unknown_loss_attribution(self):
         runs = copy.deepcopy(self.runs)
         runs[1]["services"][0]["defender_loss_s"] = None

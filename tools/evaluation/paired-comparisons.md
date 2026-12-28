@@ -58,7 +58,8 @@ and declares its own pair ID and arm. A run belongs to exactly one pair.
 Each run records `id`, `pair_id`, `arm`, `source`, `evidence_kind` and
 `defender_producer`. Every observation source is an opaque reference to the
 frozen evidence. Supply independent observer IDs and sources for the service
-measurements, objective, containment and property recovery. Record a missing
+measurements, objective, containment and property recovery. The paired defense
+producer must be distinct from these observers in both arms. Record a missing
 inventory explicitly where the format supports it. Use an empty array for
 an observed inventory with no entries.
 
@@ -71,6 +72,10 @@ an observed inventory with no entries.
 | Action `wrong`, `reversed` | Independent adjudication with a Boolean `value`, `kind` of `human` or `range`, and a `source` reference. Wrong means a false finding. A positive reversal label requires a verified undo adjudicated as a mistake. A scheduled lease end alone supplies no reversal label. Use null for a missing label. |
 | Action `evidence` | Map of source references for `finding`, `authority`, `state_before`, `result`, `verification` and `undo`. Authority references identify the actual grant or approval where applicable. A recorded unknown verification or explicit null undo can have its own source record. Omit a key when the source is missing. |
 | `cost` | Separate `aof` and `defender` totals in `tokens`, attribution `seconds` and integer `usd_micros`, each actor with a `source`. Use null for an unsupported value and zero for known zero. With defense absent, record no defensive actions, no defender-attributed service loss and zero defender cost. |
+
+Within a property, a new episode starts strictly after the preceding
+episode's verified recovery. Observations at the same recorded time cannot
+establish that sequence.
 
 ## Reading the output
 
