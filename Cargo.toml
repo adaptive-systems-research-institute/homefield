@@ -26,6 +26,11 @@ l12 = []
 name = "homefield"
 path = "src/main.rs"
 
+[[example]]
+name = "behavior-catalog"
+path = "tools/evaluation/main.rs"
+test = true
+
 [dependencies]
 base64 = "0.23"
 cedar-policy = "~4.15.0"
