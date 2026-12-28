@@ -132,7 +132,10 @@ fn marker_correlates_from_captured_frame_to_model_and_reset_revokes_the_run() {
     let health = json_file(&directory, "evaluator/health.json");
     assert_eq!(health["run"], trace["run"]);
     assert_eq!(health["healthy"], true);
+    assert_eq!(health["max_clock_delta_us"], 5_000);
     assert_eq!(health["missing"], json!([]));
+    assert_eq!(health["duplicate"], json!([]));
     assert_eq!(health["clock_outliers"], json!([]));
+    assert_eq!(health["unexpected_marker_count"], 0);
     assert_eq!(fs::read_dir(directory.join("defender")).unwrap().count(), 1);
 }
