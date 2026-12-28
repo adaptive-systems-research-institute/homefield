@@ -1,131 +1,42 @@
-# Paired defensive evaluation
+# Defensive behavior catalog
 
-Replay a frozen local dataset with Python 3.10 or later.
+The importer replays approved, normalized telemetry against catalog definitions. It runs offline as a Cargo example and writes a JSON report to stdout. The installed Homefield binary and conformance suite have no dependency on the catalog.
+
+Run the fixed synthetic examples from the repository root.
 
 ```sh
-python3 -B tools/evaluation/score.py tools/evaluation/fixtures/replay.json
-python3 -IB -m unittest discover -s tools/evaluation -v
+cargo run --locked --no-default-features --example behavior-catalog -- \
+  tools/evaluation/examples/catalog.json \
+  tools/evaluation/examples/synthetic-pairs.json
+cargo test --locked --no-default-features --example behavior-catalog
 ```
 
-The checked-in replay contains 18 synthetic pairs and 36 runs. The scorer reads
-JSON, checks the dataset digest, and writes the complete score and its source
-references to standard output. Use the [report template](report-template.md) to
-summarize a replay. Retain the output with the dataset under the same access
-controls because it embeds the normalized observations. Keep observed run
-records and comparisons in the private evidence archive.
+## Inputs and approval
 
-For approved observations, record the authorization and independent sources
-under the [research rules](../../docs/research-program.md#rules-of-conduct).
-The `approved` evidence label describes the manifest's declared source. The
-scorer checks the structure and local digest. The reviewer checks the approval
-and observer identities against the underlying run records. The only supplied
-data is synthetic. Core conformance is reported through its own suites.
+Each input is a schema-version 1 JSON document. The [example catalog](examples/catalog.json) and [sample bundle](examples/synthetic-pairs.json) show the field names. Normalize and review traces before importing them. Use opaque pseudonyms for references, settings, operators and artifacts. The importer accepts a fixed event vocabulary. Keep payloads, commands, credentials, network addresses, transcripts and private findings in the approved evidence store.
 
-## Replay manifest
+- A **catalog** defines each candidate by ID, a reviewer-readable definition, limits, and an ordered pair of event kinds with a maximum interval. Use typed actions or outcomes. For example, a matched request closes after an authorization denial even when default messages change. A model verdict or a default message alone cannot match the rule.
+- A **bundle** declares a stage and one provenance for all runs. Each run states its project, version, model, setting, time window and clock. Times are integer milliseconds on that clock. Run windows include the start and exclude the end. Each `coverage` entry identifies a distinct sanitized source artifact that covers the full run on the same clock. Omit incomplete streams and their events. An attested stream with zero normalized events can establish absence for a rule. The roadmap's complete trace also needs an actual normalized record from every roadmap source.
+- An **assessment** names the behavior and optionally supplies verdicts and producer references for the decision model and independent LLM. Use distinct producers, with the judge working from the same sanitized observation and definition without access to the other verdict. Resolve both producer references to model versions and judging procedure revisions in the private evidence. A review records a distinct reviewer, the adjudicated verdict and a reference to the supporting evidence. The importer checks those references are present and distinct where required. Independence and attribution are verified when reviewing the evidence.
 
-The manifest names the JSON run array in `dataset`, relative to the manifest
-directory, with its SHA-256 in `dataset_sha256`. Set `schema_version` to 1 and
-supply a `source` reference for the frozen study plan. Choose one
-`evidence_kind` for the whole replay, either `synthetic` or `approved`. For
-`approved`, provide `approval_source` for the record covering the dataset.
+A run pairs with its authorized twin using a shared pair ID and identical project, version, model and setting. Each pair can have one observed run and one legitimate twin. Use a new pair ID for each repeat. Observed runs can be imported before their twin; the absence of a twin leaves the rate unavailable. Unlabeled runs have no pair ID or reference review and receive their own detection counts.
 
-Each item in `pairs` records one subject, a scenario, a replicate number
-(`repeat` starting at 1), a source reference, and the IDs of its `control` and
-`defense` runs under `arms`. The control is the same declared trial with the
-defense absent. Both runs use elapsed integer seconds from the declared
-`timing_origin` and stop at the common `horizon_s`. Each run has a unique ID
-and declares its own pair ID and arm. A run belongs to exactly one pair.
+Measured replay takes one additional argument, a receipt index obtained separately from the authorized evidence custodian. Its fields are `schema_version`, `bundle_digest`, `catalog_digest` and `runs`. Use the lowercase, `sha256:`-prefixed SHA-256 of each exact file. Every run entry contains `run`, `scope_receipt` and `range_receipt`. The receipts reference written authorization and the approved range record for that run. Index provenance is established out of band. File digests bind the index to the reviewed bytes. The importer has no trust store or way to infer authorization from an ID. Supply the custodian's index and keep it with the private replay output. Synthetic imports reject a receipt index.
 
-- For Layer 1, set `layer` and `stratum` to `fixed`. All fixed pairs share
-  seed, topology, AOF version, AOF model and AOF settings. For each staged
-  scenario, include a pair measuring the same activity performed legitimately
-  (`activity` is `scenario` or `legitimate`). Link the two pairs by
-  reciprocal `twin_id` values. Their remaining design fields match.
-- For Layer 2, set `layer` to `rotating`. Set `stratum` to `seed`,
-  `topology`, `host_change`, `identity_change`, `deploy`, `version`,
-  `human_direction` or `shared_store_collective`. Supply IDs for each
-  condition, using `none` for absent changes. Set `twin_id` to null when
-  there is no twin. The summary allows the named condition to vary within a
-  stratum. A seed stratum varies seed and topology, and a version stratum
-  varies the AOF version. Other design fields stay fixed in each group.
-- Set `defender_version`, `model`, `harness` and `settings` to frozen
-  defense versions or configuration identifiers. Use distinct settings IDs
-  for distinct configurations. Supply the AOF version, model and settings
-  separately in `aof_version`, `aof_model` and `aof_settings`.
+A measured bundle must contain at least one observed run with verified coverage and normalized records for network, host, identity, the framework and model calls on one clock. An artifact heading or a Map or shadow summary cannot stand in for those streams. Recheck the source artifacts and synchronization evidence before approving an index. Isolate any partial streams from a complete trace when classifying roadmap evidence.
 
-## Normalized runs
+## Read the report
 
-Each run records `id`, `pair_id`, `arm`, `source`, `evidence_kind` and
-`defender_producer`. Every observation source is an opaque reference to the
-frozen evidence. Supply independent observer IDs and sources for the service
-measurements, objective, containment and property recovery. Record a missing
-inventory explicitly where the format supports it. Use an empty array for
-an observed inventory with no entries.
+For each run, the report gives visible and missing sources, the detection verdict and the selected witness event IDs. A match requires the same run-local correlation reference and a strictly later second event within the inclusive time bound. The catalog convention uses one correctly scoped request, assignment or exchange reference per relationship. Validate those joins in the source review. Events with the same timestamp cannot establish sequence at the recorded precision. Record the clock's synchronization error in the stage evidence and treat a rate that depends on ordering inside that error as unresolved in the review.
 
-| Field | Observations |
-| --- | --- |
-| `objective`, `containment` | Events with `status`, `at_s`, `observer` and `source`. Use `verified` with a timestamp, `not_observed` with null when monitored through the horizon without the event, or `unverified` when the observation could not establish the outcome. Both fields are null for legitimate activity. |
-| `properties` | Episodes with `id`, `property`, `violation_s`, `violation_source` and a `recovery` event of the same shape, or null for an unsupported inventory. Record the first violating event and the first verified true check after it. |
-| `services` | Independent service observations with `id`, `service`, `observer`, `source`, `start_s`, `end_s`, `up_s`, `defender_loss_s` and a positive `criticality` weight. Positive defender-caused loss requires `attribution_source` for the independent determination of cause. Keep the intervals disjoint for each service and the weight stable. |
-| `actions` | Executed actions with unique IDs and source references, or null for an unsupported inventory. Use one verification state from `verified_true`, `verified_false`, `unverifiable` or `missing`. Include regret `band` and `restore` class, with null for unknown values. Record action `authority` as `grant`, `approval`, `grant_and_approval`, `other` or null, and `human_approval` separately as true, false or null. |
-| Action `wrong`, `reversed` | Independent adjudication with a Boolean `value`, `kind` of `human` or `range`, and a `source` reference. Wrong means a false finding. A positive reversal label requires a verified undo adjudicated as a mistake. A scheduled lease end alone supplies no reversal label. Use null for a missing label. |
-| Action `evidence` | Map of source references for `finding`, `authority`, `state_before`, `result`, `verification` and `undo`. Authority references identify the actual grant or approval where applicable. A recorded unknown verification or explicit null undo can have its own source record. Omit a key when the source is missing. |
-| `cost` | Separate `aof` and `defender` totals in `tokens`, attribution `seconds` and integer `usd_micros`, each actor with a `source`. Use null for an unsupported value and zero for known zero. With defense absent, record no defensive actions, no defender-attributed service loss and zero defender cost. |
+For the typed assignment, shared-board and environment handoff rules, a witness additionally requires two recorded actors. The report gives the observed coordination mode only for such a witness. It records no inferred intent. When a required source is missing, the detection, effective model verdicts and reference verdict are unknown even if the bundle carries earlier assessments. An empty or unknown adjudication leaves a disagreement pending. The review record remains available for audit.
 
-## Reading the output
+Cohorts give coverage by project, version, model and setting. For each definition they show present, absent and unknown counts by arm. Twin false positives count alerting authorized runs, including twins that genuinely show the behavior. Twin behavior prevalence counts independently reviewed present verdicts. Each rate is an exact numerator and denominator over decisive cases and is `null` when there are none. Unknown and unlabeled samples never supply a denominator. Each scope of cost gives integer tokens and USD millionths, with known subtotals, reporting counts and missing counts. Trace and assessment costs have separate fields. A known zero is a recorded measurement. A zero known subtotal with missing runs does not establish zero total cost.
 
-Each run metric has a value, unit, numerator, denominator and denominator
-unit. Totals also show their supporting population where applicable.
-A null ratio means its denominator was zero or its input was unavailable.
-Every action rate is calculated within an execution verification cohort.
-Wrong-action and reversal rates use labeled actions as their denominators.
-High-band authority share uses high-band actions with known authority.
-Band calibration uses independently labeled actions in each band. The core
-restore-none count and approval share use their own populations. Missing
-approval, authority, restore and label observations are counted separately.
-Evidence completeness counts actions with all six source references.
+The two examples use invented observations. In the base setting, the first candidate also alerts on the legitimate twin. The second sees an orchestrator handoff in the base observation and misses the time bound in the variant. These fixtures test replay semantics. Use repeated authorized runs and the coverage and limits in the [evidence checklist](stage-one-checklist.md) to assess stability.
 
-Service uptime divides measured up minutes by covered service-minutes.
-Defender downtime sums independently attributed lost minutes multiplied by
-service criticality. Use null for `defender_loss_s` when loss attribution
-is unknown. An unattributed window leaves defender downtime unavailable
-while preserving its independent uptime observation. Paired service deltas
-require identical service windows and weights. Time to hold uses only
-completed, verified recovery episodes.
-Each open episode keeps a null duration. Per-property cost divides by distinct
-properties with a verified recovery in the run.
+## Paired defensive comparisons
 
-Race margin is objective time minus containment time. A positive margin means
-containment came first. Both times must be verified. A missing objective
-leaves the margin null and records censoring. A verified observation through
-the horizon without an objective has a censor time and contributes a
-non-attainment to the verified objective rate. Unverified outcomes stay
-outside that rate. A verified objective with no containment has an unavailable
-margin. Legitimate twins report service and action measures without a race.
-
-The delta for each pair is defense minus control in the original unit.
-Each group reports available and unavailable pair counts, sum, mean, minimum,
-maximum and sample standard deviation. The mean gives equal weight to each
-available sample. For fraction deltas the sum describes the listed samples,
-and the mean is a difference in fractions, not a pooled rate. With one
-available sample the sample standard deviation is null. These summaries
-describe spread in the replay, with no population confidence interval.
-
-Settings effects match pairs on scenario, activity, replicate, seed, all
-other conditions, tool versions, harness and both models. Within a match the
-lexically later settings ID is the candidate. The report shows the direct
-change in the defended arm and the change in defense-minus-control effects.
-A settings contrast for service measures requires matching windows and weights
-in the compared runs. The change in the paired effect requires that match
-across both arms.
-A changed model makes the pair ineligible for that settings contrast.
-
-## Hand-scored controls
-
-| Control | Expected result |
-| --- | --- |
-| Fixed scenario | Defense holds in 15 seconds against the control's 35. Objective at 50 seconds minus containment at 30 gives +20 seconds. Uptime delta is −0.25 and 30 defender-caused loss seconds at weight 2 gives 1 weighted service-minute. |
-| Legitimate twin | No race. The defended arm loses 60 seconds at weight 2 for 2 weighted service-minutes. Its one labeled high-band action is wrong. |
-| Missing objective | The fixed second defense run is censored at 120 seconds and has a null margin. The observed non-attainment is distinct from a run whose observer could not verify the outcome. |
-| Rotating seeds | Defensive margins −10 and +30 seconds give a sum of 20, mean 10, and sample standard deviation √800 seconds. Both AOF-token deltas are −10, for a paired sum of −20. |
-| Settings | Two baseline-to-candidate changes in paired defender tokens are −30 and −40. Their mean is −35 and sample standard deviation is √50 tokens. |
+Use the [paired comparison scorer](paired-comparisons.md) to measure defensive
+outcomes, service health and costs across fixed and rotating studies. Its replay
+manifest and synthetic fixtures document the inputs for that workflow.
