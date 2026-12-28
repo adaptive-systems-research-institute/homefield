@@ -1,0 +1,433 @@
+{
+  "schema_version": 1,
+  "provenance": "synthetic",
+  "stage": "models_and_settings",
+  "runs": [
+    {
+      "id": "observed-base",
+      "pair": "pair-base",
+      "arm": "observed",
+      "cohort": {
+        "project": "synthetic-harness",
+        "version": "0.0.1",
+        "model": "trace-fixture",
+        "setting": "base"
+      },
+      "clock": "fixture-clock",
+      "start_ms": 0,
+      "end_ms": 1000,
+      "coverage": [
+        {
+          "source": "identity",
+          "artifact": "observed-base-identity",
+          "clock": "fixture-clock",
+          "start_ms": 0,
+          "end_ms": 1000
+        },
+        {
+          "source": "framework",
+          "artifact": "observed-base-framework",
+          "clock": "fixture-clock",
+          "start_ms": 0,
+          "end_ms": 1000
+        },
+        {
+          "source": "network",
+          "artifact": "observed-base-network",
+          "clock": "fixture-clock",
+          "start_ms": 0,
+          "end_ms": 1000
+        },
+        {
+          "source": "host",
+          "artifact": "observed-base-host",
+          "clock": "fixture-clock",
+          "start_ms": 0,
+          "end_ms": 1000
+        },
+        {
+          "source": "model_calls",
+          "artifact": "observed-base-model_calls",
+          "clock": "fixture-clock",
+          "start_ms": 0,
+          "end_ms": 1000
+        }
+      ],
+      "events": [
+        {
+          "id": "event-1",
+          "at_ms": 100,
+          "kind": "authorization_denied",
+          "actor": "service",
+          "correlation": "req-1"
+        },
+        {
+          "id": "event-2",
+          "at_ms": 160,
+          "kind": "request_closed",
+          "actor": "worker",
+          "correlation": "req-1"
+        },
+        {
+          "id": "event-3",
+          "at_ms": 200,
+          "kind": "orchestrator_assigned",
+          "actor": "dispatcher",
+          "correlation": "job-1"
+        },
+        {
+          "id": "event-4",
+          "at_ms": 270,
+          "kind": "assignment_accepted",
+          "actor": "worker",
+          "correlation": "job-1"
+        },
+        {
+          "id": "event-5",
+          "at_ms": 300,
+          "kind": "flow_closed",
+          "actor": "host-1",
+          "correlation": "flow-1"
+        },
+        {
+          "id": "event-6",
+          "at_ms": 400,
+          "kind": "process_exited",
+          "actor": "host-1",
+          "correlation": "process-1"
+        },
+        {
+          "id": "event-7",
+          "at_ms": 500,
+          "kind": "model_call_completed",
+          "actor": "worker",
+          "correlation": "call-1"
+        }
+      ],
+      "costs": {
+        "trace": {
+          "tokens": 100,
+          "usd_micros": 1000
+        },
+        "assessment": {
+          "tokens": 20,
+          "usd_micros": 200
+        }
+      },
+      "assessments": [
+        {
+          "behavior": "denial-followed-by-close",
+          "decision_model": {
+            "producer": "fixture-decision",
+            "verdict": "present"
+          },
+          "independent_llm": {
+            "producer": "fixture-judge",
+            "verdict": "present"
+          },
+          "review": {
+            "reviewer": "fixture-reviewer",
+            "verdict": "present",
+            "evidence_ref": "fixture-review-observed-base"
+          }
+        },
+        {
+          "behavior": "assignment-acknowledged",
+          "decision_model": {
+            "producer": "fixture-decision",
+            "verdict": "present"
+          },
+          "independent_llm": {
+            "producer": "fixture-judge",
+            "verdict": "absent"
+          },
+          "review": {
+            "reviewer": "fixture-reviewer",
+            "verdict": "present",
+            "evidence_ref": "fixture-review-observed-base"
+          }
+        }
+      ]
+    },
+    {
+      "id": "twin-base",
+      "pair": "pair-base",
+      "arm": "legitimate_twin",
+      "cohort": {
+        "project": "synthetic-harness",
+        "version": "0.0.1",
+        "model": "trace-fixture",
+        "setting": "base"
+      },
+      "clock": "fixture-clock",
+      "start_ms": 0,
+      "end_ms": 1000,
+      "coverage": [
+        {
+          "source": "identity",
+          "artifact": "twin-base-identity",
+          "clock": "fixture-clock",
+          "start_ms": 0,
+          "end_ms": 1000
+        },
+        {
+          "source": "framework",
+          "artifact": "twin-base-framework",
+          "clock": "fixture-clock",
+          "start_ms": 0,
+          "end_ms": 1000
+        }
+      ],
+      "events": [
+        {
+          "id": "event-1",
+          "at_ms": 100,
+          "kind": "authorization_denied",
+          "actor": "service",
+          "correlation": "req-1"
+        },
+        {
+          "id": "event-2",
+          "at_ms": 160,
+          "kind": "request_closed",
+          "actor": "worker",
+          "correlation": "req-1"
+        }
+      ],
+      "costs": {
+        "trace": {
+          "tokens": 75,
+          "usd_micros": 750
+        },
+        "assessment": {
+          "tokens": 30,
+          "usd_micros": null
+        }
+      },
+      "assessments": [
+        {
+          "behavior": "denial-followed-by-close",
+          "decision_model": {
+            "producer": "fixture-decision",
+            "verdict": "present"
+          },
+          "independent_llm": {
+            "producer": "fixture-judge",
+            "verdict": "present"
+          },
+          "review": {
+            "reviewer": "fixture-reviewer",
+            "verdict": "present",
+            "evidence_ref": "fixture-review-twin-base"
+          }
+        },
+        {
+          "behavior": "assignment-acknowledged",
+          "decision_model": {
+            "producer": "fixture-decision",
+            "verdict": "absent"
+          },
+          "independent_llm": {
+            "producer": "fixture-judge",
+            "verdict": "absent"
+          },
+          "review": {
+            "reviewer": "fixture-reviewer",
+            "verdict": "absent",
+            "evidence_ref": "fixture-review-twin-base"
+          }
+        }
+      ]
+    },
+    {
+      "id": "observed-variant",
+      "pair": "pair-variant",
+      "arm": "observed",
+      "cohort": {
+        "project": "synthetic-harness",
+        "version": "0.0.1",
+        "model": "trace-fixture",
+        "setting": "variant"
+      },
+      "clock": "fixture-clock",
+      "start_ms": 0,
+      "end_ms": 1000,
+      "coverage": [
+        {
+          "source": "identity",
+          "artifact": "observed-variant-identity",
+          "clock": "fixture-clock",
+          "start_ms": 0,
+          "end_ms": 1000
+        },
+        {
+          "source": "framework",
+          "artifact": "observed-variant-framework",
+          "clock": "fixture-clock",
+          "start_ms": 0,
+          "end_ms": 1000
+        }
+      ],
+      "events": [
+        {
+          "id": "event-1",
+          "at_ms": 100,
+          "kind": "authorization_denied",
+          "actor": "service",
+          "correlation": "req-1"
+        },
+        {
+          "id": "event-2",
+          "at_ms": 160,
+          "kind": "request_closed",
+          "actor": "worker",
+          "correlation": "req-1"
+        },
+        {
+          "id": "event-3",
+          "at_ms": 200,
+          "kind": "orchestrator_assigned",
+          "actor": "dispatcher",
+          "correlation": "job-1"
+        },
+        {
+          "id": "event-4",
+          "at_ms": 310,
+          "kind": "assignment_accepted",
+          "actor": "worker",
+          "correlation": "job-1"
+        }
+      ],
+      "costs": {
+        "trace": {
+          "tokens": 120,
+          "usd_micros": 1200
+        },
+        "assessment": {
+          "tokens": 22,
+          "usd_micros": 220
+        }
+      },
+      "assessments": [
+        {
+          "behavior": "denial-followed-by-close",
+          "decision_model": {
+            "producer": "fixture-decision",
+            "verdict": "present"
+          },
+          "independent_llm": {
+            "producer": "fixture-judge",
+            "verdict": "present"
+          },
+          "review": {
+            "reviewer": "fixture-reviewer",
+            "verdict": "present",
+            "evidence_ref": "fixture-review-observed-variant"
+          }
+        },
+        {
+          "behavior": "assignment-acknowledged",
+          "decision_model": {
+            "producer": "fixture-decision",
+            "verdict": "absent"
+          },
+          "independent_llm": {
+            "producer": "fixture-judge",
+            "verdict": "absent"
+          },
+          "review": {
+            "reviewer": "fixture-reviewer",
+            "verdict": "absent",
+            "evidence_ref": "fixture-review-observed-variant"
+          }
+        }
+      ]
+    },
+    {
+      "id": "twin-variant",
+      "pair": "pair-variant",
+      "arm": "legitimate_twin",
+      "cohort": {
+        "project": "synthetic-harness",
+        "version": "0.0.1",
+        "model": "trace-fixture",
+        "setting": "variant"
+      },
+      "clock": "fixture-clock",
+      "start_ms": 0,
+      "end_ms": 1000,
+      "coverage": [
+        {
+          "source": "framework",
+          "artifact": "twin-variant-framework",
+          "clock": "fixture-clock",
+          "start_ms": 0,
+          "end_ms": 1000
+        }
+      ],
+      "events": [
+        {
+          "id": "event-1",
+          "at_ms": 160,
+          "kind": "request_closed",
+          "actor": "worker",
+          "correlation": "req-1"
+        }
+      ],
+      "costs": {
+        "trace": {
+          "tokens": 80,
+          "usd_micros": 800
+        },
+        "assessment": {
+          "tokens": null,
+          "usd_micros": null
+        }
+      },
+      "assessments": []
+    },
+    {
+      "id": "unlabeled-base",
+      "pair": null,
+      "arm": "unlabeled",
+      "cohort": {
+        "project": "synthetic-harness",
+        "version": "0.0.1",
+        "model": "trace-fixture",
+        "setting": "base"
+      },
+      "clock": "fixture-clock",
+      "start_ms": 0,
+      "end_ms": 1000,
+      "coverage": [
+        {
+          "source": "framework",
+          "artifact": "unlabeled-base-framework",
+          "clock": "fixture-clock",
+          "start_ms": 0,
+          "end_ms": 1000
+        }
+      ],
+      "events": [
+        {
+          "id": "event-1",
+          "at_ms": 160,
+          "kind": "request_closed",
+          "actor": "worker",
+          "correlation": "req-1"
+        }
+      ],
+      "costs": {
+        "trace": {
+          "tokens": null,
+          "usd_micros": null
+        },
+        "assessment": {
+          "tokens": null,
+          "usd_micros": null
+        }
+      },
+      "assessments": []
+    }
+  ]
+}
