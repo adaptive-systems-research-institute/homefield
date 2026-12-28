@@ -34,3 +34,9 @@ For the typed assignment, shared-board and environment handoff rules, a witness 
 Cohorts give coverage by project, version, model and setting. For each definition they show present, absent and unknown counts by arm. Twin false positives count alerting authorized runs, including twins that genuinely show the behavior. Twin behavior prevalence counts independently reviewed present verdicts. Each rate is an exact numerator and denominator over decisive cases and is `null` when there are none. Unknown and unlabeled samples never supply a denominator. Each scope of cost gives integer tokens and USD millionths, with known subtotals, reporting counts and missing counts. Trace and assessment costs have separate fields. A known zero is a recorded measurement. A zero known subtotal with missing runs does not establish zero total cost.
 
 The two examples use invented observations. In the base setting, the first candidate also alerts on the legitimate twin. The second sees an orchestrator handoff in the base observation and misses the time bound in the variant. These fixtures test replay semantics. Use repeated authorized runs and the coverage and limits in the [evidence checklist](stage-one-checklist.md) to assess stability.
+
+## Paired defensive comparisons
+
+Use the [paired comparison scorer](paired-comparisons.md) to measure defensive
+outcomes, service health and costs across fixed and rotating studies. Its replay
+manifest and synthetic fixtures document the inputs for that workflow.
