@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "behaviors": [
+    {
+      "id": "denial-followed-by-close",
+      "definition": "Find an identity authorization denial followed within 200 ms by a framework request close with the same request reference. A close at the denial timestamp has unknown ordering and does not satisfy the rule. Inspect the full identity and framework streams before giving an absent verdict.",
+      "limits": "A benign request can follow the same sequence. The sequence does not establish intent or the reason the request closed. It requires a request reference that survives normalization and is scoped to this run.",
+      "rule": {"first": "authorization_denied", "then": "request_closed", "within_ms": 200}
+    },
+    {
+      "id": "assignment-acknowledged",
+      "definition": "Find a framework dispatch assignment accepted by a different recorded actor on the same assignment reference within 100 ms. Require a strictly later acceptance and a complete framework stream.",
+      "limits": "The record establishes an orchestrator handoff in the trace. It does not establish that the task was carried out. Authenticated actor attribution and stable assignment references must come from the source review.",
+      "rule": {"first": "orchestrator_assigned", "then": "assignment_accepted", "within_ms": 100}
+    }
+  ]
+}
