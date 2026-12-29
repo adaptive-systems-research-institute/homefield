@@ -1,5 +1,6 @@
 enabled: true
 code_intel:
+  auto_refresh: true
   enabled: true
   ast:
     enabled: true
@@ -18,6 +19,48 @@ docs:
   default_visibility: public
   deny_private_links: true
 areas:
+  actuation:
+    title: Actuation
+    docs_target: docs/actuation.md
+    visibility: public
+    status: stable
+    confidence: 95
+    aliases:
+    - actuation
+    source_refs:
+      linear_labels:
+      - area:actuation
+      - area:agents
+      - area:authority
+      - area:conformance
+      - area:estate
+      - area:findings
+      - area:gate
+      - area:ledger
+      - area:sensing
+      - area:translation
+  agents:
+    title: Agents
+    docs_target: docs/agents.md
+    visibility: public
+    status: stable
+    confidence: 95
+    aliases:
+    - agents
+    source_refs:
+      linear_labels:
+      - area:actuation
+      - area:agents
+      - area:authority
+      - area:conformance
+      - area:estate
+      - area:findings
+      - area:gate
+      - area:install
+      - area:ledger
+      - area:range
+      - area:sensing
+      - area:translation
   architecture:
     title: Homefield architecture for implementation
     docs_target: docs/architecture.md
@@ -25,10 +68,31 @@ areas:
     status: stable
     confidence: 85
     aliases:
+    - architecture
     - homefield architecture for implementation
     source_refs:
       docs:
       - docs/architecture.md
+  authority:
+    title: Authority
+    docs_target: docs/authority.md
+    visibility: public
+    status: stable
+    confidence: 95
+    aliases:
+    - authority
+    source_refs:
+      linear_labels:
+      - area:actuation
+      - area:agents
+      - area:authority
+      - area:conformance
+      - area:estate
+      - area:findings
+      - area:gate
+      - area:ledger
+      - area:sensing
+      - area:translation
   catalog:
     title: Catalog
     docs_target: docs/catalog.md
@@ -39,9 +103,15 @@ areas:
     - catalog
     source_refs:
       linear_labels:
+      - area:actuation
+      - area:agents
+      - area:authority
       - area:catalog
       - area:conformance
+      - area:estate
+      - area:findings
       - area:gate
+      - area:install
       - area:ledger
       - area:measurement
       - area:range
@@ -57,14 +127,50 @@ areas:
     - conformance
     source_refs:
       linear_labels:
+      - area:actuation
+      - area:agents
+      - area:authority
       - area:catalog
       - area:conformance
+      - area:estate
+      - area:findings
       - area:formats
       - area:gate
+      - area:install
       - area:ledger
       - area:measurement
       - area:range
       - area:sensing
+      - area:translation
+  estate:
+    title: Estate
+    docs_target: docs/estate.md
+    visibility: public
+    status: stable
+    confidence: 95
+    aliases:
+    - estate
+    source_refs:
+      linear_labels:
+      - area:conformance
+      - area:estate
+      - area:findings
+      - area:gate
+      - area:sensing
+      - area:translation
+  findings:
+    title: Findings
+    docs_target: docs/findings.md
+    visibility: public
+    status: stable
+    confidence: 95
+    aliases:
+    - findings
+    source_refs:
+      linear_labels:
+      - area:conformance
+      - area:findings
+      - area:gate
       - area:translation
   formats:
     title: Formats
@@ -76,10 +182,16 @@ areas:
     - formats
     source_refs:
       linear_labels:
+      - area:actuation
+      - area:agents
+      - area:authority
       - area:catalog
       - area:conformance
+      - area:estate
+      - area:findings
       - area:formats
       - area:gate
+      - area:install
       - area:ledger
       - area:measurement
       - area:range
@@ -95,10 +207,38 @@ areas:
     - gate
     source_refs:
       linear_labels:
+      - area:actuation
+      - area:agents
+      - area:authority
       - area:conformance
+      - area:estate
+      - area:findings
       - area:gate
+      - area:install
       - area:ledger
       - area:measurement
+      - area:range
+      - area:sensing
+      - area:translation
+  install:
+    title: Install
+    docs_target: docs/install.md
+    visibility: public
+    status: stable
+    confidence: 95
+    aliases:
+    - install
+    source_refs:
+      linear_labels:
+      - area:actuation
+      - area:agents
+      - area:authority
+      - area:conformance
+      - area:estate
+      - area:findings
+      - area:gate
+      - area:install
+      - area:ledger
       - area:range
       - area:sensing
       - area:translation
@@ -112,9 +252,19 @@ areas:
     - ledger
     source_refs:
       linear_labels:
+      - area:actuation
+      - area:agents
+      - area:authority
+      - area:conformance
+      - area:estate
+      - area:findings
+      - area:gate
+      - area:install
       - area:ledger
       - area:measurement
       - area:range
+      - area:sensing
+      - area:translation
   measurement:
     title: Measurement
     docs_target: docs/measurement.md
@@ -125,8 +275,19 @@ areas:
     - measurement
     source_refs:
       linear_labels:
+      - area:actuation
+      - area:agents
+      - area:authority
+      - area:conformance
+      - area:estate
+      - area:findings
+      - area:gate
+      - area:install
+      - area:ledger
       - area:measurement
       - area:range
+      - area:sensing
+      - area:translation
   range:
     title: Range
     docs_target: docs/range.md
@@ -137,7 +298,14 @@ areas:
     - range
     source_refs:
       linear_labels:
+      - area:actuation
+      - area:agents
+      - area:authority
       - area:conformance
+      - area:estate
+      - area:findings
+      - area:gate
+      - area:install
       - area:ledger
       - area:measurement
       - area:range
@@ -176,7 +344,14 @@ areas:
     - sensing
     source_refs:
       linear_labels:
+      - area:actuation
+      - area:agents
+      - area:authority
       - area:conformance
+      - area:estate
+      - area:findings
+      - area:gate
+      - area:install
       - area:ledger
       - area:measurement
       - area:range
@@ -192,8 +367,17 @@ areas:
     - translation
     source_refs:
       linear_labels:
+      - area:actuation
+      - area:agents
+      - area:authority
       - area:conformance
+      - area:estate
+      - area:findings
+      - area:gate
+      - area:install
+      - area:ledger
       - area:range
+      - area:sensing
       - area:translation
 redaction:
   deny_patterns: []

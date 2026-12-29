@@ -2,36 +2,15 @@
 type: topic-doc
 area: measurement
 visibility: public
-last_memory_sync: 2026-12-21T16:20:02.872279+00:00
+last_memory_sync: 2026-12-29T01:54:08.342631+00:00
 ---
 
 # Measurement
 
 <!-- BEGIN OPENSYMPHONY MANAGED MEMORY SYNC -->
 
-## Current model
+## Implementation history
 
-- ADA-76 contributed: PR #31
-
-## Important invariants
-
-- Preserve the behavior described in the recent captured changes unless current code and tests show it has changed.
-- Use capsule source refs to inspect the original PR or Linear issue when context is ambiguous.
-
-## Operational flow
-
-- No generated diagram requested for this sync.
-
-## Known gotchas
-
-- No area-specific gotchas were inferred from the selected memory.
-
-## Recent changes
-
-- ADA-76: Private work item
-
-## Source refs
-
-- ADA-76
+Private work item references include ADA-30, ADA-37, ADA-38, ADA-39, ADA-40, ADA-41, ADA-42, ADA-43, ADA-44, ADA-45, ADA-46, ADA-47, ADA-48, ADA-49, ADA-50, ADA-51, ADA-52, ADA-53, ADA-54, ADA-55, ADA-56, ADA-57, ADA-58, ADA-59, ADA-60, ADA-61, ADA-62, ADA-63, ADA-64, ADA-65, ADA-66, ADA-67, ADA-68, ADA-69, ADA-70, ADA-71, ADA-72, ADA-75, ADA-76, ADA-85. Related changes include PR #81, PR #78, PR #77, PR #76, PR #75, PR #74.
 
 <!-- END OPENSYMPHONY MANAGED MEMORY SYNC -->
