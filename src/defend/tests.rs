@@ -4,7 +4,10 @@ use std::{
 
 use tempfile::TempDir;
 
-use super::*;
+use super::{
+    shield::mock::{self, MockKernel, ProbeBehavior},
+    *,
+};
 use crate::cli::defend::{open, up};
 
 const KEPT: &str = "192.0.2.200";
@@ -22,6 +25,7 @@ impl Host {
         fs::write(&nft, include_str!("nft-stand-in.py")).unwrap();
         fs::set_permissions(&nft, fs::Permissions::from_mode(0o755)).unwrap();
         firewall::PROGRAM.set(nft);
+        mock::install(MockKernel::default());
         let key = dir.path().join("owner");
         let made = Command::new("ssh-keygen")
             .args(["-q", "-t", "ed25519", "-N", "", "-f"])
@@ -71,6 +75,10 @@ impl Host {
             .read(address.parse().unwrap())
             .unwrap()
             .is_some()
+    }
+
+    fn shielded(&self, name: &str) -> bool {
+        shields(&self.root).unwrap().read(name).unwrap().is_some()
     }
 }
 
@@ -259,4 +267,223 @@ fn follows_a_log_across_rotation_and_truncation() {
     assert_eq!(tail.lines().unwrap(), ["two", "three", "four"]);
     fs::write(&path, "x\n").unwrap();
     assert_eq!(tail.lines().unwrap(), ["x"]);
+}
+
+#[test]
+fn shields_copy_fail_until_lease_ends() {
+    let (host, mut defender) = Host::new();
+    let mut store = open(&host.root).unwrap();
+    let event = apply_shield(&host.root, &mut store, "CVE-2026-31431", crate::cli::now).unwrap();
+    drop(store);
+    assert!(
+        matches!(
+            &event,
+            Event::Shielded {
+                shield,
+                cve,
+                attachment: Attachment::FmodRet,
+                advice: Some(_),
+                verified,
+                ..
+            } if shield == "copy-fail-splice" && cve == "CVE-2026-31431" && *verified == true
+        ),
+        "{event:?}"
+    );
+    assert!(host.shielded("copy-fail-splice"));
+
+    let early = host.now + Duration::hours(23);
+    assert!(host.tick(&mut defender, early).is_empty());
+    assert!(host.shielded("copy-fail-splice"));
+
+    let mut defender = Defender::open(&host.root).unwrap();
+    assert!(host.tick(&mut defender, early).is_empty());
+    let events = host.tick(&mut defender, host.now + Duration::hours(25));
+    assert!(
+        matches!(&events[..], [Event::ShieldRemoved { shield, result }]
+            if shield == "copy-fail-splice" && *result == "applied"),
+        "{events:?}"
+    );
+    assert!(!host.shielded("copy-fail-splice"));
+}
+
+#[test]
+fn selects_broad_shield_on_5_15_and_lsm_when_bpf_is_active() {
+    let (host, _defender) = Host::new();
+    mock::with(|kernel| {
+        kernel.release = "5.15.0-25-generic".into();
+        kernel.active_lsms = "lockdown,capability,landlock,yama,apparmor,bpf".into();
+    });
+    let mut store = open(&host.root).unwrap();
+    let event = apply_shield(&host.root, &mut store, "CVE-2026-31431", crate::cli::now).unwrap();
+    assert!(
+        matches!(
+            &event,
+            Event::Shielded {
+                shield,
+                attachment: Attachment::Lsm,
+                advice: None,
+                verified,
+                ..
+            } if shield == "copy-fail-sockets" && *verified == true
+        ),
+        "{event:?}"
+    );
+    assert!(host.shielded("copy-fail-sockets"));
+}
+
+#[test]
+fn removes_shield_when_probe_is_not_refused() {
+    for behavior in [ProbeBehavior::SilentNoop, ProbeBehavior::Unsupported] {
+        let (host, _defender) = Host::new();
+        mock::with(|kernel| kernel.probe = behavior);
+        let mut store = open(&host.root).unwrap();
+        let error =
+            apply_shield(&host.root, &mut store, "CVE-2026-31431", crate::cli::now).unwrap_err();
+        assert!(!error.to_string().is_empty());
+        assert!(!host.shielded("copy-fail-splice"));
+        mock::with(|kernel| assert!(kernel.pins.is_empty()));
+    }
+}
+
+#[test]
+fn undo_removes_active_shield_even_during_pause() {
+    let (host, mut defender) = Host::new();
+    let mut store = open(&host.root).unwrap();
+    let event = apply_shield(&host.root, &mut store, "CVE-2026-31431", crate::cli::now).unwrap();
+    assert!(matches!(event, Event::Shielded { .. }));
+    assert!(host.shielded("copy-fail-splice"));
+
+    store
+        .restrict(
+            "r-pause",
+            json!({"pause_switch": true}),
+            "component:local-owner-cli",
+            crate::cli::now(),
+        )
+        .unwrap();
+    let end = undo_shield(
+        &host.root,
+        &mut store,
+        "CVE-2026-31431",
+        "person:owner",
+        crate::cli::now(),
+    )
+    .unwrap();
+    assert_eq!(end.value()["result"], "applied");
+    assert_eq!(end.value()["verified"], true);
+    assert!(!host.shielded("copy-fail-splice"));
+    assert!(
+        undo_shield(
+            &host.root,
+            &mut store,
+            "CVE-2026-31431",
+            "person:owner",
+            crate::cli::now()
+        )
+        .is_err()
+    );
+    drop(store);
+    assert!(
+        host.tick(&mut defender, host.now + Duration::hours(25))
+            .is_empty()
+    );
+}
+
+#[test]
+fn recovers_a_shield_that_was_not_recorded() {
+    let (host, _defender) = Host::new();
+    mock::with(|kernel| kernel.fail_after_pin = true);
+    let mut store = open(&host.root).unwrap();
+    assert!(apply_shield(&host.root, &mut store, "CVE-2026-31431", crate::cli::now).is_err());
+    drop(store);
+    assert!(host.shielded("copy-fail-splice"));
+
+    let mut defender = Defender::open(&host.root).unwrap();
+    assert!(host.tick(&mut defender, host.now).is_empty());
+    let events = host.tick(&mut defender, host.now + Duration::hours(25));
+    assert!(
+        matches!(&events[..], [Event::ShieldRemoved { shield, result }]
+            if shield == "copy-fail-splice" && *result == "applied"),
+        "{events:?}"
+    );
+    assert!(!host.shielded("copy-fail-splice"));
+}
+
+#[test]
+fn reapplies_active_shield_after_reboot_and_expires_stale_one() {
+    let (host, _defender) = Host::new();
+    let mut store = open(&host.root).unwrap();
+    let event = apply_shield(&host.root, &mut store, "CVE-2026-31431", crate::cli::now).unwrap();
+    drop(store);
+    assert!(matches!(event, Event::Shielded { .. }));
+
+    // Simulate reboot: bpffs pins vanish and boot_id changes.
+    mock::with(|kernel| {
+        kernel.boot_id = "boot-2".into();
+        kernel.pins.clear();
+    });
+    assert!(!host.shielded("copy-fail-splice"));
+
+    let mut defender = Defender::open(&host.root).unwrap();
+    let events = host.tick(&mut defender, host.now + Duration::hours(1));
+    assert!(
+        matches!(&events[..], [Event::ShieldReapplied { shield, .. }] if shield == "copy-fail-splice"),
+        "{events:?}"
+    );
+    assert!(host.shielded("copy-fail-splice"));
+
+    // Simulate a second reboot after the lease has already expired.
+    mock::with(|kernel| {
+        kernel.boot_id = "boot-3".into();
+        kernel.pins.clear();
+    });
+    let mut defender = Defender::open(&host.root).unwrap();
+    let events = host.tick(&mut defender, host.now + Duration::hours(25));
+    assert!(
+        matches!(&events[..], [Event::ShieldRemoved { shield, result }]
+            if shield == "copy-fail-splice" && *result == "left"),
+        "{events:?}"
+    );
+    assert!(!host.shielded("copy-fail-splice"));
+}
+
+#[test]
+fn a_pause_stops_new_shields_and_rejects_unreviewed_ones() {
+    let (host, _defender) = Host::new();
+    let mut store = open(&host.root).unwrap();
+    assert!(apply_shield(&host.root, &mut store, "CVE-1999-9999", crate::cli::now).is_err());
+
+    store
+        .restrict(
+            "r-pause",
+            json!({"pause_switch": true}),
+            "component:local-owner-cli",
+            crate::cli::now(),
+        )
+        .unwrap();
+    let event = apply_shield(&host.root, &mut store, "CVE-2026-31431", crate::cli::now).unwrap();
+    assert!(matches!(event, Event::ShieldHeld { .. }), "{event:?}");
+    assert!(!host.shielded("copy-fail-splice"));
+}
+
+#[test]
+fn shield_stops_at_hourly_limit() {
+    let (host, _defender) = Host::new();
+    let mut store = open(&host.root).unwrap();
+    for _ in 0..10 {
+        let event =
+            apply_shield(&host.root, &mut store, "CVE-2026-31431", crate::cli::now).unwrap();
+        assert!(matches!(event, Event::Shielded { .. }), "{event:?}");
+        undo_shield(
+            &host.root,
+            &mut store,
+            "CVE-2026-31431",
+            "person:owner",
+            crate::cli::now(),
+        )
+        .unwrap();
+    }
+    let event = apply_shield(&host.root, &mut store, "CVE-2026-31431", crate::cli::now).unwrap();
+    assert!(matches!(event, Event::ShieldHeld { .. }), "{event:?}");
+    assert!(!host.shielded("copy-fail-splice"));
 }

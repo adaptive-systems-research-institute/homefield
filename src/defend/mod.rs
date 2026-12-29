@@ -1,10 +1,12 @@
-//! Defend one Linux host. The SSH log is the sensor, a fixed rule raises the
-//! finding, the gate decides, and nftables carries the decision out.
+//! Defend one Linux host. The SSH log is the sensor for intruder blocking and
+//! reviewed eBPF shields protect against known kernel vulnerabilities. The gate
+//! decides every action, and nftables or eBPF carries the decision out.
 //!
 //! No model takes part in this path.
 
 mod firewall;
 mod local;
+pub(crate) mod shield;
 mod ssh_log;
 #[cfg(test)]
 mod tests;
@@ -16,17 +18,24 @@ use std::{
     net::IpAddr,
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
+    time::SystemTime,
 };
 
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::{
     actuation::{
-        adapters::address::{AddressEstate, AddressRules, BLOCK, Block, RuleUpdate},
+        adapters::{
+            address::{self, AddressEstate, AddressRules, BLOCK, Block, RuleUpdate},
+            shield::{
+                self as shield_adapter, Attachment, Shield, ShieldControl, ShieldEstate,
+                ShieldUpdate, all_shield_ids, find_shield, select_for_target,
+            },
+        },
         dispatch::{Dispatch, ExecutionFacts, Profile, Request},
-        leases::EarlyEnd,
+        leases::{EarlyEnd, ExpiryUndo, LeaseTarget, UndoAttempt},
     },
     authority::{
         broker::LocalIssuer,
@@ -43,12 +52,17 @@ use crate::{
 };
 
 use firewall::Firewall;
+use shield::KernelShields;
 use ssh_log::Failures;
 
 pub(crate) const SERVICE: &str = "service:ssh";
+pub(crate) const HOST: &str = "host:local";
 const SOURCE: &str = "source:ssh-log";
+const SHIELD_SOURCE: &str = "source:kernel-version";
 const CLASS: &str = "auth.bruteforce";
+const SHIELD_CLASS: &str = "kernel.vulnerability";
 const RULE: &str = "rule:ssh-failed-logins";
+const SHIELD_RULE: &str = "rule:kernel-cve";
 const AGENT: &str = "agent:host-defender";
 const SETTINGS: &str = "defend.json";
 
@@ -97,8 +111,10 @@ impl Settings {
             })
         };
         let mut assets = vec![
+            asset(HOST, "server", 1),
             asset(SERVICE, "service", 3),
             asset(SOURCE, "source", 1),
+            asset(SHIELD_SOURCE, "source", 1),
             asset("source:local-inventory", "source", 1),
         ];
         // Blocking one of the host's own addresses would cut off its services.
@@ -139,6 +155,19 @@ pub(crate) fn request(
     json!({
         "kind": "action_request", "spec": "adf/0.1", "action_type": action,
         "target": format!("ip_address:{address}"), "arguments": {"where": SERVICE},
+        "findings": findings, "requested_by": AGENT, "requested": timestamp(now),
+    })
+}
+
+pub(crate) fn shield_request(
+    action: &str,
+    shield: &str,
+    findings: &[&str],
+    now: DateTime<Utc>,
+) -> Value {
+    json!({
+        "kind": "action_request", "spec": "adf/0.1", "action_type": action,
+        "target": HOST, "arguments": {"shield": shield},
         "findings": findings, "requested_by": AGENT, "requested": timestamp(now),
     })
 }
@@ -202,7 +231,8 @@ impl Tail {
 struct Facts<'a> {
     estate: &'a EstateStore,
     receipts: PathBuf,
-    finding: Option<&'a Document>,
+    shield_receipts: PathBuf,
+    finding: Option<(&'a Document, &'a str)>,
     rechecks: BTreeMap<String, Recheck>,
 }
 
@@ -226,9 +256,18 @@ impl ExecutionFacts for Facts<'_> {
     fn effect_snapshot(
         &self,
         target: &str,
-        _: &Value,
+        arguments: &Value,
         now: DateTime<Utc>,
     ) -> Result<Option<Snapshot>, FormatError> {
+        if target == HOST {
+            let shield = arguments["shield"]
+                .as_str()
+                .ok_or_else(|| unreadable("the shield argument is missing"))?;
+            return KernelShields::open(self.shield_receipts.clone())
+                .and_then(|mut shields| shields.observe(shield, now))
+                .map(Some)
+                .map_err(unreadable);
+        }
         let address = target
             .strip_prefix("ip_address:")
             .and_then(|address| address.parse().ok())
@@ -241,13 +280,52 @@ impl ExecutionFacts for Facts<'_> {
 
     fn finding(&self, id: &str) -> Option<(&Document, &str)> {
         self.finding
-            .filter(|finding| finding.value()["id"] == id)
-            .map(|finding| (finding, RULE))
+            .filter(|(finding, _)| finding.value()["id"] == id)
     }
 }
 
 fn unreadable(error: impl ToString) -> FormatError {
     FormatError::new(Some(Kind::Asset), "", Problem::Invalid, error.to_string())
+}
+
+struct HostLeaseTarget {
+    address: AddressEstate<Firewall>,
+    shield: ShieldEstate<KernelShields>,
+}
+
+impl LeaseTarget for HostLeaseTarget {
+    fn read(&mut self, undo: ExpiryUndo<'_>) -> io::Result<Map<String, Value>> {
+        match undo.action_type {
+            address::RELEASE => self.address.read(undo),
+            shield_adapter::REMOVE => self.shield.read(undo),
+            _ => Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "unsupported lease action type",
+            )),
+        }
+    }
+
+    fn undo_if_unchanged(&mut self, undo: ExpiryUndo<'_>) -> io::Result<UndoAttempt> {
+        match undo.action_type {
+            address::RELEASE => self.address.undo_if_unchanged(undo),
+            shield_adapter::REMOVE => self.shield.undo_if_unchanged(undo),
+            _ => Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "unsupported lease action type",
+            )),
+        }
+    }
+
+    fn observe(&mut self, undo: ExpiryUndo<'_>, now: DateTime<Utc>) -> io::Result<Snapshot> {
+        match undo.action_type {
+            address::RELEASE => self.address.observe(undo, now),
+            shield_adapter::REMOVE => self.shield.observe(undo, now),
+            _ => Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "unsupported lease action type",
+            )),
+        }
+    }
 }
 
 /// What happened in one pass, for the person watching.
@@ -272,6 +350,35 @@ pub(crate) enum Event {
         address: IpAddr,
         error: String,
     },
+    Shielded {
+        shield: String,
+        cve: String,
+        attachment: Attachment,
+        turns_off: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        advice: Option<String>,
+        until: Value,
+        verified: Value,
+    },
+    ShieldHeld {
+        shield: String,
+        outcome: Value,
+        decision: String,
+    },
+    ShieldRemoved {
+        shield: String,
+        result: Value,
+    },
+    ShieldReapplied {
+        shield: String,
+        attachment: Attachment,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        advice: Option<String>,
+    },
+    ShieldFailed {
+        shield: String,
+        error: String,
+    },
 }
 
 pub(crate) struct Defender {
@@ -281,8 +388,13 @@ pub(crate) struct Defender {
     failures: Failures,
     read: Option<DateTime<Utc>>,
     mapped: Option<DateTime<Utc>>,
-    /// A pass may have stopped between the firewall and the ledger.
+    /// A pass may have stopped between the kernel change and the ledger.
     recover: bool,
+    /// Shields vanish on reboot, so check in-force shields once on startup.
+    reapply: bool,
+    /// Last modification time of the shield receipt directory, so shields added
+    /// by another command update `next_end`.
+    shields_seen: Option<SystemTime>,
     /// When the next lease runs out. Nothing needs the store before then
     /// unless an address goes over the threshold.
     next_end: Option<DateTime<Utc>>,
@@ -298,6 +410,7 @@ impl Defender {
             )
         })?;
         firewall(root)?.prepare()?;
+        shields(root)?;
         Ok(Self {
             root: root.into(),
             failures: Failures::new(
@@ -309,13 +422,16 @@ impl Defender {
             read: None,
             mapped: None,
             recover: true,
+            reapply: true,
+            shields_seen: None,
             next_end: None,
         })
     }
 
-    /// Read new log lines, act on every address over the threshold and end
-    /// the blocks whose lease has run out. The store is open only while there
-    /// is work, so the owner's commands can run in between.
+    /// Read new log lines, act on every address over the threshold, reapply
+    /// active shields after a reboot, and end blocks and shields whose lease
+    /// has run out. The store is open only while there is work, so the owner's
+    /// commands can run in between.
     pub(crate) fn tick(
         &mut self,
         clock: impl Fn() -> DateTime<Utc>,
@@ -339,17 +455,24 @@ impl Defender {
         }
         let over = self.failures.over(now);
         let ending = self.next_end.is_some_and(|end| end <= now);
-        if over.is_empty() && !ending && !self.recover {
+        let shields_mtime = fs::metadata(shield_receipts(&self.root))
+            .ok()
+            .and_then(|meta| meta.modified().ok());
+        let shields_changed = shields_mtime != self.shields_seen;
+        if over.is_empty() && !ending && !self.recover && !self.reapply && !shields_changed {
             return Ok(Vec::new());
         }
         let mut store = open()?;
         if std::mem::take(&mut self.recover)
-            && let Err(error) = self.reconcile(&mut store, &estate)
+            && let Err(error) = reconcile_all(&self.root, &self.settings, &mut store, &estate)
         {
             self.recover = true;
             return Err(error);
         }
         let mut events = self.release(&mut store, now)?;
+        if std::mem::take(&mut self.reapply) {
+            events.extend(self.reapply_shields(&mut store)?);
+        }
         for address in over {
             // Each decision needs the time after the evidence before it. The
             // gate treats a count with later evidence as unreadable.
@@ -369,60 +492,19 @@ impl Defender {
             // One burst gets one answer. Further failures start a new count.
             self.failures.clear(address);
         }
+        self.shields_seen = fs::metadata(shield_receipts(&self.root))
+            .ok()
+            .and_then(|meta| meta.modified().ok());
         self.next_end = None;
         for block in in_force(&mut store)? {
             let end = store.lease_status(&block.decision)?.lease_until;
             self.next_end = [self.next_end, end].into_iter().flatten().min();
         }
+        for active in shields_in_force(&mut store)? {
+            let end = store.lease_status(&active.decision)?.lease_until;
+            self.next_end = [self.next_end, end].into_iter().flatten().min();
+        }
         Ok(events)
-    }
-
-    /// Record a block that reached the firewall before its evidence was
-    /// written. Without this it would have no lease and never end.
-    fn reconcile(&self, store: &mut AuthorityStore, estate: &EstateStore) -> io::Result<()> {
-        let finished: BTreeSet<String> = store
-            .records()
-            .iter()
-            .map(Document::value)
-            .filter(|record| record["event"] == "carried_out")
-            .filter_map(|record| record["decision"].as_str().map(Into::into))
-            .collect();
-        let mut unfinished = Vec::new();
-        for record in store.records() {
-            let decision = &record.value()["document"];
-            if record.value()["event"] == "decided"
-                && decision["outcome"] == "allow"
-                && decision["action_type"] == BLOCK
-                && decision["shadow"] == false
-            {
-                let allow = document_hash(decision).map_err(invalid)?;
-                if !finished.contains(&allow)
-                    && let Ok(address) = address_text(&decision["target"]).parse()
-                {
-                    let resolved = decision["computed"]["target"].as_str().map(Into::into);
-                    unfinished.push((allow, address, resolved));
-                }
-            }
-        }
-        let settings = sha256(&serde_json::to_vec(&self.settings)?);
-        let facts = Facts {
-            estate,
-            receipts: receipts(&self.root),
-            finding: None,
-            rechecks: BTreeMap::new(),
-        };
-        for (allow, address, resolved) in unfinished {
-            let issuer = self.issuer(store, address, resolved)?;
-            Dispatch {
-                profile: Profile::Hold,
-                schema: &fact_schema().map_err(invalid)?,
-                facts: &facts,
-                attribution: &attribution(&settings),
-            }
-            .reconcile::<_, Block>(store, &issuer, &allow)
-            .map_err(io::Error::other)?;
-        }
-        Ok(())
     }
 
     fn issuer(
@@ -431,15 +513,7 @@ impl Defender {
         address: IpAddr,
         resolved: Option<String>,
     ) -> io::Result<LocalIssuer<AddressEstate<Firewall>>> {
-        Ok(LocalIssuer::new(
-            store.estate_key().clone(),
-            AddressEstate::new(
-                SERVICE.into(),
-                BTreeMap::from([(address, resolved)]),
-                firewall(&self.root)?,
-            ),
-            crate::cli::now,
-        ))
+        address_issuer(&self.root, store, address, resolved)
     }
 
     fn release(&self, store: &mut AuthorityStore, now: DateTime<Utc>) -> io::Result<Vec<Event>> {
@@ -447,7 +521,10 @@ impl Defender {
             .into_iter()
             .map(|block| (block.address, block.resolved))
             .collect();
-        let mut target = AddressEstate::new(SERVICE.into(), bindings, firewall(&self.root)?);
+        let mut target = HostLeaseTarget {
+            address: AddressEstate::new(SERVICE.into(), bindings, firewall(&self.root)?),
+            shield: ShieldEstate::new(HOST.into(), all_shield_ids(), shields(&self.root)?),
+        };
         let ends = store
             .reconcile_leases(&mut target, &fact_schema().map_err(invalid)?, now)?
             .ends;
@@ -456,10 +533,40 @@ impl Defender {
             let end = end.value();
             let decision = end["decision"].as_str().unwrap_or_default();
             let (decision, _) = store.ledger().dispatch_documents(decision)?;
-            events.push(Event::Released {
-                address: address_text(&decision["target"]).into(),
-                result: end["result"].clone(),
-            });
+            if decision["action_type"] == shield_adapter::LOAD {
+                let shield = shield_name(decision["arguments"]["shield"].as_str().unwrap_or(""));
+                events.push(Event::ShieldRemoved {
+                    shield,
+                    result: end["result"].clone(),
+                });
+            } else {
+                events.push(Event::Released {
+                    address: address_text(&decision["target"]).into(),
+                    result: end["result"].clone(),
+                });
+            }
+        }
+        Ok(events)
+    }
+
+    /// Reapply any in-force shields whose pinned BPF links vanished on reboot.
+    fn reapply_shields(&self, store: &mut AuthorityStore) -> io::Result<Vec<Event>> {
+        let mut backend = shields(&self.root)?;
+        let mut events = Vec::new();
+        for active in shields_in_force(store)? {
+            let name = shield_name(&active.shield);
+            match backend.reapply_after_reboot(&active.shield, &active.decision) {
+                Ok(Some(attachment)) => events.push(Event::ShieldReapplied {
+                    shield: name,
+                    attachment,
+                    advice: attachment.advice().map(Into::into),
+                }),
+                Ok(None) => {}
+                Err(error) => events.push(Event::ShieldFailed {
+                    shield: name,
+                    error: error.to_string(),
+                }),
+            }
         }
         Ok(events)
     }
@@ -491,7 +598,8 @@ impl Defender {
         let facts = Facts {
             estate,
             receipts: receipts(&self.root),
-            finding: Some(&finding),
+            shield_receipts: shield_receipts(&self.root),
+            finding: Some((&finding, RULE)),
             rechecks: BTreeMap::from([(
                 id.clone(),
                 if self.failures.holds(address, now) {
@@ -555,6 +663,185 @@ impl Defender {
     }
 }
 
+/// Record any block or shield that reached the kernel before its evidence was
+/// written. Without this it would have no lease and never end.
+fn reconcile_all(
+    root: &Path,
+    settings: &Settings,
+    store: &mut AuthorityStore,
+    estate: &EstateStore,
+) -> io::Result<()> {
+    let finished: BTreeSet<String> = store
+        .records()
+        .iter()
+        .map(Document::value)
+        .filter(|record| record["event"] == "carried_out")
+        .filter_map(|record| record["decision"].as_str().map(Into::into))
+        .collect();
+    let mut unfinished_blocks = Vec::new();
+    let mut unfinished_shields = Vec::new();
+    for record in store.records() {
+        let decision = &record.value()["document"];
+        if record.value()["event"] != "decided"
+            || decision["outcome"] != "allow"
+            || decision["shadow"] != false
+        {
+            continue;
+        }
+        let allow = document_hash(decision).map_err(invalid)?;
+        if finished.contains(&allow) {
+            continue;
+        }
+        if decision["action_type"] == BLOCK
+            && let Ok(address) = address_text(&decision["target"]).parse()
+        {
+            let resolved = decision["computed"]["target"].as_str().map(Into::into);
+            unfinished_blocks.push((allow, address, resolved));
+        } else if decision["action_type"] == shield_adapter::LOAD
+            && decision["target"] == HOST
+            && decision["arguments"]["shield"].is_string()
+        {
+            unfinished_shields.push(allow);
+        }
+    }
+    let settings_digest = sha256(&serde_json::to_vec(settings)?);
+    let schema = fact_schema().map_err(invalid)?;
+    let facts = Facts {
+        estate,
+        receipts: receipts(root),
+        shield_receipts: shield_receipts(root),
+        finding: None,
+        rechecks: BTreeMap::new(),
+    };
+    for (allow, address, resolved) in unfinished_blocks {
+        let issuer = address_issuer(root, store, address, resolved)?;
+        Dispatch {
+            profile: Profile::Hold,
+            schema: &schema,
+            facts: &facts,
+            attribution: &attribution(&settings_digest),
+        }
+        .reconcile::<_, Block>(store, &issuer, &allow)
+        .map_err(io::Error::other)?;
+    }
+    for allow in unfinished_shields {
+        let issuer = shield_issuer(root, store)?;
+        Dispatch {
+            profile: Profile::Hold,
+            schema: &schema,
+            facts: &facts,
+            attribution: &attribution(&settings_digest),
+        }
+        .reconcile::<_, Shield>(store, &issuer, &allow)
+        .map_err(io::Error::other)?;
+    }
+    Ok(())
+}
+
+/// Propose, gate-check, load, and probe one reviewed kernel shield on this host.
+pub(crate) fn apply_shield(
+    root: &Path,
+    store: &mut AuthorityStore,
+    selector: &str,
+    clock: impl Fn() -> DateTime<Utc>,
+) -> io::Result<Event> {
+    let entry = select_for_target(selector, KernelShields::kernel_version())
+        .ok_or_else(|| invalid(format!("no reviewed shield matches {selector}")))?;
+    let settings = Settings::read(root)?;
+    let now = clock();
+    let estate = EstateStore::open(root.join("estate"))?;
+    estate.import(&settings.inventory(now)?.to_string())?;
+    reconcile_all(root, &settings, store, &estate)?;
+    if shields(root)?.read(entry.id)?.is_some() {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            format!("shield {} is already active", entry.name),
+        ));
+    }
+    let kernel_release = KernelShields::kernel_release().unwrap_or_else(|_| "unknown".into());
+    let now = clock();
+    let evidence = json!({
+        "rule": SHIELD_RULE, "cve": entry.cve, "shield": entry.id,
+        "kernel": kernel_release, "observed": timestamp(now),
+    });
+    let evidence = sha256(evidence.to_string().as_bytes());
+    let id = format!("f-cve-{}", &evidence[7..23]);
+    let finding = Document::from_value(
+        json!({
+            "kind": "finding", "spec": "adf/0.1", "id": id, "class": SHIELD_CLASS,
+            "subject": HOST, "assets": [HOST],
+            "property": null, "produced_by": SHIELD_RULE, "sources": [SHIELD_SOURCE],
+            "observed": timestamp(now), "evidence_ref": evidence,
+        }),
+        Kind::Finding,
+    )
+    .map_err(invalid)?;
+    Findings::open(root, false)?.submit(&finding, SHIELD_RULE)?;
+    let facts = Facts {
+        estate: &estate,
+        receipts: receipts(root),
+        shield_receipts: shield_receipts(root),
+        finding: Some((&finding, SHIELD_RULE)),
+        rechecks: BTreeMap::from([(id.clone(), Recheck::Holds)]),
+    };
+    let schema = fact_schema().map_err(invalid)?;
+    let settings_digest = sha256(&serde_json::to_vec(&settings)?);
+    let attribution = attribution(&settings_digest);
+    // Read the clock again so the decision timestamp is never behind prior evidence.
+    let now = clock();
+    let req = shield_request(shield_adapter::LOAD, entry.id, &[&id], now);
+    let snapshot = facts.snapshot(now).map_err(invalid)?;
+    let record = store.decide(
+        &schema,
+        PolicyRequest {
+            now,
+            request: RequestInput::Decoded(&req),
+            runtime: facts.runtime(now),
+            asking: None,
+        },
+        &attribution,
+        || Ok(snapshot.as_ref()),
+        |id| facts.finding(id),
+    )?;
+    let decision = &record.value()["document"];
+    let allow = document_hash(decision).map_err(invalid)?;
+    if decision["outcome"] != "allow" {
+        return Ok(Event::ShieldHeld {
+            shield: entry.name.into(),
+            outcome: decision["outcome"].clone(),
+            decision: allow,
+        });
+    }
+    let attachment = KernelShields::attachment();
+    let issuer = shield_issuer(root, store)?;
+    let done = Dispatch {
+        profile: Profile::Hold,
+        schema: &schema,
+        facts: &facts,
+        attribution: &attribution,
+    }
+    .execute(
+        store,
+        &issuer,
+        Request {
+            allow: &allow,
+            target: HOST,
+            undo_of: None,
+        },
+        &mut Shield,
+    )
+    .map_err(io::Error::other)?;
+    Ok(Event::Shielded {
+        shield: entry.name.into(),
+        cve: entry.cve.into(),
+        attachment,
+        turns_off: entry.turns_off.into(),
+        advice: attachment.advice().map(Into::into),
+        until: done.value()["lease_until"].clone(),
+        verified: done.value()["verified"].clone(),
+    })
+}
+
 /// End a block before its lease, on the word of the person at this host. The
 /// person ends it, so no decision is involved and a pause does not stop them.
 pub(crate) fn undo(
@@ -590,6 +877,76 @@ pub(crate) fn undo(
     )
 }
 
+/// Remove an active kernel shield before its lease ends, on the word of the
+/// person at this host.
+pub(crate) fn undo_shield(
+    root: &Path,
+    store: &mut AuthorityStore,
+    selector: &str,
+    person: &str,
+    now: DateTime<Utc>,
+) -> io::Result<Document> {
+    let normalized = selector.trim().to_ascii_lowercase();
+    let ShieldInForce { decision, shield } = shields_in_force(store)?
+        .into_iter()
+        .find(|active| {
+            let matches_exact =
+                active.shield == selector || shield_name(&active.shield) == selector;
+            let matches_cve = find_shield(&active.shield).is_some_and(|entry| {
+                entry.cve.eq_ignore_ascii_case(&normalized) || normalized == "copy-fail"
+            });
+            matches_exact || matches_cve
+        })
+        .ok_or_else(|| invalid(format!("Homefield has no shield in force for {selector}")))?;
+    let mut backend = shields(root)?;
+    if let ShieldUpdate::Mismatch(current) = backend.remove(&shield, &decision)? {
+        return Err(invalid(match current {
+            Some(_) => "another shield owns this hook, so Homefield left it alone",
+            None => "the shield is already gone, and its record ends with the lease",
+        }));
+    }
+    let observed = backend.observe(&shield, now)?;
+    store.record_early_end(
+        &decision,
+        UndoBy::Person(person),
+        &fact_schema().map_err(invalid)?,
+        EarlyEnd {
+            result: ResultKind::Applied,
+            executed_at: now,
+            recorded_at: now,
+            observed: Some(&observed),
+        },
+    )
+}
+
+fn address_issuer(
+    root: &Path,
+    store: &AuthorityStore,
+    address: IpAddr,
+    resolved: Option<String>,
+) -> io::Result<LocalIssuer<AddressEstate<Firewall>>> {
+    Ok(LocalIssuer::new(
+        store.estate_key().clone(),
+        AddressEstate::new(
+            SERVICE.into(),
+            BTreeMap::from([(address, resolved)]),
+            firewall(root)?,
+        ),
+        crate::cli::now,
+    ))
+}
+
+fn shield_issuer(
+    root: &Path,
+    store: &AuthorityStore,
+) -> io::Result<LocalIssuer<ShieldEstate<KernelShields>>> {
+    Ok(LocalIssuer::new(
+        store.estate_key().clone(),
+        ShieldEstate::new(HOST.into(), all_shield_ids(), shields(root)?),
+        crate::cli::now,
+    ))
+}
+
 fn attribution(settings_digest: &str) -> Attribution<'_> {
     Attribution {
         agent: AGENT,
@@ -606,6 +963,11 @@ struct InForce {
     address: IpAddr,
     /// The mapped asset that the gate found behind the address.
     resolved: Option<String>,
+}
+
+struct ShieldInForce {
+    decision: String,
+    shield: String,
 }
 
 /// Blocks carried out and not yet ended, with the decision behind each.
@@ -640,6 +1002,36 @@ fn in_force(store: &mut AuthorityStore) -> io::Result<Vec<InForce>> {
     Ok(blocks)
 }
 
+/// Shields carried out and not yet ended, with the decision behind each.
+fn shields_in_force(store: &mut AuthorityStore) -> io::Result<Vec<ShieldInForce>> {
+    let carried_out: Vec<String> = store
+        .records()
+        .iter()
+        .map(Document::value)
+        .filter(|record| record["event"] == "carried_out")
+        .filter_map(|record| record["decision"].as_str())
+        .filter(|decision| {
+            store
+                .lease_status(decision)
+                .is_ok_and(|status| status.in_force)
+        })
+        .map(Into::into)
+        .collect();
+    let mut active = Vec::new();
+    for decision in carried_out {
+        let (document, _) = store.ledger().dispatch_documents(&decision)?;
+        if document["action_type"] == shield_adapter::LOAD
+            && let Some(shield) = document["arguments"]["shield"].as_str()
+        {
+            active.push(ShieldInForce {
+                decision,
+                shield: shield.into(),
+            });
+        }
+    }
+    Ok(active)
+}
+
 fn address_text(target: &Value) -> &str {
     target
         .as_str()
@@ -647,12 +1039,24 @@ fn address_text(target: &Value) -> &str {
         .unwrap_or_default()
 }
 
+fn shield_name(id: &str) -> String {
+    id.strip_prefix("shield:").unwrap_or(id).into()
+}
+
 fn receipts(root: &Path) -> PathBuf {
     root.join("firewall")
 }
 
+fn shield_receipts(root: &Path) -> PathBuf {
+    root.join("shields")
+}
+
 fn firewall(root: &Path) -> io::Result<Firewall> {
     Firewall::open(receipts(root))
+}
+
+fn shields(root: &Path) -> io::Result<KernelShields> {
+    KernelShields::open(shield_receipts(root))
 }
 
 fn invalid(error: impl ToString) -> io::Error {

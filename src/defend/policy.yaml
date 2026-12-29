@@ -75,3 +75,79 @@
   on_adf_failure: hold
   replaces: null
   signatures: []
+- kind: finding_class
+  spec: adf/0.1
+  id: kernel.vulnerability
+  subject: [host]
+  producers:
+    - {id: 'rule:kernel-cve', deterministic: true}
+  replaces: null
+  signatures: []
+- kind: action_type
+  spec: adf/0.1
+  id: remove_shield
+  verb: allow
+  target: host
+  arguments: {shield: asset}
+  function: harden
+  technique: Exploit Protection
+  preconditions: []
+  effect: The host removes the kernel exploit shield.
+  changes_state: true
+  reversibility:
+    restore: none
+    persistence: until_undone
+    undo: null
+    undo_effort: procedure
+    undo_window: none
+    tested_on: []
+  preparation: []
+  disruption: none
+  destroys_value: false
+  no_value_for: []
+  loss_while_in_force: None.
+  residue: []
+  reach: target
+  reach_count: null
+  verification: '!resource.shielded'
+  unverifiable: null
+  lease: none
+  rate_limit: 10
+  fallback: null
+  on_adf_failure: hold
+  replaces: null
+  signatures: []
+- kind: action_type
+  spec: adf/0.1
+  id: load_shield
+  verb: deny
+  target: host
+  arguments: {shield: asset}
+  function: harden
+  technique: Exploit Protection
+  preconditions: []
+  effect: The host loads a reviewed eBPF shield that refuses the kernel operation a known vulnerability depends on.
+  changes_state: true
+  reversibility:
+    restore: exact
+    persistence: until_undone
+    undo: remove_shield
+    undo_effort: automatic
+    undo_window: none
+    tested_on: [server, workstation]
+  preparation: []
+  disruption: one
+  destroys_value: false
+  no_value_for: []
+  loss_while_in_force: The shielded kernel operation is refused until the shield is removed or its lease ends.
+  residue: [warning]
+  reach: target
+  reach_count: null
+  verification: resource.shielded
+  unverifiable: null
+  lease: 24h
+  rate_limit: 10
+  fallback: null
+  on_adf_failure: hold
+  replaces: null
+  signatures: []
