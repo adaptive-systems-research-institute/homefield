@@ -119,6 +119,17 @@ fn never_blocks_a_kept_address() {
 }
 
 #[test]
+fn never_blocks_the_host_itself() {
+    let (host, mut defender) = Host::new();
+    for address in ["127.0.0.1", "::1"] {
+        host.fail_logins(address, 5);
+        let events = host.tick(&mut defender, host.now);
+        assert!(matches!(&events[..], [Event::Held { .. }]), "{events:?}");
+        assert!(!host.blocked(address));
+    }
+}
+
+#[test]
 fn undo_lifts_only_a_block_in_force() {
     let (host, mut defender) = Host::new();
     host.fail_logins("2001:db8::4", 5);

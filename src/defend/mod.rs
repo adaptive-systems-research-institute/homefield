@@ -4,6 +4,7 @@
 //! No model takes part in this path.
 
 mod firewall;
+mod local;
 mod ssh_log;
 #[cfg(test)]
 mod tests;
@@ -80,7 +81,11 @@ impl Settings {
     }
 
     /// The host as the gate needs to see it, in the inventory format.
-    pub(crate) fn inventory(&self, now: DateTime<Utc>) -> Value {
+    pub(crate) fn inventory(&self, now: DateTime<Utc>) -> io::Result<Value> {
+        Ok(self.inventory_with(local::addresses()?, now))
+    }
+
+    fn inventory_with(&self, own: Vec<IpAddr>, now: DateTime<Utc>) -> Value {
         let now = timestamp(now);
         let asset = |id: &str, kind: &str, criticality: u8| {
             json!({
@@ -96,7 +101,9 @@ impl Settings {
             asset(SOURCE, "source", 1),
             asset("source:local-inventory", "source", 1),
         ];
-        for (index, address) in self.keep.iter().enumerate() {
+        // Blocking one of the host's own addresses would cut off its services.
+        let kept: BTreeSet<IpAddr> = self.keep.iter().copied().chain(own).collect();
+        for (index, address) in kept.iter().enumerate() {
             let id = format!("outside_address:keep-{}", index + 1);
             let mut kept = asset(&id, "outside_address", 3);
             kept["address"] = json!(address);
@@ -320,7 +327,7 @@ impl Defender {
         }
         let estate = EstateStore::open(self.root.join("estate"))?;
         if self.mapped.is_none_or(|at| now - at >= Duration::hours(1)) {
-            estate.import(&self.settings.inventory(now).to_string())?;
+            estate.import(&self.settings.inventory(now)?.to_string())?;
             self.mapped = Some(now);
         }
         let over = self.failures.over(now);

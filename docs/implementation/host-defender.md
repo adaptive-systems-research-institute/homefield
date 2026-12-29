@@ -20,7 +20,7 @@ sudo homefield undo /var/lib/homefield 192.0.2.4
 4. The defender reads the rule back from the kernel and records the result in the ledger.
 5. The block ends after 10 minutes, or earlier with `undo`.
 
-A block on a kept address needs approval, and so does every block after the 30th in an hour. The defender reports these as `held` and does nothing. It does not yet carry out a held block after an approval.
+The host's own addresses, loopback included, are always kept. A block on a kept address needs approval, and so does every block after the 30th in an hour. The defender reports these as `held` and does nothing. It does not yet carry out a held block after an approval.
 
 If the defender stops, its blocks stay in the kernel. When it starts again it records any block that it had not recorded yet, and ends those whose time is up. While it is stopped, nothing ends a block.
 

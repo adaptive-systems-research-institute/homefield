@@ -116,7 +116,7 @@ pub(crate) fn up(root: &Path, args: &[OsString]) -> CliResult<()> {
         }
     }
     let inventory = tempfile::NamedTempFile::new()?;
-    fs::write(&inventory, settings.inventory(now()).to_string())?;
+    fs::write(&inventory, settings.inventory(now())?.to_string())?;
     let policy = defend::proposals()?;
     install::install_with(root, &public_key(&key)?, inventory.path(), &policy)?;
     settings.write(root)?;
