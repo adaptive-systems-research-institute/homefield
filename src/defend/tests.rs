@@ -8,7 +8,10 @@ use super::{
     shield::mock::{self, MockKernel, ProbeBehavior},
     *,
 };
-use crate::cli::defend::{open, up};
+use crate::cli::{
+    defend::{activate, open, up},
+    install::install_with,
+};
 
 const KEPT: &str = "192.0.2.200";
 
@@ -346,6 +349,49 @@ fn setup_continues_after_a_failed_signature() {
     assert_eq!(fs::read_to_string(&decoy).unwrap(), planted);
     let user = Settings::read(&host.root).unwrap().decoy.unwrap().user;
     assert!(planted.contains(&user));
+}
+
+#[test]
+fn setup_adds_what_an_earlier_version_left_out() {
+    let host = Host::unsigned();
+    let mut settings = Settings {
+        log: host.dir.path().join("auth.log"),
+        failures: 5,
+        window_minutes: 10,
+        keep: vec![KEPT.parse().unwrap()],
+        decoy: None,
+    };
+    // The first version knew only how to block an address.
+    let earlier: Vec<Document> = proposals()
+        .unwrap()
+        .into_iter()
+        .filter(|draft| {
+            ["auth.bruteforce", "block_ip", "unblock_ip"]
+                .contains(&draft.value()["id"].as_str().unwrap())
+        })
+        .collect();
+    let mut inventory = settings.inventory(host.now - Duration::minutes(1)).unwrap();
+    inventory["assets"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|asset| !asset["id"].as_str().unwrap().contains("shield"));
+    let snapshot = host.dir.path().join("inventory.json");
+    fs::write(&snapshot, inventory.to_string()).unwrap();
+    let key = host.dir.path().join("owner");
+    assert!(install_with(&host.root, &key.with_extension("pub"), &snapshot, &earlier).unwrap());
+    settings.write(&host.root).unwrap();
+    activate(&host.root, &key).unwrap();
+    let active = |kind, id| open(&host.root).unwrap().version(kind, id).is_some();
+    assert!(active(Kind::ActionType, "block_ip"));
+    assert!(!active(Kind::ActionType, END));
+
+    host.up().unwrap();
+    assert!(active(Kind::ActionType, END));
+    assert!(active(Kind::ActionType, "load_shield"));
+    assert!(active(Kind::FindingClass, "decoy.credential"));
+    settings = Settings::read(&host.root).unwrap();
+    assert!(settings.decoy.is_some());
+    host.up().unwrap();
 }
 
 #[test]

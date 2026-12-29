@@ -143,7 +143,10 @@ pub(crate) fn up(root: &Path, args: &[OsString]) -> CliResult<()> {
     let inventory = tempfile::NamedTempFile::new()?;
     fs::write(&inventory, settings.inventory(now())?.to_string())?;
     let policy = defend::proposals()?;
-    install::install_with(root, &public_key(&key)?, inventory.path(), &policy)?;
+    if !install::install_with(root, &public_key(&key)?, inventory.path(), &policy)? {
+        // The policy may name assets that an earlier version did not record.
+        settings.refresh_inventory(&Installation::read(root)?.estate()?, now())?;
+    }
     settings.decoy = match decoy {
         Some(path) => Some(match Decoy::planted(root, &path)? {
             Some(planted) => planted,
@@ -171,7 +174,7 @@ fn public_key(key: &Path) -> CliResult<PathBuf> {
 
 /// Activate the reviewed drafts, each signed through the owner's own
 /// `ssh-keygen`. A repeated call continues where an interrupted one stopped.
-fn activate(root: &Path, key: &Path) -> CliResult<usize> {
+pub(crate) fn activate(root: &Path, key: &Path) -> CliResult<usize> {
     let installation = Installation::read(root)?;
     let mut store = installation.open_store()?;
     let schema = first_estate::fact_schema()?;

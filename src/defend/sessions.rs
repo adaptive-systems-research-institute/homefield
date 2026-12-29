@@ -275,27 +275,30 @@ fn parse_socket(line: &str) -> Option<Socket<'_>> {
     })
 }
 
-/// Add every process below these and every process of the same logins.
+/// Add every process below these and every process of the same logins. The
+/// login's scope may first appear on a process below the connection's own.
 fn with_members(mut members: BTreeSet<u32>, processes: &BTreeMap<u32, Process>) -> BTreeSet<u32> {
-    let scopes: BTreeSet<String> = members
-        .iter()
-        .filter_map(|id| processes.get(id)?.scope.clone())
-        .collect();
     loop {
-        let before = members.len();
-        for (id, process) in processes {
-            if members.contains(&process.parent)
-                || process
-                    .scope
-                    .as_ref()
-                    .is_some_and(|scope| scopes.contains(scope))
-            {
-                members.insert(*id);
-            }
-        }
-        if members.len() == before {
+        let scopes: BTreeSet<&str> = members
+            .iter()
+            .filter_map(|id| processes.get(id)?.scope.as_deref())
+            .collect();
+        let found: Vec<u32> = processes
+            .iter()
+            .filter(|(id, process)| {
+                !members.contains(id)
+                    && (members.contains(&process.parent)
+                        || process
+                            .scope
+                            .as_deref()
+                            .is_some_and(|scope| scopes.contains(scope)))
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        if found.is_empty() {
             return members;
         }
+        members.extend(found);
     }
 }
 
@@ -350,6 +353,11 @@ mod tests {
         assert_eq!(
             with_members(BTreeSet::from([20]), &processes),
             BTreeSet::from([20, 21, 22, 23])
+        );
+        // The connection's own process is outside the scopes it leads to.
+        assert_eq!(
+            with_members(BTreeSet::from([10]), &processes),
+            BTreeSet::from([10, 20, 21, 22, 23, 30, 31])
         );
         assert!(with_members(BTreeSet::new(), &processes).is_empty());
     }
