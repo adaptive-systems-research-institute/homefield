@@ -7,3 +7,4 @@ target/
 !.opensymphony/memory/
 .opensymphony/memory/*
 !.opensymphony/memory/memory.yaml
+private/
