@@ -20,6 +20,8 @@
 - [Policy translations](../tools/translators/README.md): five existing projects' policies compared with Homefield's gate
 - The [ADF specification](https://github.com/adaptive-systems-research-institute/agentic-defensive-framework)
 
+The [diagrams](diagrams/) are SVG files. After editing one, run `node scripts/render-diagrams.mjs` to export its PNGs.
+
 ## Test it
 
 - [Core qualification](implementation/core-qualification.md)
@@ -30,7 +32,6 @@
 ## Plans and research
 
 - [Roadmap](roadmap.md) and [research program](research-program.md), written on 12 December 2026 before the build
-- [Shadow review protocol](research/shadow-protocol.md), a study design that has not been run
 - [Evidence review structure](research/qualification-review.md)
 
 ## Build history

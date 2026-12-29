@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 36 1000 464" width="1000" height="464" role="img" aria-labelledby="t d">
+  <title id="t">Homefield today</title>
+  <desc id="d">An inventory file feeds the estate map. The map supplies facts to property checks and to the gate. Agents request actions through a local MCP socket. The owner signs policy and approvals. The gate records every decision in a signed ledger. Actuators and real systems are not connected yet.</desc>
+  <style>
+    .bg{fill:#ffffff} text{font-family:Inter,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;fill:#1f2328;font-size:15px}
+    .s{font-size:13px;fill:#59636e} .h{font-weight:600} .big{font-size:18px;font-weight:600}
+    .box{fill:#f6f8fa;stroke:#8c959f;stroke-width:1.25} .zone{fill:none;stroke:#8c959f;stroke-width:1.25}
+    .gate{fill:#ddf4ff;stroke:#0969da;stroke-width:2} .gt{fill:#0550ae}
+    .todo{fill:#fff8e5;stroke:#9a6700;stroke-width:1.5;stroke-dasharray:6 4} .tt{fill:#7d4e00}
+    .no{fill:#ffebe9;stroke:#cf222e;stroke-width:1.25} .ok{fill:#dafbe1;stroke:#1a7f37;stroke-width:1.25}
+    .l{fill:none;stroke:#59636e;stroke-width:1.5} .la{fill:none;stroke:#0969da;stroke-width:2} .ld{fill:none;stroke:#9a6700;stroke-width:1.5;stroke-dasharray:6 4}
+    .m{fill:#59636e} .ma{fill:#0969da} .md{fill:#9a6700}
+    @media (prefers-color-scheme:dark){
+      .bg{fill:#0d1117} text{fill:#f0f6fc} .s{fill:#9198a1} .box{fill:#151b23;stroke:#656c76} .zone{stroke:#656c76}
+      .gate{fill:#10233d;stroke:#4493f8} .gt{fill:#79c0ff} .todo{fill:#231c0c;stroke:#d29922} .tt{fill:#e3b341}
+      .no{fill:#2d1316;stroke:#f85149} .ok{fill:#0f2417;stroke:#3fb950}
+      .l{stroke:#9198a1} .la{stroke:#4493f8} .ld{stroke:#d29922} .m{fill:#9198a1} .ma{fill:#4493f8} .md{fill:#d29922}
+    }
+  </style>
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="m" d="M0 0L10 5L0 10z"/></marker><marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="ma" d="M0 0L10 5L0 10z"/></marker><marker id="ad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="md" d="M0 0L10 5L0 10z"/></marker></defs>
+  <rect class="bg" y="36" width="1000" height="464"/>
+  <rect class="zone" x="262" y="56" width="456" height="424" rx="8"/>
+  <text x="282" y="84" class="big">homefield</text>
+  <text x="382" y="84" class="s">one local program</text>
+  <rect class="box" x="20" y="120" width="160" height="70" rx="8"/>
+  <text x="100" y="150.5" class="h" text-anchor="middle">Inventory file</text>
+  <text x="100" y="169.5" class="s" text-anchor="middle">you export it</text>
+  <rect class="box" x="20" y="276" width="160" height="88" rx="8"/>
+  <text x="100" y="306" class="h" text-anchor="middle">Agents</text>
+  <text x="100" y="325" class="s" text-anchor="middle">reader and planner,</text>
+  <text x="100" y="344" class="s" text-anchor="middle">in your MCP harness</text>
+  <rect class="box" x="284" y="120" width="150" height="70" rx="8"/>
+  <text x="359" y="150.5" class="h" text-anchor="middle">Estate map</text>
+  <text x="359" y="169.5" class="s" text-anchor="middle">assets and facts</text>
+  <rect class="box" x="528" y="120" width="168" height="70" rx="8"/>
+  <text x="612" y="150.5" class="h" text-anchor="middle">Property checks</text>
+  <text x="612" y="169.5" class="s" text-anchor="middle">true, violated, unverified</text>
+  <rect class="box" x="284" y="276" width="150" height="88" rx="8"/>
+  <text x="359" y="315.5" class="h" text-anchor="middle">MCP socket</text>
+  <text x="359" y="334.5" class="s" text-anchor="middle">one role per agent</text>
+  <rect class="gate" x="528" y="260" width="168" height="120" rx="8"/>
+  <text x="612" y="306" class="h gt" text-anchor="middle">Gate</text>
+  <text x="612" y="325" class="s gt" text-anchor="middle">signed policy in Cedar</text>
+  <text x="612" y="344" class="s gt" text-anchor="middle">no model</text>
+  <rect class="box" x="528" y="412" width="168" height="52" rx="8"/>
+  <text x="612" y="443" class="h" text-anchor="middle">Signed ledger</text>
+  <rect class="box" x="800" y="120" width="180" height="70" rx="8"/>
+  <text x="890" y="150.5" class="h" text-anchor="middle">You</text>
+  <text x="890" y="169.5" class="s" text-anchor="middle">your key stays with you</text>
+  <rect class="todo" x="800" y="306" width="180" height="76" rx="8"/>
+  <text x="890" y="339.5" class="h tt" text-anchor="middle">Actuators</text>
+  <text x="890" y="358.5" class="s tt" text-anchor="middle">tested on fixtures only</text>
+  <rect class="todo" x="800" y="424" width="180" height="52" rx="8"/>
+  <text x="890" y="455" class="h tt" text-anchor="middle">Your systems</text>
+  <polyline class="l" points="180,155 284,155" marker-end="url(#a)"/>
+  <text x="221" y="147" class="s" text-anchor="middle">import</text>
+  <polyline class="l" points="434,155 528,155" marker-end="url(#a)"/>
+  <text x="481" y="147" class="s" text-anchor="middle">facts</text>
+  <polyline class="l" points="400,190 400,226 612,226 612,260" marker-end="url(#a)"/>
+  <text x="481" y="218" class="s" text-anchor="middle">facts</text>
+  <polyline class="l" points="180,306 284,306" marker-end="url(#a)"/>
+  <text x="221" y="298" class="s" text-anchor="middle">requests</text>
+  <polyline class="l" points="284,336 180,336" marker-end="url(#a)"/>
+  <text x="221" y="354" class="s" text-anchor="middle">decisions</text>
+  <polyline class="l" points="434,306 528,306" marker-end="url(#a)"/>
+  <text x="481" y="298" class="s" text-anchor="middle">requests</text>
+  <polyline class="l" points="528,336 434,336" marker-end="url(#a)"/>
+  <text x="481" y="354" class="s" text-anchor="middle">decisions</text>
+  <polyline class="l" points="696,155 800,155" marker-end="url(#a)"/>
+  <text x="759" y="147" class="s" text-anchor="middle">results</text>
+  <polyline class="la" points="890,190 890,276 696,276" marker-end="url(#aa)"/>
+  <text x="880" y="250" class="s" text-anchor="end">signed policy</text>
+  <text x="880" y="267" class="s" text-anchor="end">and approvals</text>
+  <polyline class="ld" points="696,350 800,350" marker-end="url(#ad)"/>
+  <text x="759" y="342" class="s tt" text-anchor="middle">actions</text>
+  <polyline class="ld" points="890,382 890,424" marker-end="url(#ad)"/>
+  <polyline class="l" points="612,380 612,412" marker-end="url(#a)"/>
+  <text x="602" y="401" class="s" text-anchor="end">every decision</text>
+  <line class="ld" x1="20" y1="440" x2="56" y2="440"/>
+  <text x="66" y="445" class="s">not connected to</text>
+  <text x="66" y="463" class="s">real systems yet</text>
+</svg>

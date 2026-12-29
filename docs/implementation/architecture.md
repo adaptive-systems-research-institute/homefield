@@ -36,6 +36,11 @@ Two settings change what the script fetches. `ADF_SPEC_SOURCE` names a local clo
 
 ## The shape of the system
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../diagrams/overview-dark.png">
+  <img alt="An inventory file feeds the estate map, which supplies facts to property checks and to the gate. Agents send requests through a local MCP socket. The owner signs policy and approvals. The gate records every decision in a signed ledger. Actuators and real systems are not connected yet." src="../diagrams/overview-light.png">
+</picture>
+
 Homefield is one Rust binary, `homefield`. It holds the document formats, the gate, the evidence ledger, the estate map and the property verifier, with a command line and an installer.
 
 Agents run outside the binary. Readers and planners are prompts and skills on an existing agent harness. They reach the system through the [local MCP socket](mcp.md) built into the binary with the `rmcp` crate. A reader's tool accepts schema-valid findings. A planner's tools accept action requests and return decisions. No agent holds a credential that changes the estate.
@@ -80,6 +85,11 @@ The specification's signed YAML documents are the canonical form of policy, and 
 | A lock, a protected rule, a reached rate limit, the rule for an action with nothing to end at expiry | A forbid on the levels it rules out |
 
 ### How the encoding works
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../diagrams/policy-to-cedar-dark.png">
+  <img alt="Signed documents are checked, compiled to Cedar permits and forbids, and evaluated. In the example a default permits up to A2, a grant permits up to A3 and a protected target forbids A3 and A2, so the result is A1, ask the owner." src="../diagrams/policy-to-cedar-light.png">
+</picture>
 
 1. **Allow or deny.** Cedar answers allow or deny for one request. The gate puts an autonomy level in the request context and asks about A3, A2 and A1 in turn. The first allow is the level, and three denials mean A0. A forbid overrides every permit, which is what makes a lock a ceiling.
 2. **Signatures come first.** The gate checks signatures before it compiles anything. A document with fewer valid signatures than the defaults ask for never reaches the compiled set.

@@ -8,6 +8,11 @@ The name comes from the thesis behind the specification. Attack frameworks give 
 
 There is no release yet. The installed program reads and decides. It does not change your systems.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/overview-dark.png">
+  <img alt="An inventory file feeds the estate map, which supplies facts to property checks and to the gate. Agents send requests through a local MCP socket. The owner signs policy and approvals. The gate records every decision in a signed ledger. Actuators and real systems are not connected yet." src="docs/diagrams/overview-light.png">
+</picture>
+
 | | Today |
 |---|---|
 | Works in the installed program | Import an inventory file, check properties against it, decide requests in a deterministic gate, collect signed approvals, pause, keep a signed ledger, serve agents over a local MCP socket |

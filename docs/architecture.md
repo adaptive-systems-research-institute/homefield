@@ -16,11 +16,23 @@ A property check or reader reports a finding. For example, a registered rule obs
 
 ## Decision and execution
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="diagrams/gate-decision-dark.png">
+  <img alt="The gate reads policy, validates the request, checks the pause switch, reads facts and checks preconditions. A failure refuses and a pause only advises. Cedar is then asked for A3, A2 and A1 in turn. A3 or A2 allows, A1 asks the owner and no level advises. A signed approval sends the request through the path again." src="diagrams/gate-decision-light.png">
+</picture>
+
 Before reading a request on either pass, the gate reads the catalog, defaults with locks and signer list. If any read fails, it refuses with `policy_unreadable` and null digests. Otherwise it validates the request against the catalog, requiring every declared argument and no others, before reading the pause switch. A valid paused request gets A0 advice without computed values. Otherwise the gate resolves the target and asset arguments, computes strength from counted findings and sensing rechecks, grades reach, reversibility and regret, validates facts and checks preconditions. False or unreadable preconditions refuse the request. Unknown reach excludes every grant.
 
 For a grant, the gate counts a signature toward the threshold in defaults only if the grant names the signer and the key may sign rules. Rust compiles verified documents to a strict Cedar schema and policy set. The gate also enforces active restrictions. Permits cover their level and those below. For a state-changing type, a missing lease or declared restore of none excludes A2 alone. The gate queries A3, A2 and A1 in descending order. An errored forbid applies, a failed permit is absent and an unidentifiable error refuses the request. Candidate changes must pass Appendix C against the resulting policy.
 
 Each decision has a unique ID inside its hash. The ledger signs a `decided` event containing the whole decision. The decision repeats the action type, target, arguments, finding IDs and requester. The request hash binds the first four. The gate validates the requester's time and records its own. Timely approvals for the asking decision trigger another pass with current policy and facts. At A1 or above, enough eligible approvals for the current band produce a one-use A1 allow naming the approval hashes. Otherwise the gate applies ordinary step 8. A new A1 request has its own deadline and requires fresh answers.
+
+After an allow, the action follows a path of its own.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="diagrams/action-lifecycle-dark.png">
+  <img alt="An allow is rechecked, spent once, carried out by one adapter and verified. When the lease expires, an unchanged target is undone, a changed target is left alone and an unreadable target is reported." src="diagrams/action-lifecycle-light.png">
+</picture>
 
 The broker credential expires by the allow's validity boundary. The lease starts at execution. If the undo window is shorter than the band's approval deadline, the owner gets the prompt at execution. Lease expiry runs under the original decision even during pause, without a new approval or count.
 
