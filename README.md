@@ -6,11 +6,11 @@ The name comes from the thesis behind the specification. Attack frameworks give 
 
 ## Status
 
-There is no release yet. The installed program reads and decides. On Linux, the [host defender](docs/implementation/host-defender.md) also acts: it blocks addresses that guess SSH passwords, removes an intruder who tries a decoy login, and can load a kernel shield against a known exploit. Nothing else changes your systems, and the picture below leaves the defender out.
+There is no release yet. The installed program reads and decides. On Linux, the [host defender](docs/implementation/host-defender.md) also acts: it blocks addresses that guess SSH passwords, removes an intruder who tries a decoy login, and can load a kernel shield against a known exploit. Nothing else changes your systems.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/overview-dark.png">
-  <img alt="An inventory file feeds the estate map, which supplies facts to property checks and to the gate. Agents send requests through a local MCP socket. The owner signs policy and approvals. The gate records every decision in a signed ledger. Actuators and real systems are not connected yet." src="docs/diagrams/overview-light.png">
+  <img alt="An inventory file feeds the estate map, which supplies facts to property checks and to the gate. Agents send requests through a local MCP socket. The host defender follows the SSH log of one Linux host and sends requests too. The owner signs policy and approvals. The gate records every decision in a signed ledger. Allowed actions reach that one Linux host. Actuators for other systems are tested on fixtures only." src="docs/diagrams/overview-light.png">
 </picture>
 
 | | Today |
@@ -32,12 +32,21 @@ homefield --help
 
 Then follow the [first run](docs/implementation/first-run.md). From a checkout of this repository, it installs Homefield on a sample inventory with a throwaway key, finds a management service exposed to the internet, records a decision and verifies the ledger. It needs OpenSSH, and `jq` for the approval step.
 
+To defend a Linux host, run these as root. The first command shows the starting policy, asks once and signs it with your SSH key. The second follows the SSH log and acts.
+
+```sh
+sudo homefield up /var/lib/homefield --key ~/.ssh/id_ed25519
+sudo homefield defend /var/lib/homefield
+```
+
 ## Documentation
 
 | Document | What it holds |
 |---|---|
 | [What works today](docs/status.md) | What the program does, what is tested only on the range, what is missing |
 | [First run](docs/implementation/first-run.md) | Install, sign the first policy, check, decide, approve, pause and verify |
+| [Host defender](docs/implementation/host-defender.md) | Block password guessing, remove an intruder and shield a kernel on one Linux host |
+| [Threat graph](docs/implementation/threat-graph.md) | Look up which vulnerabilities are being exploited |
 | [Command reference](docs/cli.md) | Every command, grouped by task |
 | [Optional features](docs/features.md) | The twelve Cargo features, `l1` to `l12` |
 | [Agents over MCP](docs/implementation/mcp.md) | The local socket, reader and planner roles, and the tools each gets |

@@ -4,15 +4,17 @@ The [design](implementation/architecture.md) specifies the binary and Cedar enco
 
 ## One request
 
-A property check or reader reports a finding. For example, a registered rule observes repeated login failures. A planner asks to block the source. The gate resolves the address against the estate snapshot. In the pinned case it finds a partner gateway and a dependent billing service. That gives a reach of two and a highest criticality of two. The mechanical finding and moderate regret give A2. A protection for the partner caps the decision at A1. The owner has 30 minutes to respond. The same request in shadow mode records that decision and calls no adapter.
+A property check or reader reports a finding. For example, a registered rule observes repeated login failures. An agent asks to block the source. The gate resolves the address against the estate snapshot. In the pinned case it finds a partner gateway and a dependent billing service. That gives a reach of two and a highest criticality of two. The mechanical finding and moderate regret give A2. A protection for the partner caps the decision at A1. The owner has 30 minutes to respond. The same request in shadow mode records that decision and calls no adapter.
+
+The [host defender](implementation/host-defender.md) runs this path from end to end on one Linux host. Its own rules raise the finding and make the request, so no agent is needed.
 
 | Boundary | Responsibility | Code |
 |---|---|---|
 | Knowledge | Store dated assets, dependencies, identity and telemetry lineage. Keep signed policy revisions, findings, tasks and immutable evidence accessible by typed ID. | [`estate`](../src/estate/), [`ledger`](../src/ledger/), [`authority`](../src/authority/) |
-| Sensing | Collect with read credentials. Recompute derived facts, schedule scoped checks and verify effects independently. | [`sensing`](../src/sensing/), [`properties`](../src/properties/) |
+| Sensing | Collect with read credentials. Recompute derived facts, schedule scoped checks and verify effects independently. | [`sensing`](../src/sensing/), [`properties`](../src/properties/), [`defend`](../src/defend/) for the SSH log |
 | Reasoning | Separate readers of raw material from planners of typed actions. Route their tools through role-bound local MCP sessions. | [`mcp`](../src/mcp/), [`agents`](../agents/) |
 | Authority | Validate signed inputs, compute facts, evaluate both passes and manage stops, limits, approvals and single-use claims. | [`gate`](../src/gate/), [`authority`](../src/authority/), [`catalog`](../src/catalog/), [`formats`](../src/formats/) |
-| Actuation | Bind a short-lived credential to one adapter call. Track the result, lease, undo window, stop behavior and verified state. | [`actuation`](../src/actuation/), [`harden`](../src/harden/) |
+| Actuation | Bind a short-lived credential to one adapter call. Track the result, lease, undo window, stop behavior and verified state. | [`actuation`](../src/actuation/), [`harden`](../src/harden/), [`defend`](../src/defend/) for nftables, SSH sessions and kernel shields |
 
 ## Decision and execution
 
@@ -27,7 +29,7 @@ For a grant, the gate counts a signature toward the threshold in defaults only i
 
 Each decision has a unique ID inside its hash. The ledger signs a `decided` event containing the whole decision. The decision repeats the action type, target, arguments, finding IDs and requester. The request hash binds the first four. The gate validates the requester's time and records its own. Timely approvals for the asking decision trigger another pass with current policy and facts. At A1 or above, enough eligible approvals for the current band produce a one-use A1 allow naming the approval hashes. Otherwise the gate applies ordinary step 8. A new A1 request has its own deadline and requires fresh answers.
 
-After an allow, the action follows a path of its own.
+After an allow, the action follows a path of its own. An action with no lease, such as ending a session, stops after the check of its result.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="diagrams/action-lifecycle-dark.png">

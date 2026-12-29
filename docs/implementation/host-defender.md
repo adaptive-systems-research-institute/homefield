@@ -18,6 +18,11 @@ sudo homefield undo /var/lib/homefield CVE-2026-31431
 
 `homefield undo` is the owner's own direct action. The specification lets a person end an action directly without going through the Cedar gate, so an active pause cannot stop the owner from lifting a block or removing a shield. The Cedar gate still decides every action Homefield takes on its own.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../diagrams/host-defender-dark.png">
+  <img alt="Five failed SSH logins from one address lead to a ten-minute block. One try of the decoy login leads to a block and to the end of that address's SSH sessions. When you name a vulnerability, a kernel shield is loaded for 24 hours. The gate decides each action, and undo ends a block or a shield early." src="../diagrams/host-defender-light.png">
+</picture>
+
 ## SSH brute-force blocking
 
 1. The defender follows the SSH log. Five failed logins from one address within 10 minutes raise an `auth.bruteforce` finding.
@@ -92,7 +97,7 @@ sudo homefield shield /var/lib/homefield CVE-2026-31431
 
 Unit tests in `src/defend` replace `nft` and the kernel BPF/probe layer with stand-ins, and `src/actuation/adapters/shield` tests ELF/BTF parsing and CO-RE relocation against the embedded shield objects.
 
-`scripts/test-defender.sh` exercises SSH blocking against a real `sshd` and `nftables`, and `scripts/test-shield.sh` exercises the shield actuator against a real Linux kernel. Run them as root on a disposable host:
+`scripts/test-defender.sh` exercises SSH blocking against a real `sshd` and `nftables`, and `scripts/test-shield.sh` exercises the shield actuator against a real Linux kernel. CI runs neither, because both need root. Run them on a disposable host:
 
 ```sh
 cargo build --locked --no-default-features

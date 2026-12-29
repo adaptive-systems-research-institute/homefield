@@ -4,7 +4,7 @@ Version 0.1, 12 December 2026
 
 Homefield is an implementation, in development, of the [Agentic Defensive Framework specification](https://github.com/adaptive-systems-research-institute/agentic-defensive-framework). The specification says what an ADF must do and names no language or engine. This document says how Homefield does it. The [implementation brief](implementation-brief.md) holds the decisions, the constraints, the order of work and the acceptance cases.
 
-The binary, the gate, the ledger, the estate map, the property verifier and the MCP server described here are built. The actuator layer runs only against test fixtures. [What works today](../status.md) separates the two.
+The binary, the gate, the ledger, the estate map, the property verifier and the MCP server described here are built. The [host defender](host-defender.md) uses the actuator layer on one Linux host. The other adapters run only against test fixtures. [What works today](../status.md) separates the two.
 
 ## The specification Homefield implements
 
@@ -38,17 +38,17 @@ Two settings change what the script fetches. `ADF_SPEC_SOURCE` names a local clo
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/overview-dark.png">
-  <img alt="An inventory file feeds the estate map, which supplies facts to property checks and to the gate. Agents send requests through a local MCP socket. The owner signs policy and approvals. The gate records every decision in a signed ledger. Actuators and real systems are not connected yet." src="../diagrams/overview-light.png">
+  <img alt="An inventory file feeds the estate map, which supplies facts to property checks and to the gate. Agents send requests through a local MCP socket. The host defender follows the SSH log of one Linux host and sends requests too. The owner signs policy and approvals. The gate records every decision in a signed ledger. Allowed actions reach that one Linux host. Actuators for other systems are tested on fixtures only." src="../diagrams/overview-light.png">
 </picture>
 
 Homefield is one Rust binary, `homefield`. It holds the document formats, the gate, the evidence ledger, the estate map and the property verifier, with a command line and an installer.
 
-Agents run outside the binary. Readers and planners are prompts and skills on an existing agent harness. They reach the system through the [local MCP socket](mcp.md) built into the binary with the `rmcp` crate. A reader's tool accepts schema-valid findings. A planner's tools accept action requests and return decisions. No agent holds a credential that changes the estate.
+The host defender runs in the same binary. Its rules are fixed code, and it asks the gate as any agent does. Agents run outside the binary. Readers and planners are prompts and skills on an existing agent harness. They reach the system through the [local MCP socket](mcp.md) built into the binary with the `rmcp` crate. A reader's tool accepts schema-valid findings. A planner's tools accept action requests and return decisions. No agent holds a credential that changes the estate.
 
 | Plane in the specification | In Homefield |
 |---|---|
 | Knowledge | The estate map, the property registry, the findings and the hash-chained ledger, in the binary |
-| Sensing | Read-only connectors and the property verifier, in the binary |
+| Sensing | Read-only connectors, the property verifier and the host defender's SSH log rules, in the binary |
 | Reasoning | Prompts and skills on an existing harness, through the MCP server |
 | Authority | The gate, the action catalog, the grants, approvals, the credential broker and the pause switch, in the binary, with no model |
 | Actuation | Adapters that carry out one typed action each, with a credential the broker issues for that action |

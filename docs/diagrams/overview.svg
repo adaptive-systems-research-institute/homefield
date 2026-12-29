@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 36 1000 464" width="1000" height="464" role="img" aria-labelledby="t d">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 36 1000 494" width="1000" height="494" role="img" aria-labelledby="t d">
   <title id="t">Homefield today</title>
-  <desc id="d">An inventory file feeds the estate map. The map supplies facts to property checks and to the gate. Agents request actions through a local MCP socket. The owner signs policy and approvals. The gate records every decision in a signed ledger. Actuators and real systems are not connected yet.</desc>
+  <desc id="d">An inventory file feeds the estate map. The map supplies facts to property checks and to the gate. Agents request actions through a local MCP socket. The host defender follows the SSH log of one Linux host and requests actions too. The owner signs policy and approvals. The gate records every decision in a signed ledger. The host defender carries out allowed actions on that host. Actuators for other systems are tested on fixtures only.</desc>
   <style>
     .bg{fill:#ffffff} text{font-family:Inter,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;fill:#1f2328;font-size:15px}
     .s{font-size:13px;fill:#59636e} .h{font-weight:600} .big{font-size:18px;font-weight:600}
@@ -18,7 +18,7 @@
     }
   </style>
   <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="m" d="M0 0L10 5L0 10z"/></marker><marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="ma" d="M0 0L10 5L0 10z"/></marker><marker id="ad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="md" d="M0 0L10 5L0 10z"/></marker></defs>
-  <rect class="bg" y="36" width="1000" height="464"/>
+  <rect class="bg" y="36" width="1000" height="494"/>
   <rect class="zone" x="262" y="56" width="456" height="424" rx="8"/>
   <text x="282" y="84" class="big">homefield</text>
   <text x="382" y="84" class="s">one local program</text>
@@ -47,11 +47,20 @@
   <rect class="box" x="800" y="120" width="180" height="70" rx="8"/>
   <text x="890" y="150.5" class="h" text-anchor="middle">You</text>
   <text x="890" y="169.5" class="s" text-anchor="middle">your key stays with you</text>
-  <rect class="todo" x="800" y="306" width="180" height="76" rx="8"/>
-  <text x="890" y="339.5" class="h tt" text-anchor="middle">Actuators</text>
-  <text x="890" y="358.5" class="s tt" text-anchor="middle">tested on fixtures only</text>
-  <rect class="todo" x="800" y="424" width="180" height="52" rx="8"/>
-  <text x="890" y="455" class="h tt" text-anchor="middle">Your systems</text>
+  <rect class="box" x="800" y="300" width="180" height="100" rx="8"/>
+  <text x="890" y="330" class="h" text-anchor="middle">One Linux host</text>
+  <text x="890" y="349" class="s" text-anchor="middle">address blocks,</text>
+  <text x="890" y="368" class="s" text-anchor="middle">ended SSH sessions,</text>
+  <text x="890" y="387" class="s" text-anchor="middle">kernel shields</text>
+  <rect class="todo" x="800" y="428" width="180" height="60" rx="8"/>
+  <text x="890" y="454" class="h tt" text-anchor="middle">Other systems</text>
+  <text x="890" y="473" class="s tt" text-anchor="middle">tested on fixtures only</text>
+  <rect class="box" x="20" y="404" width="160" height="60" rx="8"/>
+  <text x="100" y="430" class="h" text-anchor="middle">SSH log</text>
+  <text x="100" y="449" class="s" text-anchor="middle">on one Linux host</text>
+  <rect class="box" x="284" y="404" width="150" height="60" rx="8"/>
+  <text x="359" y="430" class="h" text-anchor="middle">Host defender</text>
+  <text x="359" y="449" class="s" text-anchor="middle">fixed rules, no model</text>
   <polyline class="l" points="180,155 284,155" marker-end="url(#a)"/>
   <text x="221" y="147" class="s" text-anchor="middle">import</text>
   <polyline class="l" points="434,155 528,155" marker-end="url(#a)"/>
@@ -71,12 +80,15 @@
   <polyline class="la" points="890,190 890,276 696,276" marker-end="url(#aa)"/>
   <text x="880" y="250" class="s" text-anchor="end">signed policy</text>
   <text x="880" y="267" class="s" text-anchor="end">and approvals</text>
-  <polyline class="ld" points="696,350 800,350" marker-end="url(#ad)"/>
-  <text x="759" y="342" class="s tt" text-anchor="middle">actions</text>
-  <polyline class="ld" points="890,382 890,424" marker-end="url(#ad)"/>
+  <polyline class="l" points="696,340 800,340" marker-end="url(#a)"/>
+  <text x="759" y="332" class="s" text-anchor="middle">actions</text>
+  <polyline class="ld" points="696,362 744,362 744,458 800,458" marker-end="url(#ad)"/>
+  <polyline class="l" points="180,434 284,434" marker-end="url(#a)"/>
+  <text x="221" y="426" class="s" text-anchor="middle">follows</text>
+  <polyline class="l" points="434,434 482,434 482,368 528,368" marker-end="url(#a)"/>
+  <text x="474" y="390" class="s" text-anchor="end">requests</text>
   <polyline class="l" points="612,380 612,412" marker-end="url(#a)"/>
   <text x="602" y="401" class="s" text-anchor="end">every decision</text>
-  <line class="ld" x1="20" y1="440" x2="56" y2="440"/>
-  <text x="66" y="445" class="s">not connected to</text>
-  <text x="66" y="463" class="s">real systems yet</text>
+  <line class="ld" x1="20" y1="508" x2="56" y2="508"/>
+  <text x="66" y="513" class="s">not connected to real systems yet</text>
 </svg>
