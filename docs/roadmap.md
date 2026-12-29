@@ -60,7 +60,7 @@ Four choices keep the build within reach of a small team. [The implementation br
 | 2. Hold | Grants, leases and rate limits in force; low-regret actions in the range; shadow mode on the institute's own systems; the first stage of the behavior catalog; the paired baseline | The paired baseline and the first catalog stage are reported |
 | 3. Respond | Actions with approval; the specification's later additions; the rotating range; one pilot on an estate the institute does not own | The pilot is complete. Specification v0.2 records what building and running the system changed |
 
-Versions of the specification follow the evidence: 0.1 is a design, 0.2 follows the first implementation in the range, and 1.0 waits for a deployment on a real estate. The [draft changes for 0.2](implementation/spec-0.2-draft.md) are proposals.
+Versions of the specification follow the evidence: 0.1 is a design, 0.2 follows the first implementation in the range, and 1.0 waits for a deployment on a real estate.
 
 ### Next iterations
 
