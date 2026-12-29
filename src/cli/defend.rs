@@ -2,7 +2,6 @@
 
 use std::{
     collections::BTreeMap,
-    env,
     ffi::OsString,
     fs,
     io::{self, Write},
@@ -66,12 +65,7 @@ fn options(args: &[OsString]) -> CliResult<Options> {
         }
     }
     // The person setting this up over SSH must not lose that connection.
-    if let Some(client) = env::var("SSH_CONNECTION")
-        .ok()
-        .and_then(|value| value.split(' ').next()?.parse::<IpAddr>().ok())
-    {
-        keep.push(client.to_canonical());
-    }
+    keep.extend(ssh_client(std::process::id()));
     keep.sort_unstable();
     keep.dedup();
     let log = log
@@ -89,6 +83,28 @@ fn options(args: &[OsString]) -> CliResult<Options> {
         decoy: plant.then(|| decoy.unwrap_or_else(|| DECOY.into())),
         yes,
     })
+}
+
+/// The address that the person running this process connected from. `sudo`
+/// removes the variable that holds it, so look at the processes above too.
+pub(crate) fn ssh_client(mut process: u32) -> Option<IpAddr> {
+    while process > 1 {
+        let environment = fs::read(format!("/proc/{process}/environ")).ok()?;
+        if let Some(client) = String::from_utf8_lossy(&environment)
+            .split('\0')
+            .find_map(|entry| entry.strip_prefix("SSH_CONNECTION=")?.split(' ').next())
+        {
+            return Some(client.parse::<IpAddr>().ok()?.to_canonical());
+        }
+        let status = fs::read_to_string(format!("/proc/{process}/status")).ok()?;
+        process = status
+            .lines()
+            .find_map(|line| line.strip_prefix("PPid:"))?
+            .trim()
+            .parse()
+            .ok()?;
+    }
+    None
 }
 
 fn address(text: &OsString) -> CliResult<IpAddr> {
@@ -113,7 +129,7 @@ pub(crate) fn up(root: &Path, args: &[OsString]) -> CliResult<()> {
     );
     if let Some(path) = &decoy {
         println!(
-            "It plants a decoy SSH login in {}. The login opens nothing. An address that tries it is blocked at once, and its SSH sessions are ended.",
+            "It plants a decoy SSH login in {}. The login opens nothing. An address that tries it is blocked at once, and every SSH session open from it is ended. That includes sessions of other people behind the address, and unsaved work in them is lost.",
             path.display()
         );
     }
@@ -127,7 +143,10 @@ pub(crate) fn up(root: &Path, args: &[OsString]) -> CliResult<()> {
                 .join(", ")
         ),
     }
-    println!("After 30 blocks in an hour, it stops blocking on its own until the hour has passed.");
+    println!(
+        "After 30 blocks in an hour, or after ending the sessions of 30 addresses, it does no more of that on its own until the hour has passed."
+    );
+    println!("If the defender stops, its blocks stay until it runs again or you undo them.");
     println!(
         "It may also load reviewed kernel exploit shields on this host for 24 hours at a time, up to 10 in an hour."
     );
@@ -140,6 +159,20 @@ pub(crate) fn up(root: &Path, args: &[OsString]) -> CliResult<()> {
             return Err(invalid("nothing was installed").into());
         }
     }
+    let planted = match &decoy {
+        Some(path) => Decoy::planted(root, path)?,
+        None => None,
+    };
+    if let Some(path) = &decoy
+        && planted.is_none()
+        && path.exists()
+    {
+        return Err(invalid(format!(
+            "{} exists and is not a decoy. Name another file with --decoy",
+            path.display()
+        ))
+        .into());
+    }
     let inventory = tempfile::NamedTempFile::new()?;
     fs::write(&inventory, settings.inventory(now())?.to_string())?;
     let policy = defend::proposals()?;
@@ -147,15 +180,14 @@ pub(crate) fn up(root: &Path, args: &[OsString]) -> CliResult<()> {
         // The policy may name assets that an earlier version did not record.
         settings.refresh_inventory(&Installation::read(root)?.estate()?, now())?;
     }
-    settings.decoy = match decoy {
-        Some(path) => Some(match Decoy::planted(root, &path)? {
-            Some(planted) => planted,
-            None => Decoy::plant(path)?,
-        }),
-        None => None,
+    // Without the signed policy nothing on the host changes, and the defender
+    // does not start without the settings.
+    let signed = activate(root, &key)?;
+    settings.decoy = match (planted, decoy) {
+        (None, Some(path)) => Some(Decoy::plant(path)?),
+        (planted, _) => planted,
     };
     settings.write(root)?;
-    let signed = activate(root, &key)?;
     println!(
         "Signed {signed} policy documents. Run: homefield defend {}",
         root.display()
