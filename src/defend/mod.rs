@@ -97,6 +97,20 @@ struct Raised {
     recheck: Recheck,
 }
 
+const DECOY_USER: &str = "svc-backup-";
+
+/// The user in a file that `Decoy::plant` wrote. Any other file is not a decoy.
+fn planted_user(contents: &str) -> Option<&str> {
+    let mut lines = contents.lines();
+    let user = lines.next()?.strip_prefix("BACKUP_SSH_USER=")?;
+    let name = user.strip_prefix(DECOY_USER)?;
+    let password = lines.next()?.strip_prefix("BACKUP_SSH_PASSWORD=")?;
+    let random = |text: &str, length| {
+        text.len() == length && text.bytes().all(|byte| byte.is_ascii_hexdigit())
+    };
+    (random(name, 4) && random(password, 24)).then_some(user)
+}
+
 /// A credential that opens nothing. Nobody has a reason to try it, so one
 /// attempt is enough.
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -107,13 +121,25 @@ pub(crate) struct Decoy {
 }
 
 impl Decoy {
-    /// The decoy that an earlier, interrupted setup left at this path.
+    /// The decoy that an earlier setup left at this path, whether or not the
+    /// settings still name it.
     pub(crate) fn planted(root: &Path, path: &Path) -> io::Result<Option<Self>> {
-        if !root.join(SETTINGS).exists() {
+        if !path.is_file() {
             return Ok(None);
         }
-        let decoy = Settings::read(root)?.decoy;
-        Ok(decoy.filter(|decoy| decoy.path == path && path.exists()))
+        if root.join(SETTINGS).exists()
+            && let Some(decoy) = Settings::read(root)?.decoy
+            && decoy.path == path
+        {
+            return Ok(Some(decoy));
+        }
+        let contents = fs::read(path)?;
+        Ok(
+            planted_user(&String::from_utf8_lossy(&contents)).map(|user| Self {
+                path: path.into(),
+                user: user.into(),
+            }),
+        )
     }
 
     pub(crate) fn plant(path: PathBuf) -> io::Result<Self> {
@@ -121,7 +147,7 @@ impl Decoy {
         File::open("/dev/urandom")?.read_exact(&mut random)?;
         let random: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
         let (name, password) = random.split_at(4);
-        let user = format!("svc-backup-{name}");
+        let user = format!("{DECOY_USER}{name}");
         let mut file = fs::OpenOptions::new()
             .write(true)
             .create_new(true)

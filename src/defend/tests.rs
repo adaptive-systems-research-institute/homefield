@@ -1,5 +1,6 @@
 use std::{
-    fs::OpenOptions, io::Write, os::unix::fs::PermissionsExt, path::PathBuf, process::Command,
+    ffi::OsString, fs::OpenOptions, io::Write, os::unix::fs::PermissionsExt, path::PathBuf,
+    process::Command,
 };
 
 use tempfile::TempDir;
@@ -31,18 +32,21 @@ impl Host {
     }
 
     fn up(&self) -> Result<(), Box<dyn std::error::Error>> {
+        self.up_with(&["--decoy".into(), self.dir.path().join("decoy.env").into()])
+    }
+
+    fn up_with(&self, decoy: &[OsString]) -> Result<(), Box<dyn std::error::Error>> {
         let path = |name: &str| self.dir.path().join(name).into();
-        let args = [
+        let mut args = vec![
             "--key".into(),
             path("owner"),
             "--log".into(),
             path("auth.log"),
             "--keep".into(),
             KEPT.into(),
-            "--decoy".into(),
-            path("decoy.env"),
             "--yes".into(),
         ];
+        args.extend_from_slice(decoy);
         up(&self.root, &args)
     }
 
@@ -349,6 +353,27 @@ fn setup_continues_after_a_failed_signature() {
     assert_eq!(fs::read_to_string(&decoy).unwrap(), planted);
     let user = Settings::read(&host.root).unwrap().decoy.unwrap().user;
     assert!(planted.contains(&user));
+}
+
+#[test]
+fn a_decoy_can_be_left_out_and_used_again() {
+    let (host, _) = Host::new();
+    let decoy = host.dir.path().join("decoy.env");
+    let planted = fs::read_to_string(&decoy).unwrap();
+    let user = Settings::read(&host.root).unwrap().decoy.unwrap().user;
+    host.up_with(&["--no-decoy".into()]).unwrap();
+    assert!(Settings::read(&host.root).unwrap().decoy.is_none());
+    host.up().unwrap();
+    assert_eq!(fs::read_to_string(&decoy).unwrap(), planted);
+    assert_eq!(
+        Settings::read(&host.root).unwrap().decoy.unwrap().user,
+        user
+    );
+
+    // A file that setup did not write is never taken for a decoy.
+    host.up_with(&["--no-decoy".into()]).unwrap();
+    fs::write(&decoy, "BACKUP_SSH_USER=root\nBACKUP_SSH_PASSWORD=real\n").unwrap();
+    assert!(host.up().is_err());
 }
 
 #[test]

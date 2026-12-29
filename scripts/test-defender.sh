@@ -65,14 +65,19 @@ pids+=("$defender")
 for _ in $(seq 50); do grep -q defending "$work/errors" && break; sleep 0.1; done
 
 enters "$attacker" || fail "the attacker could not log in before the test"
+# Each session starts its own copy of sleep in the background. Its process name
+# tells it from the commands that mention it. A killed process that its parent has
+# not collected yet does not count.
+tool() { ps -u "$user" -o stat=,comm= | grep -q "^[^Z].* tool-$1\$"; }
 open_session() { # address, output
+  cp "$(command -v sleep)" "/home/$user/tool-$1"
   timeout 60 sshpass -p "$password" ssh -b "$1" -p 2222 \
     -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PubkeyAuthentication=no \
-    "$user@127.0.0.1" "sh -c 'exec -a tool-$1 sleep 60' & while :; do echo open; sleep 0.2; done" \
+    "$user@127.0.0.1" "/home/$user/tool-$1 60 & while :; do echo open; sleep 0.2; done" \
     > "$2" 2>/dev/null </dev/null &
   pids+=($!)
-  for _ in $(seq 50); do [ -s "$2" ] && return; sleep 0.1; done
-  fail "the session from $1 did not open"
+  for _ in $(seq 50); do [ -s "$2" ] && tool "$1" && return; sleep 0.1; done
+  fail "the session from $1 or its background process did not start"
 }
 open_session "$attacker" "$work/session"
 
@@ -107,15 +112,14 @@ echo "ok: a block outlives a crash and a restart"
 
 open_session "$admin" "$work/admin"
 open_session "$intruder" "$work/intruder"
-pgrep -f "tool-$intruder" > /dev/null || fail "the intruder's background process did not start"
 . "$work/backup.env"
 start=$(date +%s%N)
 connect "$intruder" "$BACKUP_SSH_USER" "$BACKUP_SSH_PASSWORD" true || true
 wait_for "\"blocked\",\"address\":\"$intruder\""
 wait_for "\"sessions_ended\",\"address\":\"$intruder\",\"verified\":true"
 echo "ok: one use of the decoy is answered in $((($(date +%s%N) - start) / 1000000)) ms"
-! pgrep -f "tool-$intruder" > /dev/null || fail "the intruder's background process survived"
-pgrep -f "tool-$admin" > /dev/null || fail "the administrator's background process was killed"
+! tool "$intruder" || fail "the intruder's background process survived"
+tool "$admin" || fail "the administrator's background process was killed"
 before=$(wc -l < "$work/admin")
 sleep 1
 [ "$(wc -l < "$work/admin")" -gt "$before" ] || fail "the administrator's session stopped"

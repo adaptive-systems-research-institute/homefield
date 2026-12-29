@@ -60,7 +60,7 @@ fn options(args: &[OsString]) -> CliResult<Options> {
         match flag.to_str() {
             Some("--key") => key = Some(value.into()),
             Some("--log") => log = Some(value.into()),
-            Some("--decoy") => decoy = Some(PathBuf::from(value)),
+            Some("--decoy") => decoy = Some(std::path::absolute(value)?),
             Some("--keep") => keep.push(address(value)?),
             _ => return Err(invalid(format!("unknown option {}", flag.display())).into()),
         }
