@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 440" width="1000" height="440" role="img" aria-labelledby="t d">
+  <title id="t">What happens after an allow</title>
+  <desc id="d">An allow is rechecked and spent once. A broker gives one adapter one short-lived capability. The adapter changes the target and the result is verified and recorded. When the lease ends, an unchanged target is undone, a changed target is left alone and an unreadable target is reported.</desc>
+  <style>
+    .bg{fill:#ffffff} text{font-family:Inter,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;fill:#1f2328;font-size:15px}
+    .s{font-size:13px;fill:#59636e} .h{font-weight:600} .big{font-size:18px;font-weight:600}
+    .box{fill:#f6f8fa;stroke:#8c959f;stroke-width:1.25} .zone{fill:none;stroke:#8c959f;stroke-width:1.25}
+    .gate{fill:#ddf4ff;stroke:#0969da;stroke-width:2} .gt{fill:#0550ae}
+    .todo{fill:#fff8e5;stroke:#9a6700;stroke-width:1.5;stroke-dasharray:6 4} .tt{fill:#7d4e00}
+    .no{fill:#ffebe9;stroke:#cf222e;stroke-width:1.25} .ok{fill:#dafbe1;stroke:#1a7f37;stroke-width:1.25}
+    .l{fill:none;stroke:#59636e;stroke-width:1.5} .la{fill:none;stroke:#0969da;stroke-width:2} .ld{fill:none;stroke:#9a6700;stroke-width:1.5;stroke-dasharray:6 4}
+    .m{fill:#59636e} .ma{fill:#0969da} .md{fill:#9a6700}
+    @media (prefers-color-scheme:dark){
+      .bg{fill:#0d1117} text{fill:#f0f6fc} .s{fill:#9198a1} .box{fill:#151b23;stroke:#656c76} .zone{stroke:#656c76}
+      .gate{fill:#10233d;stroke:#4493f8} .gt{fill:#79c0ff} .todo{fill:#231c0c;stroke:#d29922} .tt{fill:#e3b341}
+      .no{fill:#2d1316;stroke:#f85149} .ok{fill:#0f2417;stroke:#3fb950}
+      .l{stroke:#9198a1} .la{stroke:#4493f8} .ld{stroke:#d29922} .m{fill:#9198a1} .ma{fill:#4493f8} .md{fill:#d29922}
+    }
+  </style>
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="m" d="M0 0L10 5L0 10z"/></marker><marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="ma" d="M0 0L10 5L0 10z"/></marker><marker id="ad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="md" d="M0 0L10 5L0 10z"/></marker></defs>
+  <rect class="bg" y="0" width="1000" height="440"/>
+  <rect class="ok" x="20" y="50" width="160" height="88" rx="8"/>
+  <text x="100" y="80" class="h" text-anchor="middle">Allow</text>
+  <text x="100" y="99" class="s" text-anchor="middle">valid for 5 minutes</text>
+  <text x="100" y="118" class="s" text-anchor="middle">as shipped</text>
+  <polyline class="l" points="180,94 220,94" marker-end="url(#a)"/>
+  <rect class="gate" x="220" y="50" width="160" height="88" rx="8"/>
+  <text x="300" y="80" class="h gt" text-anchor="middle">Recheck</text>
+  <text x="300" y="99" class="s gt" text-anchor="middle">policy, pause</text>
+  <text x="300" y="118" class="s gt" text-anchor="middle">and facts now</text>
+  <polyline class="l" points="380,94 420,94" marker-end="url(#a)"/>
+  <rect class="box" x="420" y="50" width="160" height="88" rx="8"/>
+  <text x="500" y="80" class="h" text-anchor="middle">Spend it once</text>
+  <text x="500" y="99" class="s" text-anchor="middle">one capability,</text>
+  <text x="500" y="118" class="s" text-anchor="middle">one adapter call</text>
+  <polyline class="l" points="580,94 620,94" marker-end="url(#a)"/>
+  <rect class="box" x="620" y="50" width="160" height="88" rx="8"/>
+  <text x="700" y="80" class="h" text-anchor="middle">Act</text>
+  <text x="700" y="99" class="s" text-anchor="middle">state before and</text>
+  <text x="700" y="118" class="s" text-anchor="middle">after are kept</text>
+  <polyline class="l" points="780,94 820,94" marker-end="url(#a)"/>
+  <rect class="box" x="820" y="50" width="160" height="88" rx="8"/>
+  <text x="900" y="80" class="h" text-anchor="middle">Verify</text>
+  <text x="900" y="99" class="s" text-anchor="middle">result goes in</text>
+  <text x="900" y="118" class="s" text-anchor="middle">the ledger</text>
+  <polyline class="l" points="900,138 900,186" marker-end="url(#a)"/>
+  <rect class="box" x="700" y="186" width="280" height="64" rx="8"/>
+  <text x="840" y="213.5" class="h" text-anchor="middle">Lease runs</text>
+  <text x="840" y="232.5" class="s" text-anchor="middle">a person can confirm, extend or end it</text>
+  <polyline class="l" points="700,218 620,218" marker-end="url(#a)"/>
+  <text x="660" y="210" class="s" text-anchor="middle">expires</text>
+  <rect class="box" x="400" y="186" width="220" height="64" rx="8"/>
+  <text x="510" y="213.5" class="h" text-anchor="middle">Read the target again</text>
+  <text x="510" y="232.5" class="s" text-anchor="middle">is it as Homefield left it?</text>
+  <polyline class="l" points="510,250 510,292 170,292 170,326" marker-end="url(#a)"/>
+  <polyline class="l" points="510,250 510,326" marker-end="url(#a)"/>
+  <polyline class="l" points="510,250 510,292 850,292 850,326" marker-end="url(#a)"/>
+  <text x="180" y="312" class="s">unchanged</text>
+  <text x="520" y="312" class="s">changed since</text>
+  <text x="860" y="312" class="s">cannot be read</text>
+  <rect class="ok" x="40" y="326" width="260" height="72" rx="8"/>
+  <text x="170" y="357.5" class="h" text-anchor="middle">Undo and verify</text>
+  <text x="170" y="376.5" class="s" text-anchor="middle">the action has ended</text>
+  <rect class="box" x="380" y="326" width="260" height="72" rx="8"/>
+  <text x="510" y="357.5" class="h" text-anchor="middle">Leave it</text>
+  <text x="510" y="376.5" class="s" text-anchor="middle">the later change stands</text>
+  <rect class="no" x="720" y="326" width="260" height="72" rx="8"/>
+  <text x="850" y="357.5" class="h" text-anchor="middle">Report a failed end</text>
+  <text x="850" y="376.5" class="s" text-anchor="middle">still in force, approvers notified</text>
+  <text x="20" y="28" class="s tt">Library code today. The installed program has no adapter that reaches a real system.</text>
+  <text x="500" y="427" class="s" text-anchor="middle">The lease end needs no new approval and runs even while Homefield is paused.</text>
+</svg>

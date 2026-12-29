@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 470" width="1000" height="470" role="img" aria-labelledby="t d">
+  <title id="t">How signed policy becomes a level</title>
+  <desc id="d">Documents with valid signatures compile to Cedar permits and forbids. Defaults and grants permit a level and those below it. Locks, protected targets and reached rate limits forbid levels. In the example a default permits up to A2, a grant permits up to A3 and a protected target forbids A3 and A2, so the result is A1, ask the owner.</desc>
+  <style>
+    .bg{fill:#ffffff} text{font-family:Inter,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;fill:#1f2328;font-size:15px}
+    .s{font-size:13px;fill:#59636e} .h{font-weight:600} .big{font-size:18px;font-weight:600}
+    .box{fill:#f6f8fa;stroke:#8c959f;stroke-width:1.25} .zone{fill:none;stroke:#8c959f;stroke-width:1.25}
+    .gate{fill:#ddf4ff;stroke:#0969da;stroke-width:2} .gt{fill:#0550ae}
+    .todo{fill:#fff8e5;stroke:#9a6700;stroke-width:1.5;stroke-dasharray:6 4} .tt{fill:#7d4e00}
+    .no{fill:#ffebe9;stroke:#cf222e;stroke-width:1.25} .ok{fill:#dafbe1;stroke:#1a7f37;stroke-width:1.25}
+    .l{fill:none;stroke:#59636e;stroke-width:1.5} .la{fill:none;stroke:#0969da;stroke-width:2} .ld{fill:none;stroke:#9a6700;stroke-width:1.5;stroke-dasharray:6 4}
+    .m{fill:#59636e} .ma{fill:#0969da} .md{fill:#9a6700}
+    @media (prefers-color-scheme:dark){
+      .bg{fill:#0d1117} text{fill:#f0f6fc} .s{fill:#9198a1} .box{fill:#151b23;stroke:#656c76} .zone{stroke:#656c76}
+      .gate{fill:#10233d;stroke:#4493f8} .gt{fill:#79c0ff} .todo{fill:#231c0c;stroke:#d29922} .tt{fill:#e3b341}
+      .no{fill:#2d1316;stroke:#f85149} .ok{fill:#0f2417;stroke:#3fb950}
+      .l{stroke:#9198a1} .la{stroke:#4493f8} .ld{stroke:#d29922} .m{fill:#9198a1} .ma{fill:#4493f8} .md{fill:#d29922}
+    }
+  </style>
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="m" d="M0 0L10 5L0 10z"/></marker><marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="ma" d="M0 0L10 5L0 10z"/></marker><marker id="ad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="md" d="M0 0L10 5L0 10z"/></marker></defs>
+  <rect class="bg" y="0" width="1000" height="470"/>
+  <rect class="box" x="20" y="60" width="190" height="150" rx="8"/>
+  <text x="115" y="86" class="h" text-anchor="middle">Your signed documents</text>
+  <text x="115" y="110" class="s" text-anchor="middle">action types</text>
+  <text x="115" y="130" class="s" text-anchor="middle">defaults and locks</text>
+  <text x="115" y="150" class="s" text-anchor="middle">grants</text>
+  <text x="115" y="170" class="s" text-anchor="middle">protected targets</text>
+  <text x="115" y="190" class="s" text-anchor="middle">signer list</text>
+  <rect class="box" x="270" y="60" width="190" height="150" rx="8"/>
+  <text x="365" y="121" class="h" text-anchor="middle">Check signatures</text>
+  <text x="365" y="140" class="s" text-anchor="middle">enough valid signatures</text>
+  <text x="365" y="159" class="s" text-anchor="middle">from allowed signers</text>
+  <rect class="gate" x="520" y="60" width="200" height="150" rx="8"/>
+  <text x="620" y="111.5" class="h gt" text-anchor="middle">Compile to Cedar</text>
+  <text x="620" y="130.5" class="s gt" text-anchor="middle">permits raise, forbids lower</text>
+  <text x="620" y="149.5" class="s gt" text-anchor="middle">the set must pass</text>
+  <text x="620" y="168.5" class="s gt" text-anchor="middle">the lock checks</text>
+  <rect class="box" x="780" y="60" width="200" height="150" rx="8"/>
+  <text x="880" y="121" class="h" text-anchor="middle">Evaluate</text>
+  <text x="880" y="140" class="s" text-anchor="middle">request and facts</text>
+  <text x="880" y="159" class="s" text-anchor="middle">against the compiled set</text>
+  <polyline class="l" points="210,135 270,135" marker-end="url(#a)"/>
+  <polyline class="l" points="460,135 520,135" marker-end="url(#a)"/>
+  <polyline class="l" points="720,135 780,135" marker-end="url(#a)"/>
+  <text x="500" y="34" class="s" text-anchor="middle">A document that fails a check never takes effect. The version in force stays.</text>
+  <text x="20" y="258" class="h">Example: block an address that belongs to a partner</text>
+  <text x="560" y="290" class="h" text-anchor="middle">A3</text>
+  <text x="680" y="290" class="h" text-anchor="middle">A2</text>
+  <text x="800" y="290" class="h" text-anchor="middle">A1</text>
+  <text x="20" y="324">Default for this band and strength</text>
+  <text x="300" y="324" class="s">permits up to A2</text>
+  <rect class="ok" x="634" y="304" width="92" height="28" rx="8"/>
+  <text x="680" y="323" class="s" text-anchor="middle">permit</text>
+  <rect class="ok" x="754" y="304" width="92" height="28" rx="8"/>
+  <text x="800" y="323" class="s" text-anchor="middle">permit</text>
+  <text x="20" y="362">Grant</text>
+  <text x="300" y="362" class="s">permits up to A3</text>
+  <rect class="ok" x="514" y="342" width="92" height="28" rx="8"/>
+  <text x="560" y="361" class="s" text-anchor="middle">permit</text>
+  <rect class="ok" x="634" y="342" width="92" height="28" rx="8"/>
+  <text x="680" y="361" class="s" text-anchor="middle">permit</text>
+  <rect class="ok" x="754" y="342" width="92" height="28" rx="8"/>
+  <text x="800" y="361" class="s" text-anchor="middle">permit</text>
+  <text x="20" y="400">Protected target</text>
+  <text x="300" y="400" class="s">forbids above A1</text>
+  <rect class="no" x="514" y="380" width="92" height="28" rx="8"/>
+  <text x="560" y="399" class="s" text-anchor="middle">forbid</text>
+  <rect class="no" x="634" y="380" width="92" height="28" rx="8"/>
+  <text x="680" y="399" class="s" text-anchor="middle">forbid</text>
+  <line class="zone" x1="20" y1="420" x2="980" y2="420"/>
+  <text x="20" y="446" class="h">Result</text>
+  <text x="300" y="446" class="s">one forbid beats every permit</text>
+  <text x="560" y="446" class="s" text-anchor="middle">blocked</text>
+  <text x="680" y="446" class="s" text-anchor="middle">blocked</text>
+  <rect class="gate" x="754" y="427" width="92" height="28" rx="8"/>
+  <text x="800" y="446" class="h gt" text-anchor="middle">A1</text>
+  <text x="860" y="446">ask the owner</text>
+</svg>
