@@ -1,4 +1,4 @@
-//! Cross-feature controls and the CI entry point for the serial matrix.
+//! Cross-feature conformance controls.
 
 #[allow(dead_code)]
 #[path = "support/decisions.rs"]
@@ -6,31 +6,9 @@ mod decisions;
 #[path = "support/vector_inputs.rs"]
 mod vector_inputs;
 
-use std::{env, path::PathBuf, process::Command};
-
 use decisions::published;
 use homefield::formats::{Kind, Problem, parse_document_as};
 use serde_json::{Value, json};
-
-#[test]
-fn workspace_ci_qualifies_the_feature_matrix() {
-    if env::var_os("HOMEFIELD_MATRIX_CHILD").is_some()
-        || env::var("GITHUB_ACTIONS").as_deref() != Ok("true")
-    {
-        return;
-    }
-    let logs = PathBuf::from(env::var_os("RUNNER_TEMP").expect("GitHub Actions runner temp"))
-        .join("homefield-feature-matrix");
-    let status = Command::new("python3")
-        .arg("scripts/check-feature-matrix.py")
-        .arg("--logs")
-        .arg(logs)
-        .arg("--cargo")
-        .arg(env!("CARGO"))
-        .status()
-        .expect("launch the feature matrix");
-    assert!(status.success(), "feature matrix exited with {status}");
-}
 
 #[test]
 fn disabled_inputs_retain_their_document_boundary() {

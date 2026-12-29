@@ -1,17 +1,29 @@
-"""Run the Homefield feature matrix serially and retain one log per build."""
+"""Qualify the Homefield feature matrix and verify its CI partition evidence."""
 
 import argparse
+import json
 import os
 import re
 import subprocess
 import sys
 import tempfile
+import time
 from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE_COVERAGE = [sys.executable, str(ROOT / "scripts/check-core-coverage.py")]
 ITEMS = tuple(f"l{item}" for item in range(1, 13))
+# Two omissions per job. The all-feature and core jobs take fewer singletons.
+# Based on the configuration intervals in Actions run 52360871369.
+PARTITIONS = (
+    ("core", "without-l1", "without-l8", "l8"),
+    ("all", "without-l2", "without-l9", "l9"),
+    ("without-l3", "without-l10", "l1", "l2", "l3"),
+    ("without-l4", "without-l11", "l4", "l5", "l10"),
+    ("without-l5", "without-l12", "l6", "l11"),
+    ("without-l6", "without-l7", "l7", "l12"),
+)
 # Named test cases, including assertions over several fixture rows in a
 # single test. Match the names, so a skipped or renamed suite fails the run.
 SUITES = (
@@ -119,6 +131,21 @@ def configurations():
         yield f"without-{omitted}", tuple(item for item in ITEMS if item != omitted)
 
 
+def validate_partitions(partitions):
+    inventory = dict(configurations())
+    selected = Counter(name for partition in partitions for name in partition)
+    missing = sorted(inventory.keys() - selected.keys())
+    unexpected = sorted(selected.keys() - inventory.keys())
+    repeated = sorted(name for name, count in selected.items() if count > 1)
+    if len(partitions) != 6 or any(not partition for partition in partitions):
+        raise ValueError("Expected six nonempty feature matrix partitions")
+    if missing or unexpected or repeated:
+        raise ValueError(
+            f"Invalid partitions: missing={missing}, unexpected={unexpected}, repeated={repeated}"
+        )
+    return inventory
+
+
 def expected_tests(features):
     required = {
         "one_owner_bootstraps_checks_decides_and_preserves_a_stop_on_reinstall": 1,
@@ -170,6 +197,17 @@ def check_suites(log, features):
         raise ValueError("\n".join(failures))
 
 
+def check_log(log, features):
+    coverage = subprocess.run(
+        [*CORE_COVERAGE, str(log)], cwd=ROOT, check=False,
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+    )
+    if coverage.returncode:
+        raise ValueError(coverage.stdout.strip())
+    check_suites(log.read_text(), features)
+    return coverage.stdout
+
+
 def test_configuration(cargo, target, log, features, core_tests):
     selection = ",".join(features)
     flags = ["--no-default-features"]
@@ -195,7 +233,6 @@ def test_configuration(cargo, target, log, features, core_tests):
         "CARGO_TARGET_DIR": str(target),
         "CARGO_INCREMENTAL": "0",
         "CARGO_PROFILE_DEV_DEBUG": "0",
-        "HOMEFIELD_MATRIX_CHILD": "1",
         "HOMEFIELD_MATRIX_FEATURES": selection,
     }
     with log.open("w") as output:
@@ -204,17 +241,17 @@ def test_configuration(cargo, target, log, features, core_tests):
              "--", "--test-threads=2", *filters],
             cwd=ROOT, env=env, stdout=output, stderr=subprocess.STDOUT,
         )
-    if process.returncode:
-        raise ValueError("\n".join(log.read_text().splitlines()[-40:]))
-    subprocess.run(
-        [*CORE_COVERAGE, str(log)],
-        cwd=ROOT, check=True,
-    )
-    check_suites(log.read_text(), features)
-    subprocess.run(
-        [cargo, "clean", "-p", "homefield"], cwd=ROOT, env=env, check=True,
+    cleaned = subprocess.run(
+        [cargo, "clean", "--frozen", "-p", "homefield"], cwd=ROOT, env=env, check=False,
         stdout=subprocess.DEVNULL,
     )
+    if process.returncode:
+        raise ValueError("\n".join(log.read_text().splitlines()[-40:]))
+    if cleaned.returncode:
+        raise ValueError(f"cargo clean failed with exit code {cleaned.returncode}")
+    coverage = check_log(log, features)
+    with log.open("a") as output:
+        output.write(coverage)
 
 
 def run_matrix(cargo, target, logs, rows):
@@ -222,13 +259,20 @@ def run_matrix(cargo, target, logs, rows):
         [*CORE_COVERAGE, "--list-tests"], cwd=ROOT, text=True
     ).splitlines()
 
+    start = time.monotonic()
+    failed = []
     for name, features in rows:
+        started = time.monotonic()
         log = logs / f"{name}.log"
         print(f"Running {name} ({log})", flush=True)
         try:
             test_configuration(cargo, target, log, features, core_tests)
-        except (subprocess.CalledProcessError, ValueError) as error:
-            raise SystemExit(f"{name} failed ({log})\n{error}") from error
+        except ValueError as error:
+            failed.append(name)
+            with log.open("a") as output:
+                output.write(f"\nQualification failed: {error}\n")
+            print(f"{name} failed after {time.monotonic() - started:.1f}s\n{error}", flush=True)
+            continue
         suites = " ".join(
             f"{item.upper()}={len(suite)}" for item, suite in zip(ITEMS, SUITES, strict=True)
             if item in features
@@ -237,23 +281,83 @@ def run_matrix(cargo, target, logs, rows):
         answers = 11 + ("l10" in features)
         print(
             f"{name}: supported_additions=[{additions}] B.4={answers}/{answers}"
-            f" Later tests [{suites}]",
+            f" Later tests [{suites}] in {time.monotonic() - started:.1f}s",
             flush=True,
         )
+    print(f"Feature matrix elapsed: {time.monotonic() - start:.1f}s", flush=True)
+    if failed:
+        raise ValueError(f"Failed configurations: {', '.join(failed)}")
+
+
+def verify_ci(evidence, needs, revision, attempt):
+    for job in ("checks", "feature_matrix"):
+        result = needs.get(job, {}).get("result")
+        if result != "success":
+            raise ValueError(f"{job}: expected success, found {result}")
+    if not revision or needs["checks"].get("outputs", {}).get("revision") != revision:
+        raise ValueError("Independent workspace checks lack evidence for this revision")
+
+    inventory = validate_partitions(PARTITIONS)
+    partitions = {
+        f"feature-matrix-{attempt}-partition-{index}": names
+        for index, names in enumerate(PARTITIONS, start=1)
+    }
+    if {path.name for path in evidence.iterdir()} != partitions.keys():
+        raise ValueError("Expected exactly one artifact for each of the six partitions")
+    for artifact, names in partitions.items():
+        partition = evidence / artifact
+        expected_files = {"revision.txt", *(f"{name}.log" for name in names)}
+        if {path.name for path in partition.iterdir()} != expected_files:
+            raise ValueError(f"{partition.name}: expected exactly these files: {sorted(expected_files)}")
+        if (partition / "revision.txt").read_text().strip() != revision:
+            raise ValueError(f"{partition.name}: evidence revision does not match {revision}")
+        for name in names:
+            try:
+                check_log(partition / f"{name}.log", inventory[name])
+            except ValueError as error:
+                raise ValueError(f"{partition.name}/{name}: {error}") from error
+        print(f"{partition.name}: verified {', '.join(names)}")
+    print(f"Verified {len(inventory)} configurations and independent workspace checks for {revision}")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--logs", required=True, type=Path, help="new directory for evidence logs")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--partition", type=int, choices=range(1, len(PARTITIONS) + 1))
+    mode.add_argument("--verify-ci", type=Path, help="directory containing the six CI artifacts")
+    parser.add_argument("--logs", type=Path, help="new directory for evidence logs")
+    parser.add_argument("--target", type=Path, help="dedicated reusable Cargo target for a partition")
     parser.add_argument("--cargo", default=os.environ.get("CARGO", "cargo"))
     arguments = parser.parse_args()
+    if arguments.verify_ci:
+        verify_ci(
+            arguments.verify_ci, json.loads(os.environ["WORKSPACE_NEEDS"]),
+            os.environ["GITHUB_SHA"], os.environ["GITHUB_RUN_ATTEMPT"],
+        )
+        return
+    if arguments.logs is None:
+        parser.error("--logs is required when running configurations")
+    if arguments.target and not arguments.partition:
+        parser.error("--target requires --partition")
+
+    rows = configurations()
+    if arguments.partition:
+        inventory = validate_partitions(PARTITIONS)
+        rows = [(name, inventory[name]) for name in PARTITIONS[arguments.partition - 1]]
+
     logs = arguments.logs.resolve()
     logs.mkdir(parents=True, exist_ok=False)
+    if arguments.target:
+        run_matrix(arguments.cargo, arguments.target.resolve(), logs, rows)
+        return
     scratch = ROOT / "target"
     scratch.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="feature-matrix-", dir=scratch) as target:
-        run_matrix(arguments.cargo, target, logs, configurations())
+        run_matrix(arguments.cargo, target, logs, rows)
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (OSError, ValueError) as error:
+        raise SystemExit(str(error)) from error
