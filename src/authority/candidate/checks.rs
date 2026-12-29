@@ -31,6 +31,7 @@ pub struct WitnessFinding<'a> {
 
 /// A named, immutable scenario from a replayable corpus. The checker derives
 /// the facts through B.3 and generates the count and level probes.
+#[derive(Clone)]
 pub struct WitnessSeed<'a> {
     pub id: &'a str,
     pub request: &'a Document,

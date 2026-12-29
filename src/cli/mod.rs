@@ -1,3 +1,5 @@
+#[cfg(target_os = "linux")]
+pub(crate) mod defend;
 #[cfg(feature = "l9")]
 mod dispositions;
 pub(crate) mod install;
@@ -5,6 +7,9 @@ mod owner;
 mod report;
 mod shadow;
 mod threats;
+
+#[cfg(target_os = "linux")]
+pub(crate) use owner::now;
 
 use std::{
     env,
@@ -36,6 +41,22 @@ pub fn run() -> ExitCode {
         [command] if command == "--help" || command == "-h" => {
             usage();
             return ExitCode::SUCCESS;
+        }
+        #[cfg(target_os = "linux")]
+        [command, root, options @ ..] if command == "up" => {
+            defend::up(Path::new(root), options).map(|()| ExitCode::SUCCESS)
+        }
+        #[cfg(target_os = "linux")]
+        [command, root] if command == "defend" => {
+            defend::run(Path::new(root)).map(|()| ExitCode::SUCCESS)
+        }
+        #[cfg(target_os = "linux")]
+        [command, root, options @ ..] if command == "shield" => {
+            defend::shield(Path::new(root), options).map(|()| ExitCode::SUCCESS)
+        }
+        #[cfg(target_os = "linux")]
+        [command, root, target] if command == "undo" => {
+            defend::undo(Path::new(root), target).map(|()| ExitCode::SUCCESS)
         }
         [command, args @ ..] if command == "threat-graph" => match threats::run(args) {
             Ok(true) => Ok(ExitCode::SUCCESS),
@@ -175,7 +196,11 @@ pub fn run() -> ExitCode {
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage: homefield install <dir> <owner-public-key> <inventory-export>\n       \
+        "usage: homefield up <dir> --key <ssh-key> [--log <file>] [--keep <address>]... [--yes]\n       \
+         homefield defend <dir>\n       \
+         homefield shield <dir> <cve|shield> | --list | --probe <cve|shield>\n       \
+         homefield undo <dir> <address|shield|cve>\n       \
+         homefield install <dir> <owner-public-key> <inventory-export>\n       \
          homefield bootstrap <dir> <signed-first-list>\n       \
          homefield map <dir> [inventory-export]\n       \
          homefield check <dir> [--active]\n       \

@@ -3,6 +3,8 @@ pub mod authority;
 pub mod catalog;
 #[doc(hidden)]
 pub mod cli;
+#[cfg(target_os = "linux")]
+mod defend;
 pub mod estate;
 pub mod formats;
 pub mod gate;

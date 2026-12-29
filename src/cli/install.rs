@@ -33,6 +33,16 @@ pub(crate) struct Installation<'a> {
 }
 
 pub(super) fn install(root: &Path, public_key: &Path, snapshot: &Path) -> CliResult<bool> {
+    install_with(root, public_key, snapshot, &[])
+}
+
+/// Install with further policy drafts beside the usual first set.
+pub(super) fn install_with(
+    root: &Path,
+    public_key: &Path,
+    snapshot: &Path,
+    policy: &[Document],
+) -> CliResult<bool> {
     let owner = read_public_key(public_key)?;
     match fs::symlink_metadata(root) {
         Ok(_) => {
@@ -78,11 +88,11 @@ pub(super) fn install(root: &Path, public_key: &Path, snapshot: &Path) -> CliRes
     let drafts = stage.join(DRAFTS);
     fs::create_dir(&drafts)?;
     write_json(&drafts.join("signers.json"), &installation.signer_draft()?)?;
-    for document in initial_proposals()? {
+    for document in initial_proposals()?.iter().chain(policy) {
         if document.kind() == Kind::Defaults {
-            write_json(&drafts.join("defaults.json"), &document)?;
+            write_json(&drafts.join("defaults.json"), document)?;
         } else {
-            write_draft(&drafts, &document)?;
+            write_draft(&drafts, document)?;
         }
     }
     File::open(&drafts)?.sync_all()?;

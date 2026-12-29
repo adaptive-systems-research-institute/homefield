@@ -623,6 +623,11 @@ impl AuthorityStore {
         .map_err(PolicyUnavailable::Compilation)
     }
 
+    #[cfg(target_os = "linux")]
+    pub(crate) fn estate_key(&self) -> &LedgerKey {
+        &self.ledger_key
+    }
+
     pub(crate) fn matches_estate(&self, key: &LedgerKey) -> bool {
         self.ledger_key.matches(key)
     }

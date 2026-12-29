@@ -63,6 +63,17 @@ pub trait AddressRules {
 
     /// Probe access independently of rule reads and write acknowledgements.
     fn observe(&mut self, address: IpAddr, now: DateTime<Utc>) -> io::Result<Snapshot>;
+
+    /// Observe under the resolved asset identity when the address mapped to a
+    /// named asset in the estate inventory.
+    fn observe_target(
+        &mut self,
+        _resolved: Option<&str>,
+        address: IpAddr,
+        now: DateTime<Utc>,
+    ) -> io::Result<Snapshot> {
+        self.observe(address, now)
+    }
 }
 
 /// One installed enforcement service. Keys are the exact permitted addresses.
@@ -168,7 +179,8 @@ impl<B: AddressRules> LeaseTarget for AddressEstate<B> {
 
     fn observe(&mut self, undo: ExpiryUndo<'_>, now: DateTime<Utc>) -> io::Result<Snapshot> {
         let address = self.release_address(undo)?;
-        self.backend.observe(address, now)
+        let resolved = (!undo.target.starts_with("ip_address:")).then_some(undo.target);
+        self.backend.observe_target(resolved, address, now)
     }
 }
 
