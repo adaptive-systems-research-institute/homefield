@@ -39,6 +39,10 @@ impl FromStr for Range {
         let address: IpAddr = address
             .parse()
             .map_err(|_| format!("{text} is not a network such as 10.0.0.0/8"))?;
+        // It would never match, because every address is compared as IPv4.
+        if address.to_canonical() != address {
+            return Err(format!("write {text} as an IPv4 network"));
+        }
         let width = if address.is_ipv4() { 32 } else { 128 };
         let prefix = match prefix {
             Some(prefix) => prefix.parse().ok().filter(|prefix| *prefix <= width),
@@ -119,7 +123,14 @@ mod tests {
 
     #[test]
     fn reads_only_networks() {
-        for text in ["", "10.0.0.0/33", "10.0.0.0/", "10.0.0.0/-1", "network/8"] {
+        for text in [
+            "",
+            "10.0.0.0/33",
+            "10.0.0.0/",
+            "10.0.0.0/-1",
+            "network/8",
+            "::ffff:203.0.113.64/122",
+        ] {
             assert!(text.parse::<Range>().is_err(), "{text}");
         }
         let range: Range = serde_json::from_str("\"10.0.0.0/8\"").unwrap();
