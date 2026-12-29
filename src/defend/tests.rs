@@ -39,6 +39,8 @@ impl Host {
             log.into(),
             "--keep".into(),
             KEPT.into(),
+            "--decoy".into(),
+            dir.path().join("decoy.env").into(),
             "--yes".into(),
         ];
         up(&root, &args).unwrap();
@@ -237,6 +239,37 @@ fn stops_at_the_hourly_limit() {
     let events = defender.tick(crate::cli::now, || open(&host.root)).unwrap();
     assert_eq!(events.iter().filter(|event| is_block(event)).count(), 30);
     assert!(matches!(events.last(), Some(Event::Held { .. })));
+}
+
+#[test]
+fn one_use_of_the_decoy_is_enough() {
+    let (host, mut defender) = Host::new();
+    let planted = fs::read_to_string(host.dir.path().join("decoy.env")).unwrap();
+    let user = planted
+        .lines()
+        .find_map(|line| line.strip_prefix("BACKUP_SSH_USER="))
+        .unwrap();
+    let attempt = |address: &str| {
+        let mut log = OpenOptions::new()
+            .append(true)
+            .open(host.dir.path().join("auth.log"))
+            .unwrap();
+        writeln!(
+            log,
+            "Dec 29 04:30:00 host sshd[1]: Invalid user {user} from {address} port 22"
+        )
+        .unwrap();
+    };
+    attempt("192.0.2.4");
+    // Unlike failed logins, an attempt read late still counts.
+    defender.read = Some(host.now - Duration::minutes(20));
+    let events = host.tick(&mut defender, host.now);
+    assert!(events.len() == 1 && is_block(&events[0]), "{events:?}");
+    assert!(host.blocked("192.0.2.4"));
+    attempt(KEPT);
+    let events = defender.tick(crate::cli::now, || open(&host.root)).unwrap();
+    assert!(matches!(&events[..], [Event::Held { .. }]), "{events:?}");
+    assert!(!host.blocked(KEPT));
 }
 
 #[test]

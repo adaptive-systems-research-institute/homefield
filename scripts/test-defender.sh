@@ -57,21 +57,24 @@ wait_for() { # pattern
   fail "no event matched $1"
 }
 
-attacker=127.0.0.5 second=127.0.0.6 kept=127.0.0.7 admin=127.0.0.9
-"$homefield" up "$work/homefield" --key "$work/owner" --log "$work/auth.log" --keep "$kept" --yes
+attacker=127.0.0.5 second=127.0.0.6 kept=127.0.0.7 intruder=127.0.0.8 admin=127.0.0.9
+"$homefield" up "$work/homefield" --key "$work/owner" --log "$work/auth.log" --keep "$kept" --decoy "$work/backup.env" --yes
 "$homefield" defend "$work/homefield" >> "$work/events" 2>> "$work/errors" &
 defender=$!
 pids+=("$defender")
 for _ in $(seq 50); do grep -q defending "$work/errors" && break; sleep 0.1; done
 
 enters "$attacker" || fail "the attacker could not log in before the test"
-# A session that is open before the block.
-timeout 40 sshpass -p "$password" ssh -b "$attacker" -p 2222 \
-  -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PubkeyAuthentication=no \
-  "$user@127.0.0.1" 'while :; do echo open; sleep 0.2; done' > "$work/session" 2>/dev/null </dev/null &
-pids+=($!)
-for _ in $(seq 50); do [ -s "$work/session" ] && break; sleep 0.1; done
-[ -s "$work/session" ] || fail "the attacker's session did not open"
+open_session() { # address, output
+  timeout 60 sshpass -p "$password" ssh -b "$1" -p 2222 \
+    -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PubkeyAuthentication=no \
+    "$user@127.0.0.1" "sh -c 'exec -a tool-$1 sleep 60' & while :; do echo open; sleep 0.2; done" \
+    > "$2" 2>/dev/null </dev/null &
+  pids+=($!)
+  for _ in $(seq 50); do [ -s "$2" ] && return; sleep 0.1; done
+  fail "the session from $1 did not open"
+}
+open_session "$attacker" "$work/session"
 
 guess "$attacker"
 wait_for "\"blocked\",\"address\":\"$attacker\".*\"verified\":true"
@@ -84,7 +87,7 @@ enters "$admin" || fail "another address was locked out"
 echo "ok: another address still gets in"
 
 guess "$kept"
-wait_for "\"held\",\"address\":\"$kept\",\"outcome\":\"require_approval\""
+wait_for "\"held\",\"address\":\"$kept\",\"action\":\"block_ip\",\"outcome\":\"require_approval\""
 enters "$kept" || fail "the kept address was blocked"
 echo "ok: the kept address is left alone"
 
@@ -101,3 +104,20 @@ pids+=($!)
 sleep 1
 ! enters "$second" || fail "the block did not survive a restart"
 echo "ok: a block outlives a crash and a restart"
+
+open_session "$admin" "$work/admin"
+open_session "$intruder" "$work/intruder"
+pgrep -f "tool-$intruder" > /dev/null || fail "the intruder's background process did not start"
+. "$work/backup.env"
+start=$(date +%s%N)
+connect "$intruder" "$BACKUP_SSH_USER" "$BACKUP_SSH_PASSWORD" true || true
+wait_for "\"blocked\",\"address\":\"$intruder\""
+wait_for "\"sessions_ended\",\"address\":\"$intruder\",\"verified\":true"
+echo "ok: one use of the decoy is answered in $((($(date +%s%N) - start) / 1000000)) ms"
+! pgrep -f "tool-$intruder" > /dev/null || fail "the intruder's background process survived"
+pgrep -f "tool-$admin" > /dev/null || fail "the administrator's background process was killed"
+before=$(wc -l < "$work/admin")
+sleep 1
+[ "$(wc -l < "$work/admin")" -gt "$before" ] || fail "the administrator's session stopped"
+enters "$admin" || fail "the SSH server no longer accepts logins"
+echo "ok: the intruder's session and processes are gone, and the administrator's continue"

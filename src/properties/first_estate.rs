@@ -21,6 +21,7 @@ pub fn fact_schema() -> Result<FactSchema, FactError> {
         ("management_internet_reachable", FactType::Bool),
         ("oldest_unmitigated_exploited_days", FactType::Long),
         ("privileges", FactType::StringSet),
+        ("sessions_open", FactType::Bool),
         ("write_monitoring", FactType::Bool),
     ])
 }

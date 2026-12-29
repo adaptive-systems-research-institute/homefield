@@ -17,7 +17,7 @@ use serde_json::json;
 
 use crate::{
     authority::{candidate::WitnessSeed, canonical::canonical_document, store::AuthorityStore},
-    defend::{self, Defender, Settings},
+    defend::{self, Decoy, Defender, Settings},
     formats::{Document, Kind, parse_document},
     properties::first_estate,
 };
@@ -30,20 +30,27 @@ use super::{
     shadow,
 };
 
+const DECOY: &str = "/opt/backup.env";
 const LOGS: [&str; 2] = ["/var/log/auth.log", "/var/log/secure"];
 
 struct Options {
     key: PathBuf,
     settings: Settings,
+    decoy: Option<PathBuf>,
     yes: bool,
 }
 
 fn options(args: &[OsString]) -> CliResult<Options> {
     let (mut key, mut log, mut keep, mut yes) = (None, None, Vec::new(), false);
+    let (mut decoy, mut plant) = (None, true);
     let mut args = args.iter();
     while let Some(flag) = args.next() {
         if flag == "--yes" {
             yes = true;
+            continue;
+        }
+        if flag == "--no-decoy" {
+            plant = false;
             continue;
         }
         let value = args
@@ -52,6 +59,7 @@ fn options(args: &[OsString]) -> CliResult<Options> {
         match flag.to_str() {
             Some("--key") => key = Some(value.into()),
             Some("--log") => log = Some(value.into()),
+            Some("--decoy") => decoy = Some(PathBuf::from(value)),
             Some("--keep") => keep.push(address(value)?),
             _ => return Err(invalid(format!("unknown option {}", flag.display())).into()),
         }
@@ -75,7 +83,9 @@ fn options(args: &[OsString]) -> CliResult<Options> {
             failures: 5,
             window_minutes: 10,
             keep,
+            decoy: None,
         },
+        decoy: plant.then(|| decoy.unwrap_or_else(|| DECOY.into())),
         yes,
     })
 }
@@ -89,16 +99,27 @@ fn address(text: &OsString) -> CliResult<IpAddr> {
 }
 
 pub(crate) fn up(root: &Path, args: &[OsString]) -> CliResult<()> {
-    let Options { key, settings, yes } = options(args)?;
+    let Options {
+        key,
+        mut settings,
+        decoy,
+        yes,
+    } = options(args)?;
     println!("Homefield will watch {}.", settings.log.display());
     println!(
         "After {} failed SSH logins from one address in {} minutes, it drops all traffic from that address for 10 minutes.",
         settings.failures, settings.window_minutes
     );
+    if let Some(path) = &decoy {
+        println!(
+            "It plants a decoy SSH login in {}. The login opens nothing. An address that tries it is blocked at once, and its SSH sessions are ended.",
+            path.display()
+        );
+    }
     match settings.keep.as_slice() {
         [] => println!("No address is protected. Add yours with --keep if you connect remotely."),
         keep => println!(
-            "It never blocks these on its own: {}.",
+            "It never acts against these on its own: {}.",
             keep.iter()
                 .map(ToString::to_string)
                 .collect::<Vec<_>>()
@@ -119,6 +140,7 @@ pub(crate) fn up(root: &Path, args: &[OsString]) -> CliResult<()> {
     fs::write(&inventory, settings.inventory(now())?.to_string())?;
     let policy = defend::proposals()?;
     install::install_with(root, &public_key(&key)?, inventory.path(), &policy)?;
+    settings.decoy = decoy.map(Decoy::plant).transpose()?;
     settings.write(root)?;
     let signed = activate(root, &key)?;
     println!(
@@ -157,7 +179,7 @@ fn activate(root: &Path, key: &Path) -> CliResult<usize> {
     // A rate limit takes effect only with a request that shows it can bind.
     // The address is reserved for documentation, and nothing is carried out.
     let example = "192.0.2.1".parse().expect("fixed address");
-    let requests = ["unblock_ip", "block_ip"].map(|action| {
+    let requests = ["unblock_ip", "block_ip", "end_sessions"].map(|action| {
         Document::from_value(
             defend::request(action, example, &[], now()),
             Kind::ActionRequest,

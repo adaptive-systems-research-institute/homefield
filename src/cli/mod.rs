@@ -192,7 +192,7 @@ pub fn run() -> ExitCode {
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage: homefield up <dir> --key <ssh-key> [--log <file>] [--keep <address>]... [--yes]\n       \
+        "usage: homefield up <dir> --key <ssh-key> [--log <file>] [--keep <address>]... [--decoy <file> | --no-decoy] [--yes]\n       \
          homefield defend <dir>\n       \
          homefield undo <dir> <address>\n       \
          homefield install <dir> <owner-public-key> <inventory-export>\n       \

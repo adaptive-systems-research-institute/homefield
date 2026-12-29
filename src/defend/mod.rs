@@ -5,6 +5,8 @@
 
 mod firewall;
 mod local;
+mod receipt;
+mod sessions;
 mod ssh_log;
 #[cfg(test)]
 mod tests;
@@ -12,9 +14,9 @@ mod tests;
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
-    io::{self, Read, Seek, SeekFrom},
+    io::{self, Read, Seek, SeekFrom, Write},
     net::IpAddr,
-    os::unix::fs::MetadataExt,
+    os::unix::fs::{MetadataExt, PermissionsExt},
     path::{Path, PathBuf},
 };
 
@@ -43,14 +45,79 @@ use crate::{
 };
 
 use firewall::Firewall;
+use sessions::{END, End, Sessions};
 use ssh_log::Failures;
 
 pub(crate) const SERVICE: &str = "service:ssh";
 const SOURCE: &str = "source:ssh-log";
-const CLASS: &str = "auth.bruteforce";
-const RULE: &str = "rule:ssh-failed-logins";
 const AGENT: &str = "agent:host-defender";
 const SETTINGS: &str = "defend.json";
+
+/// What a rule saw. Each rule is the registered producer of one class.
+#[derive(Clone, Copy, PartialEq)]
+enum Signal {
+    FailedLogins,
+    DecoyUsed,
+}
+
+impl Signal {
+    fn class(self) -> &'static str {
+        match self {
+            Self::FailedLogins => "auth.bruteforce",
+            Self::DecoyUsed => "decoy.credential",
+        }
+    }
+
+    fn rule(self) -> &'static str {
+        match self {
+            Self::FailedLogins => "rule:ssh-failed-logins",
+            Self::DecoyUsed => "rule:ssh-decoy-login",
+        }
+    }
+}
+
+/// A finding as this pass raised it, with the rule's answer on a second look.
+struct Raised {
+    signal: Signal,
+    finding: Document,
+    recheck: Recheck,
+}
+
+/// A credential that opens nothing. Nobody has a reason to try it, so one
+/// attempt is enough.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Decoy {
+    pub(crate) path: PathBuf,
+    pub(crate) user: String,
+}
+
+impl Decoy {
+    pub(crate) fn plant(path: PathBuf) -> io::Result<Self> {
+        let mut random = [0; 14];
+        File::open("/dev/urandom")?.read_exact(&mut random)?;
+        let random: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
+        let (name, password) = random.split_at(4);
+        let user = format!("svc-backup-{name}");
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .map_err(|error| {
+                io::Error::new(
+                    error.kind(),
+                    format!("could not plant the decoy at {}: {error}", path.display()),
+                )
+            })?;
+        write!(
+            file,
+            "BACKUP_SSH_USER={user}\nBACKUP_SSH_PASSWORD={password}\nBACKUP_SSH_PORT=22\n"
+        )?;
+        // Whichever account an intruder has, it can read this.
+        file.set_permissions(fs::Permissions::from_mode(0o644))?;
+        Ok(Self { path, user })
+    }
+}
 
 /// Settings the owner can edit. They select what the rule watches. What the
 /// defender may do is in the signed policy.
@@ -63,6 +130,8 @@ pub(crate) struct Settings {
     /// Addresses the owner depends on. The map lists each one as critical, so
     /// the gate never lets a block on it run without a person.
     pub(crate) keep: Vec<IpAddr>,
+    #[serde(default)]
+    pub(crate) decoy: Option<Decoy>,
 }
 
 impl Settings {
@@ -202,7 +271,7 @@ impl Tail {
 struct Facts<'a> {
     estate: &'a EstateStore,
     receipts: PathBuf,
-    finding: Option<&'a Document>,
+    raised: Option<&'a Raised>,
     rechecks: BTreeMap<String, Recheck>,
 }
 
@@ -240,9 +309,9 @@ impl ExecutionFacts for Facts<'_> {
     }
 
     fn finding(&self, id: &str) -> Option<(&Document, &str)> {
-        self.finding
-            .filter(|finding| finding.value()["id"] == id)
-            .map(|finding| (finding, RULE))
+        self.raised
+            .filter(|raised| raised.finding.value()["id"] == id)
+            .map(|raised| (&raised.finding, raised.signal.rule()))
     }
 }
 
@@ -259,8 +328,13 @@ pub(crate) enum Event {
         until: Value,
         verified: Value,
     },
+    SessionsEnded {
+        address: IpAddr,
+        verified: Value,
+    },
     Held {
         address: IpAddr,
+        action: &'static str,
         outcome: Value,
         decision: String,
     },
@@ -279,6 +353,8 @@ pub(crate) struct Defender {
     settings: Settings,
     log: Tail,
     failures: Failures,
+    /// Addresses that used the decoy and have no answer yet.
+    decoyed: BTreeSet<IpAddr>,
     read: Option<DateTime<Utc>>,
     mapped: Option<DateTime<Utc>>,
     /// A pass may have stopped between the firewall and the ledger.
@@ -306,6 +382,7 @@ impl Defender {
             ),
             settings,
             log,
+            decoyed: BTreeSet::new(),
             read: None,
             mapped: None,
             recover: true,
@@ -327,7 +404,16 @@ impl Defender {
         // nothing about when they were written, so the count starts over.
         let last = self.read.replace(now);
         let late = last.is_some_and(|last| now - last > Duration::minutes(1));
-        for line in lines.iter().filter(|_| !late) {
+        for line in &lines {
+            // One attempt is enough whenever it was made.
+            if let Some(decoy) = &self.settings.decoy
+                && let Some(address) = ssh_log::tried(line, &decoy.user)
+            {
+                self.decoyed.insert(address);
+            }
+            if late {
+                continue;
+            }
             if let Some((address, times)) = ssh_log::failed_login(line) {
                 self.failures.record(address, times, now);
             }
@@ -339,7 +425,7 @@ impl Defender {
         }
         let over = self.failures.over(now);
         let ending = self.next_end.is_some_and(|end| end <= now);
-        if over.is_empty() && !ending && !self.recover {
+        if over.is_empty() && self.decoyed.is_empty() && !ending && !self.recover {
             return Ok(Vec::new());
         }
         let mut store = open()?;
@@ -350,24 +436,21 @@ impl Defender {
             return Err(error);
         }
         let mut events = self.release(&mut store, now)?;
-        for address in over {
-            // Each decision needs the time after the evidence before it. The
-            // gate treats a count with later evidence as unreadable.
-            let now = clock();
-            if firewall(&self.root)?.read(address)?.is_none() {
-                events.push(
-                    self.respond(&mut store, &estate, address, now)
-                        .unwrap_or_else(|error| {
-                            self.recover = true;
-                            Event::Failed {
-                                address,
-                                error: error.to_string(),
-                            }
-                        }),
-                );
+        let decoyed = self.decoyed.iter().map(|at| (*at, Signal::DecoyUsed));
+        let over = over.into_iter().map(|at| (at, Signal::FailedLogins));
+        for (address, signal) in decoyed.chain(over).collect::<Vec<_>>() {
+            if let Err(error) =
+                self.respond(&mut store, &estate, address, signal, &clock, &mut events)
+            {
+                self.recover = true;
+                events.push(Event::Failed {
+                    address,
+                    error: error.to_string(),
+                });
             }
             // One burst gets one answer. Further failures start a new count.
             self.failures.clear(address);
+            self.decoyed.remove(&address);
         }
         self.next_end = None;
         for block in in_force(&mut store)? {
@@ -392,7 +475,9 @@ impl Defender {
             let decision = &record.value()["document"];
             if record.value()["event"] == "decided"
                 && decision["outcome"] == "allow"
-                && decision["action_type"] == BLOCK
+                && let Some(action) = [BLOCK, END]
+                    .into_iter()
+                    .find(|action| decision["action_type"] == *action)
                 && decision["shadow"] == false
             {
                 let allow = document_hash(decision).map_err(invalid)?;
@@ -400,7 +485,7 @@ impl Defender {
                     && let Ok(address) = address_text(&decision["target"]).parse()
                 {
                     let resolved = decision["computed"]["target"].as_str().map(Into::into);
-                    unfinished.push((allow, address, resolved));
+                    unfinished.push((action, allow, address, resolved));
                 }
             }
         }
@@ -408,24 +493,31 @@ impl Defender {
         let facts = Facts {
             estate,
             receipts: receipts(&self.root),
-            finding: None,
+            raised: None,
             rechecks: BTreeMap::new(),
         };
-        for (allow, address, resolved) in unfinished {
-            let issuer = self.issuer(store, address, resolved)?;
-            Dispatch {
-                profile: Profile::Hold,
-                schema: &fact_schema().map_err(invalid)?,
-                facts: &facts,
-                attribution: &attribution(&settings),
+        let schema = fact_schema().map_err(invalid)?;
+        let attribution = attribution(&settings);
+        let dispatch = Dispatch {
+            profile: Profile::Respond,
+            schema: &schema,
+            facts: &facts,
+            attribution: &attribution,
+        };
+        for (action, allow, address, resolved) in unfinished {
+            if action == BLOCK {
+                let issuer = self.blocker(store, address, resolved)?;
+                dispatch.reconcile::<_, Block>(store, &issuer, &allow)
+            } else {
+                let issuer = self.ender(store, address, resolved);
+                dispatch.reconcile::<_, End>(store, &issuer, &allow)
             }
-            .reconcile::<_, Block>(store, &issuer, &allow)
             .map_err(io::Error::other)?;
         }
         Ok(())
     }
 
-    fn issuer(
+    fn blocker(
         &self,
         store: &AuthorityStore,
         address: IpAddr,
@@ -440,6 +532,24 @@ impl Defender {
             ),
             crate::cli::now,
         ))
+    }
+
+    fn ender(
+        &self,
+        store: &AuthorityStore,
+        address: IpAddr,
+        resolved: Option<String>,
+    ) -> LocalIssuer<Sessions> {
+        LocalIssuer::new(
+            store.estate_key().clone(),
+            Sessions {
+                service: SERVICE,
+                address,
+                resolved,
+                receipts: self.root.join("sessions"),
+            },
+            crate::cli::now,
+        )
     }
 
     fn release(&self, store: &mut AuthorityStore, now: DateTime<Utc>) -> io::Result<Vec<Event>> {
@@ -464,47 +574,94 @@ impl Defender {
         Ok(events)
     }
 
+    /// Block the address first, so that it cannot come back while its
+    /// sessions end. Only the decoy shows that whoever holds them is an
+    /// intruder. Failed logins can come from someone else behind the address.
     fn respond(
         &self,
         store: &mut AuthorityStore,
         estate: &EstateStore,
         address: IpAddr,
-        now: DateTime<Utc>,
-    ) -> io::Result<Event> {
-        let evidence = json!({
-            "rule": RULE, "address": address, "failures": self.settings.failures,
-            "window_minutes": self.settings.window_minutes, "observed": timestamp(now),
+        signal: Signal,
+        clock: &impl Fn() -> DateTime<Utc>,
+        events: &mut Vec<Event>,
+    ) -> io::Result<()> {
+        let blocked = firewall(&self.root)?.read(address)?.is_some();
+        let sessions = signal == Signal::DecoyUsed && sessions::open_from(address)?;
+        if blocked && !sessions {
+            return Ok(());
+        }
+        let raised = self.raise(address, signal, clock())?;
+        // A failure of one action must not keep the other from running.
+        let block = if blocked {
+            Ok(())
+        } else {
+            self.act(store, estate, address, BLOCK, &raised, clock())
+                .map(|event| events.push(event))
+        };
+        if sessions {
+            events.push(self.act(store, estate, address, END, &raised, clock())?);
+        }
+        block
+    }
+
+    fn raise(&self, address: IpAddr, signal: Signal, now: DateTime<Utc>) -> io::Result<Raised> {
+        let mut evidence = json!({
+            "rule": signal.rule(), "address": address, "observed": timestamp(now),
         });
+        if signal == Signal::FailedLogins {
+            evidence["failures"] = json!(self.settings.failures);
+            evidence["window_minutes"] = json!(self.settings.window_minutes);
+        }
         let evidence = sha256(evidence.to_string().as_bytes());
-        let id = format!("f-ssh-{}", &evidence[7..23]);
         let finding = Document::from_value(
             json!({
-                "kind": "finding", "spec": "adf/0.1", "id": id, "class": CLASS,
+                "kind": "finding", "spec": "adf/0.1",
+                "id": format!("f-ssh-{}", &evidence[7..23]), "class": signal.class(),
                 "subject": format!("ip_address:{address}"), "assets": [SERVICE],
-                "property": null, "produced_by": RULE, "sources": [SOURCE],
+                "property": null, "produced_by": signal.rule(), "sources": [SOURCE],
                 "observed": timestamp(now), "evidence_ref": evidence,
             }),
             Kind::Finding,
         )
         .map_err(invalid)?;
-        Findings::open(&self.root, false)?.submit(&finding, RULE)?;
+        Findings::open(&self.root, false)?.submit(&finding, signal.rule())?;
+        let holds = match signal {
+            Signal::FailedLogins => self.failures.holds(address, now),
+            Signal::DecoyUsed => self.decoyed.contains(&address),
+        };
+        Ok(Raised {
+            signal,
+            finding,
+            recheck: if holds {
+                Recheck::Holds
+            } else {
+                Recheck::Fails
+            },
+        })
+    }
+
+    /// Ask the gate for one action, and carry it out if the gate allows it.
+    fn act(
+        &self,
+        store: &mut AuthorityStore,
+        estate: &EstateStore,
+        address: IpAddr,
+        action: &'static str,
+        raised: &Raised,
+        now: DateTime<Utc>,
+    ) -> io::Result<Event> {
+        let id = raised.finding.value()["id"].as_str().unwrap_or_default();
         let facts = Facts {
             estate,
             receipts: receipts(&self.root),
-            finding: Some(&finding),
-            rechecks: BTreeMap::from([(
-                id.clone(),
-                if self.failures.holds(address, now) {
-                    Recheck::Holds
-                } else {
-                    Recheck::Fails
-                },
-            )]),
+            raised: Some(raised),
+            rechecks: BTreeMap::from([(id.to_owned(), raised.recheck)]),
         };
         let schema = fact_schema().map_err(invalid)?;
         let settings = sha256(&serde_json::to_vec(&self.settings)?);
         let attribution = attribution(&settings);
-        let request = request(BLOCK, address, &[&id], now);
+        let request = request(action, address, &[id], now);
         let snapshot = facts.snapshot(now).map_err(invalid)?;
         let record = store.decide(
             &schema,
@@ -523,35 +680,44 @@ impl Defender {
         if decision["outcome"] != "allow" {
             return Ok(Event::Held {
                 address,
+                action,
                 outcome: decision["outcome"].clone(),
                 decision: allow,
             });
         }
         let resolved = decision["computed"]["target"].as_str().map(Into::into);
-        let issuer = self.issuer(store, address, resolved)?;
         let target = format!("ip_address:{address}");
-        let done = Dispatch {
-            profile: Profile::Hold,
+        let request = Request {
+            allow: &allow,
+            target: &target,
+            undo_of: None,
+        };
+        let dispatch = Dispatch {
+            profile: Profile::Respond,
             schema: &schema,
             facts: &facts,
             attribution: &attribution,
+        };
+        if action == BLOCK {
+            let issuer = self.blocker(store, address, resolved)?;
+            let done = dispatch
+                .execute(store, &issuer, request, &mut Block)
+                .map_err(io::Error::other)?;
+            Ok(Event::Blocked {
+                address,
+                until: done.value()["lease_until"].clone(),
+                verified: done.value()["verified"].clone(),
+            })
+        } else {
+            let issuer = self.ender(store, address, resolved);
+            let done = dispatch
+                .execute(store, &issuer, request, &mut End)
+                .map_err(io::Error::other)?;
+            Ok(Event::SessionsEnded {
+                address,
+                verified: done.value()["verified"].clone(),
+            })
         }
-        .execute(
-            store,
-            &issuer,
-            Request {
-                allow: &allow,
-                target: &target,
-                undo_of: None,
-            },
-            &mut Block,
-        )
-        .map_err(io::Error::other)?;
-        Ok(Event::Blocked {
-            address,
-            until: done.value()["lease_until"].clone(),
-            verified: done.value()["verified"].clone(),
-        })
     }
 }
 

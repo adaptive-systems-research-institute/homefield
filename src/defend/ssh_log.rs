@@ -18,6 +18,20 @@ static FAILED: LazyLock<Regex> = LazyLock::new(|| {
     .expect("fixed pattern")
 });
 
+static TRIED: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"^(?:[A-Z][a-z]{2} +\d+ [\d:]{8}|\d{4}-\S+) \S+ sshd(?:-session|-auth)?\[\d+\]: (?:message repeated \d+ times: \[ )?(?:Invalid user |Failed \S+ for (?:invalid user )?)(?P<user>.*) from (?P<address>[0-9A-Fa-f.:]+) port \d+(?: ssh2\]?)?$",
+    )
+    .expect("fixed pattern")
+});
+
+/// The address behind an attempt to log in under exactly this name.
+pub(crate) fn tried(line: &str, user: &str) -> Option<IpAddr> {
+    let found = TRIED.captures(line.trim_end())?;
+    let address: IpAddr = found["address"].parse().ok()?;
+    (found["user"] == *user).then(|| address.to_canonical())
+}
+
 pub(crate) fn failed_login(line: &str) -> Option<(IpAddr, usize)> {
     let found = FAILED.captures(line.trim_end())?;
     let address: IpAddr = found["address"].parse().ok()?;
@@ -108,6 +122,25 @@ mod tests {
             ),
             Some(("2001:db8::1".parse().unwrap(), 1))
         );
+    }
+
+    #[test]
+    fn matches_only_the_whole_user_name() {
+        let address = "192.0.2.4".parse().unwrap();
+        for message in [
+            "Invalid user decoy from 192.0.2.4 port 22",
+            "Failed password for invalid user decoy from 192.0.2.4 port 22 ssh2",
+            "Failed publickey for decoy from 192.0.2.4 port 22 ssh2",
+        ] {
+            assert_eq!(tried(&line(message), "decoy"), Some(address), "{message}");
+        }
+        for message in [
+            "Invalid user decoy2 from 192.0.2.4 port 22",
+            "Invalid user decoy from 198.51.100.9 port 1 from 192.0.2.4 port 22",
+            "Accepted password for decoy from 192.0.2.4 port 22 ssh2",
+        ] {
+            assert_eq!(tried(&line(message), "decoy"), None, "{message}");
+        }
     }
 
     #[test]
