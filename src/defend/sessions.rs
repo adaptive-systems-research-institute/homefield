@@ -138,10 +138,16 @@ impl Stopping {
     /// Those that still run. The start time tells a process from a later one
     /// that has the same ID.
     fn left(&self, processes: &BTreeMap<u32, Process>) -> io::Result<BTreeSet<u32>> {
-        let (boot, recorded): (String, BTreeMap<u32, u64>) = match fs::read(&self.0) {
-            Ok(bytes) => serde_json::from_slice(&bytes)?,
+        let record = match fs::read(&self.0) {
+            Ok(bytes) => bytes,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(BTreeSet::new()),
             Err(error) => return Err(error),
+        };
+        // An earlier version kept no boot ID, so its record proves nothing
+        // about the processes that run now.
+        let Ok((boot, recorded)) = serde_json::from_slice::<(String, BTreeMap<u32, u64>)>(&record)
+        else {
+            return Ok(BTreeSet::new());
         };
         // Start times count from the start of the host, which ends them all.
         if boot != boot_id()? {
@@ -505,5 +511,9 @@ mod tests {
             fs::write(&stopping.0, serde_json::to_vec(&record).unwrap()).unwrap();
             assert_eq!(open_from(dir.path(), address).unwrap(), found);
         }
+        // The record of an earlier version does not stop recovery.
+        fs::write(&stopping.0, format!("{{\"{own}\":{started}}}")).unwrap();
+        assert!(!open_from(dir.path(), address).unwrap());
+        assert!(left_behind(dir.path()).unwrap().is_empty());
     }
 }
