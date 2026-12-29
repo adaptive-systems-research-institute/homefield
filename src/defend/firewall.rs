@@ -37,12 +37,14 @@ add rule inet homefield input ip6 saddr @blocked6 drop
 
 pub(crate) struct Firewall {
     receipts: Receipts,
+    sessions: PathBuf,
 }
 
 impl Firewall {
-    pub(crate) fn open(receipts: PathBuf) -> io::Result<Self> {
+    pub(crate) fn open(receipts: PathBuf, sessions: PathBuf) -> io::Result<Self> {
         Ok(Self {
             receipts: Receipts::open(receipts)?,
+            sessions,
         })
     }
 
@@ -89,7 +91,7 @@ impl Firewall {
                 "name": "blocked", "value": self.enforced(address)?,
                 "source": "source:kernel-ruleset", "confirmed": now, "fresh_for": "1m"
             }, {
-                "name": sessions::OPEN, "value": sessions::open_from(address)?,
+                "name": sessions::OPEN, "value": sessions::open_from(&self.sessions, address)?,
                 "source": "source:kernel-ruleset", "confirmed": now, "fresh_for": "1m"
             }]
         });

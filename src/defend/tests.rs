@@ -340,6 +340,26 @@ fn only_the_decoy_ends_sessions_without_a_person() {
 }
 
 #[test]
+fn asks_again_to_finish_an_interrupted_end() {
+    let (host, mut defender) = Host::new();
+    let mut child = Command::new("sleep").arg("60").spawn().unwrap();
+    let stat = fs::read_to_string(format!("/proc/{}/stat", child.id())).unwrap();
+    let started: u64 = stat.split(' ').nth(21).unwrap().parse().unwrap();
+    let stopping = host.root.join("sessions/stopping");
+    fs::create_dir_all(&stopping).unwrap();
+    let left = json!({child.id().to_string(): started});
+    fs::write(stopping.join("192.0.2.4"), left.to_string()).unwrap();
+    let events = defender.tick(crate::cli::now, || open(&host.root)).unwrap();
+    assert!(
+        matches!(&events[..], [block, Event::SessionsEnded { verified, .. }]
+            if is_block(block) && *verified == true),
+        "{events:?}"
+    );
+    assert!(!child.wait().unwrap().success());
+    assert!(host.tick(&mut defender, crate::cli::now()).is_empty());
+}
+
+#[test]
 fn setup_continues_after_a_failed_signature() {
     let host = Host::unsigned();
     let key = host.dir.path().join("owner");

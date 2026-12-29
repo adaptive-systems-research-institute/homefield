@@ -5,7 +5,7 @@ use std::{
     fs, io,
     net::{IpAddr, Ipv4Addr, Ipv6Addr},
     os::unix::fs::MetadataExt,
-    path::PathBuf,
+    path::{Path, PathBuf},
 };
 
 use rustix::process::{Pid, Signal, kill_process};
@@ -26,6 +26,7 @@ pub(super) const END: &str = "end_sessions";
 pub(super) const OPEN: &str = "sessions_open";
 const ESTABLISHED: &str = "01";
 const LISTEN: &str = "0A";
+const STOPPING: &str = "stopping";
 
 pub(super) struct End;
 
@@ -80,7 +81,7 @@ impl LocalEstate for Sessions {
         }
         let receipts = Receipts::open(self.receipts.clone())?;
         receipts.write(self.address, attempt.decision, attempt.at, false)?;
-        end(self.address)?;
+        end(&self.receipts, self.address)?;
         receipts.write(self.address, attempt.decision, attempt.at, true)?;
         Ok(Self::effect(attempt.at))
     }
@@ -89,7 +90,7 @@ impl LocalEstate for Sessions {
         let receipt =
             Receipts::open(self.receipts.clone())?.read(self.address, attempt.decision)?;
         Ok(match receipt {
-            Some(receipt) if receipt.applied || !open_from(self.address)? => {
+            Some(receipt) if receipt.applied || !open_from(&self.receipts, self.address)? => {
                 Some(Self::effect(receipt.at))
             }
             _ => None,
@@ -97,31 +98,108 @@ impl LocalEstate for Sessions {
     }
 }
 
-/// Whether an SSH server process still serves a connection from the address.
-pub(super) fn open_from(address: IpAddr) -> io::Result<bool> {
-    Ok(!servers(address, &processes()?)?.is_empty())
+/// Whether an SSH server process still serves a connection from the address, or
+/// an interrupted end left some of its processes behind.
+pub(super) fn open_from(receipts: &Path, address: IpAddr) -> io::Result<bool> {
+    let processes = processes()?;
+    Ok(!servers(address, &processes)?.is_empty()
+        || !Stopping::of(receipts, address).left(&processes)?.is_empty())
+}
+
+/// The addresses whose processes an interrupted end left behind.
+pub(super) fn left_behind(receipts: &Path) -> io::Result<Vec<IpAddr>> {
+    let entries = match fs::read_dir(receipts.join(STOPPING)) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error),
+    };
+    let processes = processes()?;
+    let mut found = Vec::new();
+    for entry in entries {
+        let name = entry?.file_name();
+        if let Some(address) = name.to_str().and_then(|name| name.parse().ok())
+            && !Stopping::of(receipts, address).left(&processes)?.is_empty()
+        {
+            found.push(address);
+        }
+    }
+    Ok(found)
+}
+
+/// The processes that an end of sessions stops, written before it stops them.
+/// A crash in between cannot lose them, even once their connection is gone.
+struct Stopping(PathBuf);
+
+impl Stopping {
+    fn of(receipts: &Path, address: IpAddr) -> Self {
+        Self(receipts.join(STOPPING).join(address.to_string()))
+    }
+
+    /// Those that still run. The start time tells a process from a later one
+    /// that has the same ID.
+    fn left(&self, processes: &BTreeMap<u32, Process>) -> io::Result<BTreeSet<u32>> {
+        let recorded: BTreeMap<u32, u64> = match fs::read(&self.0) {
+            Ok(bytes) => serde_json::from_slice(&bytes)?,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => BTreeMap::new(),
+            Err(error) => return Err(error),
+        };
+        Ok(recorded
+            .into_iter()
+            .filter(|(id, started)| {
+                processes
+                    .get(id)
+                    .is_some_and(|process| process.started == *started && !process.ended)
+            })
+            .map(|(id, _)| id)
+            .collect())
+    }
+
+    fn write(&self, members: &BTreeSet<u32>, processes: &BTreeMap<u32, Process>) -> io::Result<()> {
+        let recorded: BTreeMap<u32, u64> = members
+            .iter()
+            .filter_map(|id| Some((*id, processes.get(id)?.started)))
+            .collect();
+        let directory = self.0.parent().expect("a file in a directory");
+        fs::create_dir_all(directory)?;
+        let mut pending = tempfile::NamedTempFile::new_in(directory)?;
+        serde_json::to_writer(&mut pending, &recorded)?;
+        pending.as_file().sync_all()?;
+        pending.persist(&self.0)?;
+        fs::File::open(directory)?.sync_all()
+    }
+
+    fn clear(&self) -> io::Result<()> {
+        match fs::remove_file(&self.0) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
+    }
 }
 
 /// Stop every process of the sessions before killing any, so that none can
 /// start another one that is missed.
-fn end(address: IpAddr) -> io::Result<()> {
+fn end(receipts: &Path, address: IpAddr) -> io::Result<()> {
     let own = std::process::id();
+    let stopping = Stopping::of(receipts, address);
     let mut stopped = BTreeSet::new();
     loop {
         let processes = processes()?;
         let mut members = servers(address, &processes)?;
+        members.extend(stopping.left(&processes)?);
         members.extend(stopped.iter().copied());
         let members = with_members(members, &processes);
         if members.contains(&own) || members.contains(&1) {
             for process in &stopped {
                 signal(*process, Signal::CONT)?;
             }
+            stopping.clear()?;
             return Err(io::Error::other("Homefield runs in one of these sessions"));
         }
         let new: Vec<u32> = members.difference(&stopped).copied().collect();
         if new.is_empty() {
             break;
         }
+        stopping.write(&members, &processes)?;
         for process in new {
             signal(process, Signal::STOP)?;
             stopped.insert(process);
@@ -132,8 +210,8 @@ fn end(address: IpAddr) -> io::Result<()> {
     }
     // The kernel closes the sockets as it takes the processes down.
     for _ in 0..50 {
-        if !open_from(address)? {
-            break;
+        if !open_from(receipts, address)? {
+            return stopping.clear();
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
@@ -153,6 +231,10 @@ fn signal(process: u32, signal: Signal) -> io::Result<()> {
 
 struct Process {
     parent: u32,
+    /// In clock ticks since the host started.
+    started: u64,
+    /// Only its entry is left, until its parent collects it.
+    ended: bool,
     name: String,
     root: bool,
     /// The systemd scope of the login that started the process.
@@ -177,12 +259,14 @@ fn processes() -> io::Result<BTreeMap<u32, Process>> {
             continue;
         };
         let cgroup = fs::read_to_string(path.join("cgroup")).unwrap_or_default();
-        if let Some((name, parent)) = parse_stat(&stat) {
+        if let Some(stat) = parse_stat(&stat) {
             found.insert(
                 id,
                 Process {
-                    parent,
-                    name: name.into(),
+                    parent: stat.parent,
+                    started: stat.started,
+                    ended: stat.state == "Z",
+                    name: stat.name.into(),
                     root: metadata.uid() == 0,
                     scope: login_scope(&cgroup).map(Into::into),
                 },
@@ -192,11 +276,23 @@ fn processes() -> io::Result<BTreeMap<u32, Process>> {
     Ok(found)
 }
 
+struct Stat<'a> {
+    name: &'a str,
+    state: &'a str,
+    parent: u32,
+    started: u64,
+}
+
 /// A process chooses its own name, which can hold spaces and parentheses.
-fn parse_stat(stat: &str) -> Option<(&str, u32)> {
+fn parse_stat(stat: &str) -> Option<Stat<'_>> {
     let (start, end) = (stat.find('(')?, stat.rfind(')')?);
-    let parent = stat.get(end + 1..)?.split_whitespace().nth(1)?;
-    Some((stat.get(start + 1..end)?, parent.parse().ok()?))
+    let mut fields = stat.get(end + 1..)?.split_whitespace();
+    Some(Stat {
+        name: stat.get(start + 1..end)?,
+        state: fields.next()?,
+        parent: fields.next()?.parse().ok()?,
+        started: fields.nth(17)?.parse().ok()?,
+    })
 }
 
 fn login_scope(cgroup: &str) -> Option<&str> {
@@ -320,9 +416,11 @@ mod tests {
 
     #[test]
     fn reads_a_process_that_names_itself() {
+        let stat = "7 (a) S 1 (b) T 42 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 2200 23";
+        let stat = parse_stat(stat).unwrap();
         assert_eq!(
-            parse_stat("7 (a) S 1 (b) S 42 7 7"),
-            Some(("a) S 1 (b", 42))
+            (stat.name, stat.state, stat.parent, stat.started),
+            ("a) S 1 (b", "T", 42, 2200)
         );
         assert_eq!(
             login_scope("0::/user.slice/user-0.slice/session-5.scope/x\n"),
@@ -335,6 +433,8 @@ mod tests {
     fn a_session_is_its_processes_and_its_login() {
         let process = |parent, scope: Option<&str>| Process {
             parent,
+            started: 1,
+            ended: false,
             name: "x".into(),
             root: false,
             scope: scope.map(Into::into),
@@ -360,5 +460,32 @@ mod tests {
             BTreeSet::from([10, 20, 21, 22, 23, 30, 31])
         );
         assert!(with_members(BTreeSet::new(), &processes).is_empty());
+    }
+    #[test]
+    fn finishes_an_end_that_a_crash_interrupted() {
+        let dir = tempfile::tempdir().unwrap();
+        let address = "192.0.2.4".parse().unwrap();
+        let mut child = std::process::Command::new("sleep")
+            .arg("60")
+            .spawn()
+            .unwrap();
+        let running = processes().unwrap();
+        let stopping = Stopping::of(dir.path(), address);
+        stopping
+            .write(&BTreeSet::from([child.id()]), &running)
+            .unwrap();
+        signal(child.id(), Signal::STOP).unwrap();
+        // The connection is gone, and one process of the session is not.
+        assert!(open_from(dir.path(), address).unwrap());
+        assert_eq!(left_behind(dir.path()).unwrap(), [address]);
+
+        end(dir.path(), address).unwrap();
+        assert!(!child.wait().unwrap().success());
+        assert!(!open_from(dir.path(), address).unwrap());
+        assert!(left_behind(dir.path()).unwrap().is_empty());
+
+        // A later process with the same ID is left alone.
+        fs::write(&stopping.0, format!("{{\"{}\":0}}", std::process::id())).unwrap();
+        assert!(!open_from(dir.path(), address).unwrap());
     }
 }

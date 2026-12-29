@@ -394,6 +394,7 @@ impl Tail {
 struct Facts<'a> {
     estate: &'a EstateStore,
     receipts: PathBuf,
+    session_receipts: PathBuf,
     shield_receipts: PathBuf,
     finding: Option<(&'a Document, &'a str)>,
     rechecks: BTreeMap<String, Recheck>,
@@ -435,7 +436,7 @@ impl ExecutionFacts for Facts<'_> {
             .strip_prefix("ip_address:")
             .and_then(|address| address.parse().ok())
             .ok_or_else(|| unreadable("the target is not an address"))?;
-        Firewall::open(self.receipts.clone())
+        Firewall::open(self.receipts.clone(), self.session_receipts.clone())
             .and_then(|mut firewall| firewall.observe(address, now))
             .map(Some)
             .map_err(unreadable)
@@ -648,11 +649,18 @@ impl Defender {
             return Ok(Vec::new());
         }
         let mut store = open()?;
-        if (std::mem::take(&mut self.recover) || shields_changed)
+        let recover = std::mem::take(&mut self.recover);
+        if (recover || shields_changed)
             && let Err(error) = reconcile_all(&self.root, &self.settings, &mut store, &estate)
         {
             self.recover = true;
             return Err(error);
+        }
+        if recover {
+            // Only the decoy leads to ended sessions. Recovery itself changes
+            // nothing, so finishing one is a new request to the gate.
+            self.decoyed
+                .extend(sessions::left_behind(&session_receipts(&self.root))?);
         }
         let mut events = self.release(&mut store, now)?;
         if std::mem::take(&mut self.reapply) {
@@ -790,7 +798,8 @@ impl Defender {
         events: &mut Vec<Event>,
     ) -> io::Result<()> {
         let blocked = firewall(&self.root)?.read(address)?.is_some();
-        let sessions = signal == Signal::DecoyUsed && sessions::open_from(address)?;
+        let sessions = signal == Signal::DecoyUsed
+            && sessions::open_from(&session_receipts(&self.root), address)?;
         if blocked && !sessions {
             return Ok(());
         }
@@ -858,6 +867,7 @@ impl Defender {
         let facts = Facts {
             estate,
             receipts: receipts(&self.root),
+            session_receipts: session_receipts(&self.root),
             shield_receipts: shield_receipts(&self.root),
             finding: Some((&raised.finding, raised.signal.rule())),
             rechecks: BTreeMap::from([(id.to_owned(), raised.recheck)]),
@@ -976,6 +986,7 @@ fn reconcile_all(
     let facts = Facts {
         estate,
         receipts: receipts(root),
+        session_receipts: session_receipts(root),
         shield_receipts: shield_receipts(root),
         finding: None,
         rechecks: BTreeMap::new(),
@@ -1069,6 +1080,7 @@ fn apply_shield_in(
     let facts = Facts {
         estate,
         receipts: receipts(root),
+        session_receipts: session_receipts(root),
         shield_receipts: shield_receipts(root),
         finding: Some((&finding, SHIELD_RULE)),
         rechecks: BTreeMap::from([(id.clone(), Recheck::Holds)]),
@@ -1240,7 +1252,7 @@ fn session_issuer(
             service: SERVICE,
             address,
             resolved,
-            receipts: root.join("sessions"),
+            receipts: session_receipts(root),
         },
         crate::cli::now,
     )
@@ -1358,6 +1370,10 @@ fn receipts(root: &Path) -> PathBuf {
     root.join("firewall")
 }
 
+fn session_receipts(root: &Path) -> PathBuf {
+    root.join("sessions")
+}
+
 fn shield_receipts(root: &Path) -> PathBuf {
     root.join("shields")
 }
@@ -1377,7 +1393,7 @@ fn shield_receipt_state(root: &Path) -> Option<Vec<(String, u64, Option<SystemTi
 }
 
 fn firewall(root: &Path) -> io::Result<Firewall> {
-    Firewall::open(receipts(root))
+    Firewall::open(receipts(root), session_receipts(root))
 }
 
 fn shields(root: &Path) -> io::Result<KernelShields> {

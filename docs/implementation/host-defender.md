@@ -39,7 +39,7 @@ Ending a session cannot be undone, and unsaved work in it is lost. The signed po
 
 The host's own addresses, loopback included, are always kept. Any action against a kept address needs approval. So does every block or ended session after the 30th of its kind in an hour, and every shield after the 10th. The defender reports these as `held` and does nothing. It does not yet carry out a held action after an approval.
 
-If the defender stops, its blocks stay in the kernel. When it starts again it records any block that it had not recorded yet, and ends those whose time is up. While it is stopped, nothing ends a block.
+If the defender stops, its blocks stay in the kernel. When it starts again it records any block that it had not recorded yet, and ends those whose time is up. While it is stopped, nothing ends a block. If it stops while it is ending a session, it asks the gate again when it starts and ends what is left of that session.
 
 ## Kernel exploit shields
 
