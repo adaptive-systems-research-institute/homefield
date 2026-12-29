@@ -33,7 +33,7 @@ An ADF is the system that turns those advantages into routine work. [The thesis]
 
 ## Profiles
 
-The specification's profiles describe what an installation covers.
+The implementation follows the specification's profiles in order, and each profile is useful by itself.
 
 | Profile | The system can | Risk to the estate |
 |---|---|---|
@@ -42,7 +42,7 @@ The specification's profiles describe what an installation covers.
 | Hold | Carry out holding actions at the level the gate decides, within leases and rate limits | Bounded by the defaults, the grants and the rate limits |
 | Respond | Evict and restore, at the level the gate decides | Bounded by the defaults, the grants and approvals |
 
-The specification separates a core from twelve later additions, among them earned autonomy and decoys. The core and the additions exist as library code. The build order below connects them to real systems.
+The specification separates a core from twelve later additions, among them earned autonomy and decoys. The core is built first, and each addition follows as a step of its own.
 
 Four choices keep the build within reach of a small team. [The implementation brief](implementation/implementation-brief.md) has the detail.
 
@@ -51,11 +51,20 @@ Four choices keep the build within reach of a small team. [The implementation br
 - **Reuse published defensive work.** OpenAI's `codex-security` and Anthropic's reference harness publish skills for the find, validate and fix loop under Apache-2.0, and the AIxCC systems are open source. The Harden profile starts from those.
 - **Stay model-agnostic.** The system has to run on open-weight models, with cyber-capable models from trusted-access programs as an upgrade. Hugging Face found during its July 2026 incident that hosted frontier models refused forensic work on real attack payloads, and it ran an open-weight model on its own infrastructure.
 
-## Build order
+## Phases
 
-Homefield is built as vertical slices. Each one runs from a sensor through an agent and the gate to an actuator on a real system, with an undo. A slice is done when it passes its own end-to-end test, repeatably, on a disposable machine. No slice waits for a period of observation, a study or a comparison with another project.
+| Phase | Work | Exit conditions |
+|---|---|---|
+| 0. Foundations | The thesis, the threat model, specification v0.1 and a probe of the gate's policy engine | The specification and its companion documents are public |
+| 1. Map | The formats, the gate, the ledger and the estate map; the range as code; existing open ADFs installed in the range and checked against the specification; the Map profile on the range; a first recorded AOF run | At least two existing ADFs assessed. The system maps the range and verifies about ten properties. One AOF run has complete telemetry |
+| 2. Hold | Grants, leases and rate limits in force; low-regret actions in the range; shadow mode on the institute's own systems; the first stage of the behavior catalog; the paired baseline | The paired baseline and the first catalog stage are reported |
+| 3. Respond | Actions with approval; the specification's later additions; the rotating range; one pilot on an estate the institute does not own | The pilot is complete. Specification v0.2 records what building and running the system changed |
 
-The gate stays at the center of every slice. It is deterministic code that evaluates signed policy with Cedar. An agent can ask for any action, and nothing it says changes the answer.
+Versions of the specification follow the evidence: 0.1 is a design, 0.2 follows the first implementation in the range, and 1.0 waits for a deployment on a real estate. The [draft changes for 0.2](implementation/spec-0.2-draft.md) are proposals.
+
+### Next iterations
+
+The next two iterations are vertical slices. Each connects a sensor, an agent, the gate and an actuator on a real system, with an undo. They cut across the phases above and leave the phases' exit conditions in place. The gate stays deterministic code that evaluates signed policy with Cedar, so nothing an agent says changes its answer.
 
 | Slice | What it does | Done when |
 |---|---|---|
@@ -63,23 +72,6 @@ The gate stays at the center of every slice. It is deterministic code that evalu
 | 2. Shield an exploited vulnerability | The [threat graph](implementation/threat-graph.md) shows that a vulnerability on the host is being exploited and where it is fixed. An agent prepares a shield that blocks the exploit until the fix is installed, and tests it against a reproducer. The gate decides, and Homefield removes the shield afterward | The reproducer succeeds before the shield and fails after it, the workload stays healthy, a request outside policy is refused, and removing the shield restores the first behavior |
 
 Slice 1 runs on stock Linux. The mechanism for slice 2 is open. [Shirudo](https://docs.shirudo.dev/start/faq.html) loads signed shields, but it is pre-release and its targets need a kernel that common distributions do not ship yet, and a TPM 2.0. Something with less friction may come first.
-
-### What was removed
-
-- **The month of shadow mode** before anything could act, with its protocol. Shadow mode stays as an optional dry run.
-- **The profiles as gates.** Map, Harden, Hold and Respond describe what an installation covers. They no longer set the order of work.
-- **Comparisons with five other projects** as a condition for acting. The translators stay until they move out of this repository.
-
-### What comes next in the same direction
-
-These still behave as before. Each changes with the slice that needs it.
-
-- One review and one confirmation in place of signing each installation document separately. The owner's key still stays outside Homefield.
-- Discovery of the host in place of an inventory file written by hand.
-- An optional shadow stage for policy changes on a single host. It is required today.
-- Decoys (L11) and the hold after a person's reversal (L2) as standard. The other ten additions are frozen until a slice needs one, and the 26 build configurations shrink to match.
-
-The [draft specification changes](implementation/spec-0.2-draft.md) list what this asks of ADF 0.2.
 
 ## Open design questions
 
