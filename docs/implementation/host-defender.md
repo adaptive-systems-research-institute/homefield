@@ -14,6 +14,8 @@ sudo homefield undo /var/lib/homefield CVE-2026-31431
 
 `defend` runs in the foreground and prints one JSON line for each event.
 
+`homefield undo` is the owner's own direct action. The specification lets a person end an action directly without going through the Cedar gate, so an active pause cannot stop the owner from lifting a block or removing a shield. The Cedar gate still decides every action Homefield takes on its own.
+
 ## SSH brute-force blocking
 
 1. The defender follows the SSH log. Five failed logins from one address within 10 minutes raise an `auth.bruteforce` finding.
@@ -51,7 +53,7 @@ sudo homefield shield /var/lib/homefield CVE-2026-31431
    - **Standard (`lsm/<hook>`):** used when `bpf` is listed in `/sys/kernel/security/lsm`.
    - **Substitute (`fmod_ret/security_<hook>`):** used as a stopgap when BPF LSM is built in but off, so protection works without a reboot. Homefield reports an advisory recommending adding `bpf` to the kernel's `lsm=` boot parameter for the next reboot.
 4. Homefield writes a receipt, loads and pins the eBPF link under `/sys/fs/bpf/homefield/`, and runs a harmless probe (creating an `AF_ALG` SHA-256 hash socket and splicing 16 bytes from a pipe). A shield can load without error and have no effect when BPF LSM is off, so Homefield trusts only the probe: if the probe is not refused, it immediately removes the shield and reports failure.
-5. The shield is removed when its lease expires (while `homefield defend` is running) or earlier with `homefield undo <dir> <shield|cve>`. Because bpffs pins vanish across a reboot, `homefield defend` reapplies any still-active shields on startup and verifies each with the probe.
+5. The shield is removed when its lease expires (while `homefield defend` is running) or earlier with `homefield undo <dir> <shield|cve>`. Because bpffs pins vanish across a reboot, `homefield defend` rechecks authorization through the Cedar gate on startup before reapplying any still-active shield, and verifies each with the probe.
 
 ## Limits
 

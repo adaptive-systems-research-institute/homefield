@@ -438,13 +438,80 @@ fn reapplies_active_shield_after_reboot_and_expires_stale_one() {
         kernel.pins.clear();
     });
     let mut defender = Defender::open(&host.root).unwrap();
-    let events = host.tick(&mut defender, host.now + Duration::hours(25));
+    let events = host.tick(&mut defender, host.now + Duration::hours(26));
     assert!(
         matches!(&events[..], [Event::ShieldRemoved { shield, result }]
             if shield == "copy-fail-splice" && *result == "left"),
         "{events:?}"
     );
     assert!(!host.shielded("copy-fail-splice"));
+}
+
+#[test]
+fn reboot_reapply_respects_pause() {
+    let (host, _defender) = Host::new();
+    let mut store = open(&host.root).unwrap();
+    let event = apply_shield(&host.root, &mut store, "CVE-2026-31431", crate::cli::now).unwrap();
+    assert!(matches!(event, Event::Shielded { .. }));
+
+    store
+        .restrict(
+            "r-pause-reboot",
+            json!({"pause_switch": true}),
+            "component:local-owner-cli",
+            crate::cli::now(),
+        )
+        .unwrap();
+    drop(store);
+
+    // Simulate reboot while paused: startup must recheck authority and hold.
+    mock::with(|kernel| {
+        kernel.boot_id = "boot-paused".into();
+        kernel.pins.clear();
+    });
+    let mut defender = Defender::open(&host.root).unwrap();
+    let events = host.tick(&mut defender, host.now + Duration::hours(1));
+    assert!(
+        matches!(&events[..], [Event::ShieldHeld { shield, .. }] if shield == "copy-fail-splice"),
+        "{events:?}"
+    );
+    assert!(!host.shielded("copy-fail-splice"));
+}
+
+#[test]
+fn refresh_preserves_imported_critical_assets() {
+    let (host, mut defender) = Host::new();
+    assert!(host.tick(&mut defender, host.now).is_empty());
+    let imported_at = host.now + Duration::seconds(1);
+    let mut inventory = defender.settings.inventory(imported_at).unwrap();
+    let assets = inventory["assets"].as_array_mut().unwrap();
+    let mut critical = assets
+        .iter()
+        .find(|asset| asset["type"] == "outside_address")
+        .unwrap()
+        .clone();
+    critical["id"] = json!("outside_address:critical-peer");
+    critical["address"] = json!("198.51.100.77");
+    critical["criticality"] = json!(3);
+    critical["source"] = json!("source:owner-map");
+    assets.push(critical);
+    EstateStore::open(host.root.join("estate"))
+        .unwrap()
+        .import(&inventory.to_string())
+        .unwrap();
+
+    // Restart and trigger an inventory refresh two hours later.
+    let mut defender = Defender::open(&host.root).unwrap();
+    let later = host.now + Duration::hours(2);
+    assert!(host.tick(&mut defender, later).is_empty());
+
+    host.fail_logins("198.51.100.77", 5);
+    let events = host.tick(&mut defender, later);
+    assert!(
+        matches!(&events[..], [Event::Held { outcome, .. }] if *outcome == "require_approval"),
+        "{events:?}"
+    );
+    assert!(!host.blocked("198.51.100.77"));
 }
 
 #[test]

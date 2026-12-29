@@ -45,9 +45,9 @@ echo "ok: harmless probe confirms the shielded operation is refused"
 if echo "$loaded" | grep -q '"shield":"copy-fail-splice"'; then
   # Confirm ordinary copying AF_ALG use still works under the narrow shield.
   python3 - <<'PY' || fail "ordinary copying AF_ALG hash failed under narrow shield"
-import socket, struct
-s = socket.socket(38, socket.SOCK_SEQPACKET, 0)
-s.bind(struct.pack("H14sII64s", 38, b"hash", 0, 0, b"sha256"))
+import socket
+s = socket.socket(socket.AF_ALG, socket.SOCK_SEQPACKET, 0)
+s.bind(("hash", "sha256"))
 op, _ = s.accept()
 op.sendall(b"ordinary-copy-works")
 assert len(op.recv(32)) == 32

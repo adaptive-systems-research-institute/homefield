@@ -30,7 +30,7 @@ use crate::{
         adapters::{
             address::{self, AddressEstate, AddressRules, BLOCK, Block, RuleUpdate},
             shield::{
-                self as shield_adapter, Attachment, Shield, ShieldControl, ShieldEstate,
+                self as shield_adapter, Attachment, CATALOG, Shield, ShieldControl, ShieldEstate,
                 ShieldUpdate, all_shield_ids, find_shield, select_for_target,
             },
         },
@@ -99,6 +99,62 @@ impl Settings {
         Ok(self.inventory_with(local::addresses()?, now))
     }
 
+    /// Refresh the locally managed host records in `estate` without discarding
+    /// assets or write-access entries that the owner imported separately.
+    pub(crate) fn refresh_inventory(
+        &self,
+        estate: &EstateStore,
+        now: DateTime<Utc>,
+    ) -> io::Result<()> {
+        let mut fresh = self.inventory(now)?;
+        let fresh_assets = fresh["assets"]
+            .as_array()
+            .expect("fixed inventory assets")
+            .clone();
+        let local_ids: BTreeSet<&str> = fresh_assets
+            .iter()
+            .filter_map(|asset| asset["id"].as_str())
+            .collect();
+
+        if let Some((observed, existing)) = estate.latest_observation(now)? {
+            let existing_assets = existing["assets"].as_array().cloned().unwrap_or_default();
+            if observed == now {
+                let existing_ids: BTreeSet<&str> = existing_assets
+                    .iter()
+                    .filter_map(|asset| asset["id"].as_str())
+                    .collect();
+                if local_ids.iter().all(|id| existing_ids.contains(id)) {
+                    return Ok(());
+                }
+            }
+            let mut preserved = Vec::new();
+            let mut preserved_ids = BTreeSet::new();
+            for asset in existing_assets {
+                let id = asset["id"].as_str().unwrap_or_default();
+                let local_source = asset["source"] == "source:local-inventory";
+                let managed = local_source
+                    && (local_ids.contains(id) || id.starts_with("outside_address:keep-"));
+                if !managed {
+                    preserved_ids.insert(id.to_owned());
+                    preserved.push(asset);
+                }
+            }
+            let mut merged = Vec::with_capacity(fresh_assets.len() + preserved.len());
+            for asset in fresh_assets {
+                let id = asset["id"].as_str().unwrap_or_default();
+                if !preserved_ids.contains(id) {
+                    merged.push(asset);
+                }
+            }
+            merged.extend(preserved);
+            fresh["assets"] = Value::Array(merged);
+            if let Some(write_access) = existing.get("write_access") {
+                fresh["write_access"] = write_access.clone();
+            }
+        }
+        estate.import(&fresh.to_string()).map(drop)
+    }
+
     fn inventory_with(&self, own: Vec<IpAddr>, now: DateTime<Utc>) -> Value {
         let now = timestamp(now);
         let asset = |id: &str, kind: &str, criticality: u8| {
@@ -117,6 +173,9 @@ impl Settings {
             asset(SHIELD_SOURCE, "source", 1),
             asset("source:local-inventory", "source", 1),
         ];
+        for entry in CATALOG {
+            assets.push(asset(entry.id, "data", 1));
+        }
         // Blocking one of the host's own addresses would cut off its services.
         let kept: BTreeSet<IpAddr> = self.keep.iter().copied().chain(own).collect();
         for (index, address) in kept.iter().enumerate() {
@@ -450,7 +509,7 @@ impl Defender {
         }
         let estate = EstateStore::open(self.root.join("estate"))?;
         if self.mapped.is_none_or(|at| now - at >= Duration::hours(1)) {
-            estate.import(&self.settings.inventory(now)?.to_string())?;
+            self.settings.refresh_inventory(&estate, now)?;
             self.mapped = Some(now);
         }
         let over = self.failures.over(now);
@@ -471,7 +530,7 @@ impl Defender {
         }
         let mut events = self.release(&mut store, now)?;
         if std::mem::take(&mut self.reapply) {
-            events.extend(self.reapply_shields(&mut store)?);
+            events.extend(self.reapply_shields(&mut store, &estate, &clock)?);
         }
         for address in over {
             // Each decision needs the time after the evidence before it. The
@@ -549,19 +608,54 @@ impl Defender {
         Ok(events)
     }
 
-    /// Reapply any in-force shields whose pinned BPF links vanished on reboot.
-    fn reapply_shields(&self, store: &mut AuthorityStore) -> io::Result<Vec<Event>> {
+    /// Reapply any in-force shields whose pinned BPF links vanished on reboot,
+    /// obtaining and rechecking fresh authorization through the Cedar gate.
+    fn reapply_shields(
+        &self,
+        store: &mut AuthorityStore,
+        estate: &EstateStore,
+        clock: &impl Fn() -> DateTime<Utc>,
+    ) -> io::Result<Vec<Event>> {
         let mut backend = shields(&self.root)?;
+        let schema = fact_schema().map_err(invalid)?;
         let mut events = Vec::new();
         for active in shields_in_force(store)? {
+            if !backend.needs_reboot_reapply(&active.shield, &active.decision)? {
+                continue;
+            }
             let name = shield_name(&active.shield);
-            match backend.reapply_after_reboot(&active.shield, &active.decision) {
-                Ok(Some(attachment)) => events.push(Event::ShieldReapplied {
-                    shield: name,
+            let now = clock();
+            let observed = backend.observe(&active.shield, now)?;
+            store.record_early_end(
+                &active.decision,
+                UndoBy::Condition,
+                &schema,
+                EarlyEnd {
+                    result: ResultKind::Applied,
+                    executed_at: now,
+                    recorded_at: now,
+                    observed: Some(&observed),
+                },
+            )?;
+            match apply_shield_in(
+                &self.root,
+                &self.settings,
+                store,
+                estate,
+                &active.shield,
+                clock,
+            ) {
+                Ok(Event::Shielded {
+                    shield,
                     attachment,
-                    advice: attachment.advice().map(Into::into),
+                    advice,
+                    ..
+                }) => events.push(Event::ShieldReapplied {
+                    shield,
+                    attachment,
+                    advice,
                 }),
-                Ok(None) => {}
+                Ok(event) => events.push(event),
                 Err(error) => events.push(Event::ShieldFailed {
                     shield: name,
                     error: error.to_string(),
@@ -725,7 +819,7 @@ fn reconcile_all(
         .map_err(io::Error::other)?;
     }
     for allow in unfinished_shields {
-        let issuer = shield_issuer(root, store)?;
+        let issuer = shield_issuer(root, store, crate::cli::now)?;
         Dispatch {
             profile: Profile::Hold,
             schema: &schema,
@@ -745,13 +839,24 @@ pub(crate) fn apply_shield(
     selector: &str,
     clock: impl Fn() -> DateTime<Utc>,
 ) -> io::Result<Event> {
-    let entry = select_for_target(selector, KernelShields::kernel_version())
-        .ok_or_else(|| invalid(format!("no reviewed shield matches {selector}")))?;
     let settings = Settings::read(root)?;
     let now = clock();
     let estate = EstateStore::open(root.join("estate"))?;
-    estate.import(&settings.inventory(now)?.to_string())?;
+    settings.refresh_inventory(&estate, now)?;
     reconcile_all(root, &settings, store, &estate)?;
+    apply_shield_in(root, &settings, store, &estate, selector, &clock)
+}
+
+fn apply_shield_in(
+    root: &Path,
+    settings: &Settings,
+    store: &mut AuthorityStore,
+    estate: &EstateStore,
+    selector: &str,
+    clock: &impl Fn() -> DateTime<Utc>,
+) -> io::Result<Event> {
+    let entry = select_for_target(selector, KernelShields::kernel_version())
+        .ok_or_else(|| invalid(format!("no reviewed shield matches {selector}")))?;
     if shields(root)?.read(entry.id)?.is_some() {
         return Err(io::Error::new(
             io::ErrorKind::AlreadyExists,
@@ -778,14 +883,14 @@ pub(crate) fn apply_shield(
     .map_err(invalid)?;
     Findings::open(root, false)?.submit(&finding, SHIELD_RULE)?;
     let facts = Facts {
-        estate: &estate,
+        estate,
         receipts: receipts(root),
         shield_receipts: shield_receipts(root),
         finding: Some((&finding, SHIELD_RULE)),
         rechecks: BTreeMap::from([(id.clone(), Recheck::Holds)]),
     };
     let schema = fact_schema().map_err(invalid)?;
-    let settings_digest = sha256(&serde_json::to_vec(&settings)?);
+    let settings_digest = sha256(&serde_json::to_vec(settings)?);
     let attribution = attribution(&settings_digest);
     // Read the clock again so the decision timestamp is never behind prior evidence.
     let now = clock();
@@ -813,7 +918,8 @@ pub(crate) fn apply_shield(
         });
     }
     let attachment = KernelShields::attachment();
-    let issuer = shield_issuer(root, store)?;
+    let at = clock();
+    let issuer = shield_issuer(root, store, move || at)?;
     let done = Dispatch {
         profile: Profile::Hold,
         schema: &schema,
@@ -939,11 +1045,12 @@ fn address_issuer(
 fn shield_issuer(
     root: &Path,
     store: &AuthorityStore,
+    clock: impl Fn() -> DateTime<Utc> + Send + Sync + 'static,
 ) -> io::Result<LocalIssuer<ShieldEstate<KernelShields>>> {
     Ok(LocalIssuer::new(
         store.estate_key().clone(),
         ShieldEstate::new(HOST.into(), all_shield_ids(), shields(root)?),
-        crate::cli::now,
+        clock,
     ))
 }
 

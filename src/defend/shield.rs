@@ -118,33 +118,22 @@ impl KernelShields {
         sys::probe(entry.probe)
     }
 
-    /// Reapply an in-force shield whose kernel pin vanished across a reboot.
-    /// Returns `Ok(Some(attachment))` if reapplied, `Ok(None)` if still active
-    /// or removed within the same boot.
-    pub(crate) fn reapply_after_reboot(
+    /// True when an applied shield is absent from the kernel and the host has
+    /// rebooted since the decision was applied.
+    pub(crate) fn needs_reboot_reapply(
         &mut self,
         shield: &str,
         decision: &str,
-    ) -> io::Result<Option<Attachment>> {
+    ) -> io::Result<bool> {
         let entry = lookup(shield)?;
-        if self.read(shield)?.as_deref() == Some(decision) {
-            return Ok(None);
+        if Self::inspect_pin(entry)?.is_some() {
+            return Ok(false);
         }
-        let Some(mut receipt) = self.read_receipt(entry, decision)? else {
-            return Ok(None);
+        let Some(receipt) = self.read_receipt(entry, decision)? else {
+            return Ok(false);
         };
         let current_boot = Self::boot_id()?;
-        if !receipt.applied || receipt.boot_id == current_boot {
-            return Ok(None);
-        }
-        let attachment = Self::attachment();
-        let pin = self.load_and_verify(entry, attachment)?;
-        receipt.attachment = attachment;
-        receipt.boot_id = current_boot;
-        receipt.link_id = Some(pin.link_id);
-        receipt.prog_id = Some(pin.prog_id);
-        self.write_receipt(entry, decision, &receipt)?;
-        Ok(Some(attachment))
+        Ok(receipt.applied && receipt.boot_id != current_boot)
     }
 
     fn receipt_path(&self, entry: &ReviewedShield, decision: &str) -> PathBuf {

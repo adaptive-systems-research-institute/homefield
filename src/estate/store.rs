@@ -109,6 +109,34 @@ impl EstateStore {
 
     /// Open the latest observation at or before the supplied instant.
     pub fn snapshot_at(&self, at: DateTime<Utc>) -> io::Result<Option<(DateTime<Utc>, Snapshot)>> {
+        let Some(observed) = self.latest_timestamp(at)? else {
+            return Ok(None);
+        };
+        self.snapshot(observed)?
+            .map(|snapshot| Some((observed, snapshot)))
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "estate revision disappeared"))
+    }
+
+    /// Read the raw JSON of the latest observation at or before `at`.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn latest_observation(
+        &self,
+        at: DateTime<Utc>,
+    ) -> io::Result<Option<(DateTime<Utc>, Value)>> {
+        let Some(observed) = self.latest_timestamp(at)? else {
+            return Ok(None);
+        };
+        let input = fs::read_to_string(self.path(observed))?;
+        let (stored, value, _) = Observation::read(&input)?;
+        if stored != observed {
+            return Err(invalid(
+                "estate observation time does not match its filename",
+            ));
+        }
+        Ok(Some((observed, value)))
+    }
+
+    fn latest_timestamp(&self, at: DateTime<Utc>) -> io::Result<Option<DateTime<Utc>>> {
         let mut latest = None;
         for entry in fs::read_dir(&self.directory)? {
             let path = entry?.path();
@@ -126,12 +154,7 @@ impl EstateStore {
                 latest = Some(observed);
             }
         }
-        let Some(observed) = latest else {
-            return Ok(None);
-        };
-        self.snapshot(observed)?
-            .map(|snapshot| Some((observed, snapshot)))
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "estate revision disappeared"))
+        Ok(latest)
     }
 
     fn path(&self, observed: DateTime<Utc>) -> PathBuf {
