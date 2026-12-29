@@ -57,8 +57,8 @@ wait_for() { # pattern
   fail "no event matched $1"
 }
 
-attacker=127.0.0.5 second=127.0.0.6 kept=127.0.0.7 intruder=127.0.0.8 admin=127.0.0.9
-"$homefield" up "$work/homefield" --key "$work/owner" --log "$work/auth.log" --keep "$kept" --decoy "$work/backup.env" --yes
+attacker=127.0.0.5 second=127.0.0.6 kept=127.0.0.7 intruder=127.0.0.8 admin=127.0.0.9 bastion=127.0.0.10
+"$homefield" up "$work/homefield" --key "$work/owner" --log "$work/auth.log" --keep "$kept" --internal "$bastion/32" --decoy "$work/backup.env" --yes
 "$homefield" defend "$work/homefield" >> "$work/events" 2>> "$work/errors" &
 defender=$!
 pids+=("$defender")
@@ -125,3 +125,14 @@ sleep 1
 [ "$(wc -l < "$work/admin")" -gt "$before" ] || fail "the administrator's session stopped"
 enters "$admin" || fail "the SSH server no longer accepts logins"
 echo "ok: the intruder's session and processes are gone, and the administrator's continue"
+
+open_session "$bastion" "$work/bastion"
+connect "$bastion" "$BACKUP_SSH_USER" "$BACKUP_SSH_PASSWORD" true || true
+wait_for "\"blocked\",\"address\":\"$bastion\""
+wait_for "\"held\",\"address\":\"$bastion\",\"action\":\"end_sessions\",\"outcome\":\"require_approval\""
+tool "$bastion" || fail "a program started from an internal address was killed"
+"$homefield" undo "$work/homefield" "$bastion" > /dev/null
+before=$(wc -l < "$work/bastion")
+sleep 3
+[ "$(wc -l < "$work/bastion")" -gt "$before" ] || fail "the internal session did not resume after undo"
+echo "ok: an internal address is blocked, and its sessions survive"

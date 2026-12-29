@@ -17,7 +17,7 @@ use serde_json::json;
 use crate::{
     actuation::adapters::shield::{CATALOG, select_for_target},
     authority::{candidate::WitnessSeed, canonical::canonical_document, store::AuthorityStore},
-    defend::{self, Decoy, Defender, Settings, shield::KernelShields},
+    defend::{self, Decoy, Defender, Range, Settings, shield::KernelShields},
     formats::{Document, Kind, parse_document},
     properties::first_estate,
 };
@@ -43,6 +43,7 @@ struct Options {
 fn options(args: &[OsString]) -> CliResult<Options> {
     let (mut key, mut log, mut keep, mut yes) = (None, None, Vec::new(), false);
     let (mut decoy, mut plant) = (None, true);
+    let mut internal = Vec::new();
     let mut args = args.iter();
     while let Some(flag) = args.next() {
         if flag == "--yes" {
@@ -61,6 +62,13 @@ fn options(args: &[OsString]) -> CliResult<Options> {
             Some("--log") => log = Some(value.into()),
             Some("--decoy") => decoy = Some(std::path::absolute(value)?),
             Some("--keep") => keep.push(address(value)?),
+            Some("--internal") => internal.push(
+                value
+                    .to_str()
+                    .ok_or_else(|| invalid("expected a network"))?
+                    .parse::<Range>()
+                    .map_err(invalid)?,
+            ),
             _ => return Err(invalid(format!("unknown option {}", flag.display())).into()),
         }
     }
@@ -79,6 +87,7 @@ fn options(args: &[OsString]) -> CliResult<Options> {
             window_minutes: 10,
             keep,
             decoy: None,
+            internal,
         },
         decoy: plant.then(|| decoy.unwrap_or_else(|| DECOY.into())),
         yes,
@@ -129,8 +138,19 @@ pub(crate) fn up(root: &Path, args: &[OsString]) -> CliResult<()> {
     );
     if let Some(path) = &decoy {
         println!(
-            "It plants a decoy SSH login in {}. The login opens nothing. An address that tries it is blocked at once, and every SSH session open from it is ended. That includes sessions of other people behind the address, and unsaved work in them is lost.",
+            "It plants a decoy SSH login in {}. The login opens nothing. An address that tries it is blocked at once.",
             path.display()
+        );
+        println!(
+            "If the address is outside your network, every SSH session open from it is ended too. That includes sessions of other people behind the address, and unsaved work in them is lost."
+        );
+        println!(
+            "Sessions from an internal address are reported and left open. Internal are the private ranges{}. Add networks with --internal.",
+            settings
+                .internal
+                .iter()
+                .map(|range| format!(", {range}"))
+                .collect::<String>()
         );
     }
     match settings.keep.as_slice() {
@@ -260,11 +280,16 @@ pub(crate) fn activate(root: &Path, key: &Path) -> CliResult<usize> {
             rechecks: &rechecks,
         });
     }
+    // Sign everything first, so that a failure leaves the policy as it was.
+    let mut documents = Vec::new();
     for draft in ordered(installation.proposals(&store)?) {
         let id = draft.value()["id"].as_str().unwrap_or_default();
-        if store.version(draft.kind(), id).is_some() {
-            continue;
+        if store.version(draft.kind(), id).is_none() {
+            documents.push(sign(&draft, key)?);
         }
+    }
+    for document in documents {
+        let id = document.value()["id"].as_str().unwrap_or_default();
         let ready: Vec<_> = witnesses
             .iter()
             .filter(|witness| {
@@ -272,7 +297,6 @@ pub(crate) fn activate(root: &Path, key: &Path) -> CliResult<usize> {
             })
             .cloned()
             .collect();
-        let document = sign(&draft, key)?;
         store.activate_version(&schema, &document, now(), &ready)?;
         signed += 1;
     }

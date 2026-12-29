@@ -5,6 +5,7 @@
 //! No model takes part in this path.
 
 mod firewall;
+mod internal;
 mod local;
 mod receipt;
 mod sessions;
@@ -54,6 +55,7 @@ use crate::{
 };
 
 use firewall::Firewall;
+pub(crate) use internal::Range;
 use sessions::{END, End, Sessions};
 use shield::KernelShields;
 use ssh_log::Failures;
@@ -67,11 +69,14 @@ const SHIELD_RULE: &str = "rule:kernel-cve";
 const AGENT: &str = "agent:host-defender";
 const SETTINGS: &str = "defend.json";
 
-/// What a rule saw. Each rule is the registered producer of one class.
+/// What a rule saw. Each rule is the registered producer of its classes.
 #[derive(Clone, Copy, PartialEq)]
 enum Signal {
     FailedLogins,
     DecoyUsed,
+    /// The same rule, for an address inside the owner's own network. One
+    /// machine there can carry the sessions of many people and services.
+    DecoyUsedInside,
 }
 
 impl Signal {
@@ -79,13 +84,14 @@ impl Signal {
         match self {
             Self::FailedLogins => "auth.bruteforce",
             Self::DecoyUsed => "decoy.credential",
+            Self::DecoyUsedInside => "decoy.internal",
         }
     }
 
     fn rule(self) -> &'static str {
         match self {
             Self::FailedLogins => "rule:ssh-failed-logins",
-            Self::DecoyUsed => "rule:ssh-decoy-login",
+            Self::DecoyUsed | Self::DecoyUsedInside => "rule:ssh-decoy-login",
         }
     }
 }
@@ -181,6 +187,9 @@ pub(crate) struct Settings {
     pub(crate) keep: Vec<IpAddr>,
     #[serde(default)]
     pub(crate) decoy: Option<Decoy>,
+    /// The owner's own networks, beside the ranges reserved for private use.
+    #[serde(default)]
+    pub(crate) internal: Vec<Range>,
 }
 
 impl Settings {
@@ -666,7 +675,14 @@ impl Defender {
         if std::mem::take(&mut self.reapply) {
             events.extend(self.reapply_shields(&mut store, &estate, &clock)?);
         }
-        let decoyed = self.decoyed.iter().map(|at| (*at, Signal::DecoyUsed));
+        let decoyed = self.decoyed.iter().map(|at| {
+            let signal = if internal::is_internal(*at, &self.settings.internal) {
+                Signal::DecoyUsedInside
+            } else {
+                Signal::DecoyUsed
+            };
+            (*at, signal)
+        });
         let over = over.into_iter().map(|at| (at, Signal::FailedLogins));
         for (address, signal) in decoyed.chain(over).collect::<Vec<_>>() {
             if let Err(error) =
@@ -788,6 +804,7 @@ impl Defender {
     /// Block the address first, so that it cannot come back while its
     /// sessions end. Only the decoy shows that whoever holds them is an
     /// intruder. Failed logins can come from someone else behind the address.
+    /// For an internal address the policy leaves the sessions to a person.
     fn respond(
         &self,
         store: &mut AuthorityStore,
@@ -798,7 +815,7 @@ impl Defender {
         events: &mut Vec<Event>,
     ) -> io::Result<()> {
         let blocked = firewall(&self.root)?.read(address)?.is_some();
-        let sessions = signal == Signal::DecoyUsed
+        let sessions = signal != Signal::FailedLogins
             && sessions::open_from(&session_receipts(&self.root), address)?;
         if blocked && !sessions {
             return Ok(());
@@ -819,7 +836,7 @@ impl Defender {
 
     fn raise(&self, address: IpAddr, signal: Signal, now: DateTime<Utc>) -> io::Result<Raised> {
         let mut evidence = json!({
-            "rule": signal.rule(), "address": address, "observed": timestamp(now),
+            "class": signal.class(), "rule": signal.rule(), "address": address, "observed": timestamp(now),
         });
         if signal == Signal::FailedLogins {
             evidence["failures"] = json!(self.settings.failures);
@@ -840,7 +857,7 @@ impl Defender {
         Findings::open(&self.root, false)?.submit(&finding, signal.rule())?;
         let holds = match signal {
             Signal::FailedLogins => self.failures.holds(address, now),
-            Signal::DecoyUsed => self.decoyed.contains(&address),
+            Signal::DecoyUsed | Signal::DecoyUsedInside => self.decoyed.contains(&address),
         };
         Ok(Raised {
             signal,

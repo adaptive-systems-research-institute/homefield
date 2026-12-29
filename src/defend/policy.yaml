@@ -15,6 +15,15 @@
     - {id: 'rule:ssh-decoy-login', deterministic: true}
   replaces: null
   signatures: []
+# The decoy was tried from the owner's own network.
+- kind: finding_class
+  spec: adf/0.1
+  id: decoy.internal
+  subject: [ip_address]
+  producers:
+    - {id: 'rule:ssh-decoy-login', deterministic: true}
+  replaces: null
+  signatures: []
 - kind: action_type
   spec: adf/0.1
   id: unblock_ip
@@ -104,10 +113,11 @@
   preparation: []
   disruption: outside
   destroys_value: true
-  # Nobody has a reason to use the decoy, so its evidence alone is enough.
-  # On any other finding the gate asks a person first.
+  # Nobody has a reason to use the decoy, and people rarely share an outside
+  # address with an intruder. The owner accepts that risk with this line. On
+  # any other finding, decoy.internal included, the gate asks a person first.
   no_value_for: [decoy.credential]
-  loss_while_in_force: Unsaved work in the sessions is lost.
+  loss_while_in_force: Unsaved work in the sessions is lost, other people's included.
   residue: [warning]
   reach: dependents
   reach_count: null
