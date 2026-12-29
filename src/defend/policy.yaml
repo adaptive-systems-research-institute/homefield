@@ -103,8 +103,10 @@
     tested_on: []
   preparation: []
   disruption: outside
-  destroys_value: false
-  no_value_for: []
+  destroys_value: true
+  # Nobody has a reason to use the decoy, so its evidence alone is enough.
+  # On any other finding the gate asks a person first.
+  no_value_for: [decoy.credential]
   loss_while_in_force: Unsaved work in the sessions is lost.
   residue: [warning]
   reach: dependents

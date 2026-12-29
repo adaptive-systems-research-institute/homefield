@@ -140,7 +140,13 @@ pub(crate) fn up(root: &Path, args: &[OsString]) -> CliResult<()> {
     fs::write(&inventory, settings.inventory(now())?.to_string())?;
     let policy = defend::proposals()?;
     install::install_with(root, &public_key(&key)?, inventory.path(), &policy)?;
-    settings.decoy = decoy.map(Decoy::plant).transpose()?;
+    settings.decoy = match decoy {
+        Some(path) => Some(match Decoy::planted(root, &path)? {
+            Some(planted) => planted,
+            None => Decoy::plant(path)?,
+        }),
+        None => None,
+    };
     settings.write(root)?;
     let signed = activate(root, &key)?;
     println!(

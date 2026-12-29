@@ -29,7 +29,7 @@ Nobody has a reason to use the decoy login. One attempt raises a `decoy.credenti
 1. `block_ip`, as above, so that the address cannot come back.
 2. `end_sessions`, if the address has SSH sessions open. It stops every process of those sessions and then kills them. On a systemd host this includes processes that detached from the session. Elsewhere, a process that detached itself survives.
 
-Ending a session cannot be undone. Failed logins alone never lead to it, because other people can share the address.
+Ending a session cannot be undone, and unsaved work in it is lost. The signed policy says so, and names the decoy as the only finding on which the gate allows it without a person. If other people share the intruder's address, their sessions end too.
 
 ## Approval and recovery
 

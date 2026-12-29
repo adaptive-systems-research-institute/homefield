@@ -93,6 +93,15 @@ pub(crate) struct Decoy {
 }
 
 impl Decoy {
+    /// The decoy that an earlier, interrupted setup left at this path.
+    pub(crate) fn planted(root: &Path, path: &Path) -> io::Result<Option<Self>> {
+        if !root.join(SETTINGS).exists() {
+            return Ok(None);
+        }
+        let decoy = Settings::read(root)?.decoy;
+        Ok(decoy.filter(|decoy| decoy.path == path && path.exists()))
+    }
+
     pub(crate) fn plant(path: PathBuf) -> io::Result<Self> {
         let mut random = [0; 14];
         File::open("/dev/urandom")?.read_exact(&mut random)?;

@@ -17,6 +17,30 @@ struct Host {
 
 impl Host {
     fn new() -> (Self, Defender) {
+        let host = Self::unsigned();
+        host.up().unwrap();
+        let defender = Defender::open(&host.root).unwrap();
+        let now = crate::cli::now();
+        (Self { now, ..host }, defender)
+    }
+
+    fn up(&self) -> Result<(), Box<dyn std::error::Error>> {
+        let path = |name: &str| self.dir.path().join(name).into();
+        let args = [
+            "--key".into(),
+            path("owner"),
+            "--log".into(),
+            path("auth.log"),
+            "--keep".into(),
+            KEPT.into(),
+            "--decoy".into(),
+            path("decoy.env"),
+            "--yes".into(),
+        ];
+        up(&self.root, &args)
+    }
+
+    fn unsigned() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let nft = dir.path().join("nft");
         fs::write(&nft, include_str!("nft-stand-in.py")).unwrap();
@@ -32,21 +56,8 @@ impl Host {
         let log = dir.path().join("auth.log");
         fs::write(&log, "").unwrap();
         let root = dir.path().join("homefield");
-        let args = [
-            "--key".into(),
-            key.into(),
-            "--log".into(),
-            log.into(),
-            "--keep".into(),
-            KEPT.into(),
-            "--decoy".into(),
-            dir.path().join("decoy.env").into(),
-            "--yes".into(),
-        ];
-        up(&root, &args).unwrap();
-        let defender = Defender::open(&root).unwrap();
         let now = crate::cli::now();
-        (Self { dir, root, now }, defender)
+        Self { dir, root, now }
     }
 
     fn fail_logins(&self, address: &str, times: usize) {
@@ -270,6 +281,55 @@ fn one_use_of_the_decoy_is_enough() {
     let events = defender.tick(crate::cli::now, || open(&host.root)).unwrap();
     assert!(matches!(&events[..], [Event::Held { .. }]), "{events:?}");
     assert!(!host.blocked(KEPT));
+}
+
+#[test]
+fn only_the_decoy_ends_sessions_without_a_person() {
+    let (host, mut defender) = Host::new();
+    let address: IpAddr = "192.0.2.4".parse().unwrap();
+    assert!(host.tick(&mut defender, host.now).is_empty());
+    for _ in 0..5 {
+        defender.failures.record(address, 1, crate::cli::now());
+    }
+    defender.decoyed.insert(address);
+    let mut store = open(&host.root).unwrap();
+    let estate = EstateStore::open(host.root.join("estate")).unwrap();
+    let mut ask = |signal| {
+        let raised = defender.raise(address, signal, crate::cli::now()).unwrap();
+        defender
+            .act(
+                &mut store,
+                &estate,
+                address,
+                END,
+                &raised,
+                crate::cli::now(),
+            )
+            .unwrap()
+    };
+    let event = ask(Signal::FailedLogins);
+    assert!(
+        matches!(&event, Event::Held { outcome, .. } if *outcome == "require_approval"),
+        "{event:?}"
+    );
+    let event = ask(Signal::DecoyUsed);
+    assert!(matches!(event, Event::SessionsEnded { .. }), "{event:?}");
+}
+
+#[test]
+fn setup_continues_after_a_failed_signature() {
+    let host = Host::unsigned();
+    let key = host.dir.path().join("owner");
+    let away = host.dir.path().join("away");
+    fs::rename(&key, &away).unwrap();
+    assert!(host.up().is_err());
+    let decoy = host.dir.path().join("decoy.env");
+    let planted = fs::read_to_string(&decoy).unwrap();
+    fs::rename(&away, &key).unwrap();
+    host.up().unwrap();
+    assert_eq!(fs::read_to_string(&decoy).unwrap(), planted);
+    let user = Settings::read(&host.root).unwrap().decoy.unwrap().user;
+    assert!(planted.contains(&user));
 }
 
 #[test]
