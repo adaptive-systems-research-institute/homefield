@@ -138,11 +138,15 @@ impl Stopping {
     /// Those that still run. The start time tells a process from a later one
     /// that has the same ID.
     fn left(&self, processes: &BTreeMap<u32, Process>) -> io::Result<BTreeSet<u32>> {
-        let recorded: BTreeMap<u32, u64> = match fs::read(&self.0) {
+        let (boot, recorded): (String, BTreeMap<u32, u64>) = match fs::read(&self.0) {
             Ok(bytes) => serde_json::from_slice(&bytes)?,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => BTreeMap::new(),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(BTreeSet::new()),
             Err(error) => return Err(error),
         };
+        // Start times count from the start of the host, which ends them all.
+        if boot != boot_id()? {
+            return Ok(BTreeSet::new());
+        }
         Ok(recorded
             .into_iter()
             .filter(|(id, started)| {
@@ -162,7 +166,7 @@ impl Stopping {
         let directory = self.0.parent().expect("a file in a directory");
         fs::create_dir_all(directory)?;
         let mut pending = tempfile::NamedTempFile::new_in(directory)?;
-        serde_json::to_writer(&mut pending, &recorded)?;
+        serde_json::to_writer(&mut pending, &(boot_id()?, recorded))?;
         pending.as_file().sync_all()?;
         pending.persist(&self.0)?;
         fs::File::open(directory)?.sync_all()
@@ -174,6 +178,10 @@ impl Stopping {
             _ => Ok(()),
         }
     }
+}
+
+fn boot_id() -> io::Result<String> {
+    fs::read_to_string("/proc/sys/kernel/random/boot_id")
 }
 
 /// Stop every process of the sessions before killing any, so that none can
@@ -484,8 +492,18 @@ mod tests {
         assert!(!open_from(dir.path(), address).unwrap());
         assert!(left_behind(dir.path()).unwrap().is_empty());
 
-        // A later process with the same ID is left alone.
-        fs::write(&stopping.0, format!("{{\"{}\":0}}", std::process::id())).unwrap();
-        assert!(!open_from(dir.path(), address).unwrap());
+        // A later process with the same ID is left alone, as is one that
+        // started equally long after another start of the host.
+        let own = std::process::id();
+        let started = processes().unwrap()[&own].started;
+        for (boot, started, found) in [
+            (boot_id().unwrap(), started, true),
+            (boot_id().unwrap(), started + 1, false),
+            ("another".into(), started, false),
+        ] {
+            let record = (boot, BTreeMap::from([(own, started)]));
+            fs::write(&stopping.0, serde_json::to_vec(&record).unwrap()).unwrap();
+            assert_eq!(open_from(dir.path(), address).unwrap(), found);
+        }
     }
 }

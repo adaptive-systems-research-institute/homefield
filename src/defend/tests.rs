@@ -347,7 +347,8 @@ fn asks_again_to_finish_an_interrupted_end() {
     let started: u64 = stat.split(' ').nth(21).unwrap().parse().unwrap();
     let stopping = host.root.join("sessions/stopping");
     fs::create_dir_all(&stopping).unwrap();
-    let left = json!({child.id().to_string(): started});
+    let boot = fs::read_to_string("/proc/sys/kernel/random/boot_id").unwrap();
+    let left = json!([boot, {child.id().to_string(): started}]);
     fs::write(stopping.join("192.0.2.4"), left.to_string()).unwrap();
     let events = defender.tick(crate::cli::now, || open(&host.root)).unwrap();
     assert!(
