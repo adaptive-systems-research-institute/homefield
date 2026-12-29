@@ -11,6 +11,7 @@ This page describes the `develop` branch at version 0.1.0, which has not been re
 | Gate | `decide` grades a request and returns allow, ask for approval, advise or refuse. It uses no model and no network | Only the host defender carries out what the gate allows |
 | Approvals | Shows a request for review, takes an answer signed with your key and evaluates the request again | Notices are read with a command. None are sent |
 | Policy changes | Activates signed defaults, action types, properties and grants. Pauses everything, and lifts a pause with a signed document | Signing is a separate OpenSSH step |
+| Execution | Rechecks an allow, spends it once, verifies the result, and undoes the action when its lease ends | Only the host defender uses it on a real system |
 | Ledger | Signs and chains every decision, verifies the chain offline and exports it as A.9 or OCSF records | An independent copy or saved head is needed to detect a missing end |
 | Host defender | `up`, `defend`, `shield` and `undo` protect one Linux host. It reads the SSH log, blocks addresses that guess passwords for 10 minutes, and ends the sessions of an address that tries a decoy login. On request, `shield` loads a reviewed eBPF program against Copy Fail (CVE-2026-31431) for 24 hours. See [host defender](implementation/host-defender.md) | Linux only. Reads log files, not the systemd journal. Does not disable a stolen credential, and does not carry out a held action after an approval |
 | Threat graph | `threat-graph` links public vulnerability, weakness and technique data, and shows what is being exploited and where it is fixed. See [threat graph](implementation/threat-graph.md) | You supply the downloaded sources. It is a lookup, and the gate does not use it |
@@ -32,7 +33,6 @@ This code is in the library and has tests. No command in the installed program r
 | Revoke a credential and check that it stays revoked | [`src/actuation/adapters/eviction.rs`](../src/actuation/adapters/eviction.rs) | [`tests/range/respond`](../tests/range/respond/) |
 | Rebuild a host from an image and roll it back | [`src/actuation/restore.rs`](../src/actuation/restore.rs) | [`tests/range/restore`](../tests/range/restore/) |
 | Place and remove a decoy (`l11`) | [`src/later/l11`](../src/later/l11/) | [`tests/range/decoy`](../tests/range/decoy/) |
-| Issue one short-lived capability per action, track its lease and undo it at expiry | [`src/authority/broker.rs`](../src/authority/broker.rs), [`src/actuation`](../src/actuation/) | [`tests/harden`](../tests/harden/) |
 
 Some of these tests need the isolated range and are marked `#[ignore]`, so a normal `cargo test` skips them.
 

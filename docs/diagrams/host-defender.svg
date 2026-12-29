@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 436" width="1000" height="436" role="img" aria-labelledby="t d">
+  <title id="t">What the host defender does</title>
+  <desc id="d">Five failed SSH logins from one address lead to a ten-minute block. One attempt with the decoy login leads to a block and to the end of the SSH sessions from that address. When you name a vulnerability, a kernel shield is loaded for 24 hours. The gate decides every one of these actions. Blocks and shields end with their lease or with undo.</desc>
+  <style>
+    .bg{fill:#ffffff} text{font-family:Inter,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;fill:#1f2328;font-size:15px}
+    .s{font-size:13px;fill:#59636e} .h{font-weight:600} .big{font-size:18px;font-weight:600}
+    .box{fill:#f6f8fa;stroke:#8c959f;stroke-width:1.25} .zone{fill:none;stroke:#8c959f;stroke-width:1.25}
+    .gate{fill:#ddf4ff;stroke:#0969da;stroke-width:2} .gt{fill:#0550ae}
+    .todo{fill:#fff8e5;stroke:#9a6700;stroke-width:1.5;stroke-dasharray:6 4} .tt{fill:#7d4e00}
+    .no{fill:#ffebe9;stroke:#cf222e;stroke-width:1.25} .ok{fill:#dafbe1;stroke:#1a7f37;stroke-width:1.25}
+    .l{fill:none;stroke:#59636e;stroke-width:1.5} .la{fill:none;stroke:#0969da;stroke-width:2} .ld{fill:none;stroke:#9a6700;stroke-width:1.5;stroke-dasharray:6 4}
+    .m{fill:#59636e} .ma{fill:#0969da} .md{fill:#9a6700}
+    @media (prefers-color-scheme:dark){
+      .bg{fill:#0d1117} text{fill:#f0f6fc} .s{fill:#9198a1} .box{fill:#151b23;stroke:#656c76} .zone{stroke:#656c76}
+      .gate{fill:#10233d;stroke:#4493f8} .gt{fill:#79c0ff} .todo{fill:#231c0c;stroke:#d29922} .tt{fill:#e3b341}
+      .no{fill:#2d1316;stroke:#f85149} .ok{fill:#0f2417;stroke:#3fb950}
+      .l{stroke:#9198a1} .la{stroke:#4493f8} .ld{stroke:#d29922} .m{fill:#9198a1} .ma{fill:#4493f8} .md{fill:#d29922}
+    }
+  </style>
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="m" d="M0 0L10 5L0 10z"/></marker><marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="ma" d="M0 0L10 5L0 10z"/></marker><marker id="ad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="md" d="M0 0L10 5L0 10z"/></marker></defs>
+  <rect class="bg" width="1000" height="436"/>
+  <text x="120" y="36" class="h" text-anchor="middle">What happens</text>
+  <text x="610" y="36" class="h" text-anchor="middle">What Homefield does</text>
+  <text x="880" y="36" class="h" text-anchor="middle">How it ends</text>
+  <rect class="box" x="20" y="56" width="200" height="88" rx="8"/>
+  <text x="120" y="86" class="h" text-anchor="middle">Failed SSH logins</text>
+  <text x="120" y="105" class="s" text-anchor="middle">5 from one address</text>
+  <text x="120" y="124" class="s" text-anchor="middle">in 10 minutes</text>
+  <polyline class="l" points="220,100 280,100" marker-end="url(#a)"/>
+  <polyline class="l" points="420,100 480,100" marker-end="url(#a)"/>
+  <rect class="box" x="20" y="166" width="200" height="88" rx="8"/>
+  <text x="120" y="196" class="h" text-anchor="middle">Decoy login tried</text>
+  <text x="120" y="215" class="s" text-anchor="middle">one attempt</text>
+  <text x="120" y="234" class="s" text-anchor="middle">is enough</text>
+  <polyline class="l" points="220,210 280,210" marker-end="url(#a)"/>
+  <polyline class="l" points="420,210 480,210" marker-end="url(#a)"/>
+  <rect class="box" x="20" y="276" width="200" height="88" rx="8"/>
+  <text x="120" y="306" class="h" text-anchor="middle">You run shield</text>
+  <text x="120" y="325" class="s" text-anchor="middle">for Copy Fail,</text>
+  <text x="120" y="344" class="s" text-anchor="middle">CVE-2026-31431</text>
+  <polyline class="l" points="220,320 280,320" marker-end="url(#a)"/>
+  <polyline class="l" points="420,320 480,320" marker-end="url(#a)"/>
+  <rect class="gate" x="280" y="56" width="140" height="308" rx="8"/>
+  <text x="350" y="196" class="h gt" text-anchor="middle">Gate</text>
+  <text x="350" y="215" class="s gt" text-anchor="middle">signed policy</text>
+  <text x="350" y="234" class="s gt" text-anchor="middle">in Cedar,</text>
+  <text x="350" y="253" class="s gt" text-anchor="middle">no model</text>
+  <rect class="ok" x="480" y="56" width="260" height="88" rx="8"/>
+  <text x="610" y="86" class="h" text-anchor="middle">Block the address</text>
+  <text x="610" y="105" class="s" text-anchor="middle">nftables drops its traffic,</text>
+  <text x="610" y="124" class="s" text-anchor="middle">open sessions included</text>
+  <rect class="ok" x="480" y="166" width="260" height="88" rx="8"/>
+  <text x="610" y="196" class="h" text-anchor="middle">Block, then end sessions</text>
+  <text x="610" y="215" class="s" text-anchor="middle">its SSH sessions are killed with</text>
+  <text x="610" y="234" class="s" text-anchor="middle">the processes they started</text>
+  <rect class="ok" x="480" y="276" width="260" height="88" rx="8"/>
+  <text x="610" y="306" class="h" text-anchor="middle">Load a kernel shield</text>
+  <text x="610" y="325" class="s" text-anchor="middle">eBPF refuses one operation,</text>
+  <text x="610" y="344" class="s" text-anchor="middle">and a probe confirms it</text>
+  <polyline class="l" points="740,100 780,100" marker-end="url(#a)"/>
+  <polyline class="l" points="740,210 780,210" marker-end="url(#a)"/>
+  <polyline class="l" points="740,320 780,320" marker-end="url(#a)"/>
+  <rect class="box" x="780" y="56" width="200" height="88" rx="8"/>
+  <text x="880" y="86" class="h" text-anchor="middle">After 10 minutes</text>
+  <text x="880" y="105" class="s" text-anchor="middle">or earlier</text>
+  <text x="880" y="124" class="s" text-anchor="middle">with undo</text>
+  <rect class="box" x="780" y="166" width="200" height="88" rx="8"/>
+  <text x="880" y="196" class="h" text-anchor="middle">Block: 10 minutes</text>
+  <text x="880" y="215" class="s" text-anchor="middle">an ended session</text>
+  <text x="880" y="234" class="s" text-anchor="middle">cannot be restored</text>
+  <rect class="box" x="780" y="276" width="200" height="88" rx="8"/>
+  <text x="880" y="306" class="h" text-anchor="middle">After 24 hours</text>
+  <text x="880" y="325" class="s" text-anchor="middle">or earlier</text>
+  <text x="880" y="344" class="s" text-anchor="middle">with undo</text>
+  <text x="500" y="396" class="s" text-anchor="middle">Kept addresses and actions past the hourly limit are held for a person.</text>
+  <text x="500" y="417" class="s" text-anchor="middle">Every decision and result goes into the signed ledger.</text>
+</svg>
