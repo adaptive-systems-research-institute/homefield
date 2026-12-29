@@ -2,6 +2,10 @@
 
 Homefield keeps declared security properties true under authority an owner granted in advance. The gate decides what may happen. Agents propose work. A person controls the rules.
 
+## Current direction
+
+The next two iterations are the vertical slices in [the roadmap](docs/roadmap.md#next-iterations), in order. Each connects a sensor, an agent, the gate and a real actuator, with an undo. The roadmap's phases and their exit conditions stay in place. Keep the gate deterministic and free of any model. A slice is done when its own end-to-end test passes. The steps below describe the first wave, whose tasks are complete.
+
 ## Start a task
 
 1. Find the issue ID in [the manifest](docs/tasks/task-package.yaml). Read the referenced file, its immediate blockers and the [acceptance map](docs/tasks/coverage.md). Use the [milestone index](docs/tasks/milestones.md) to see how it fits.

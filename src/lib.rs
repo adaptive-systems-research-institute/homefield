@@ -7,6 +7,7 @@ pub mod estate;
 pub mod formats;
 pub mod gate;
 pub mod harden;
+pub mod knowledge;
 
 #[cfg(any(
     feature = "l1",

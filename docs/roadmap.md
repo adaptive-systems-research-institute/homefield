@@ -57,10 +57,21 @@ Four choices keep the build within reach of a small team. [The implementation br
 |---|---|---|
 | 0. Foundations | The thesis, the threat model, specification v0.1 and a probe of the gate's policy engine | The specification and its companion documents are public |
 | 1. Map | The formats, the gate, the ledger and the estate map; the range as code; existing open ADFs installed in the range and checked against the specification; the Map profile on the range; a first recorded AOF run | At least two existing ADFs assessed. The system maps the range and verifies about ten properties. One AOF run has complete telemetry |
-| 2. Hold | Grants, leases and rate limits in force; low-regret actions in the range; shadow mode on the institute's own systems; the first stage of the behavior catalog; the paired baseline | The paired baseline and the first catalog stage are reported. Shadow mode has run for a month with its proposals reviewed |
+| 2. Hold | Grants, leases and rate limits in force; low-regret actions in the range; shadow mode on the institute's own systems; the first stage of the behavior catalog; the paired baseline | The paired baseline and the first catalog stage are reported |
 | 3. Respond | Actions with approval; the specification's later additions; the rotating range; one pilot on an estate the institute does not own | The pilot is complete. Specification v0.2 records what building and running the system changed |
 
 Versions of the specification follow the evidence: 0.1 is a design, 0.2 follows the first implementation in the range, and 1.0 waits for a deployment on a real estate.
+
+### Next iterations
+
+The next two iterations are vertical slices. Each connects a sensor, an agent, the gate and an actuator on a real system, with an undo. They cut across the phases above and leave the phases' exit conditions in place. The gate stays deterministic code that evaluates signed policy with Cedar, so nothing an agent says changes its answer.
+
+| Slice | What it does | Done when |
+|---|---|---|
+| 1. Remove an intruder from one Linux host | One command installs the defender. It reads the SSH log, process events and a decoy credential, then blocks the address, ends the session and disables the access used | On a fresh stock Linux VM the intruder is out within 60 seconds of touching the decoy with no person involved, an administrator's session is untouched, and one command undoes the response |
+| 2. Shield an exploited vulnerability | The [threat graph](implementation/threat-graph.md) shows that a vulnerability on the host is being exploited and where it is fixed. An agent prepares a shield that blocks the exploit until the fix is installed, and tests it against a reproducer. The gate decides, and Homefield removes the shield afterward | The reproducer succeeds before the shield and fails after it, the workload stays healthy, a request outside policy is refused, and removing the shield restores the first behavior |
+
+Slice 1 runs on stock Linux. The mechanism for slice 2 is open. [Shirudo](https://docs.shirudo.dev/start/faq.html) loads signed shields, but it is pre-release and its targets need a kernel that common distributions do not ship yet, and a TPM 2.0. Something with less friction may come first.
 
 ## Open design questions
 

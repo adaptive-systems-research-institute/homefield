@@ -4,6 +4,7 @@ pub(crate) mod install;
 mod owner;
 mod report;
 mod shadow;
+mod threats;
 
 use std::{
     env,
@@ -36,6 +37,11 @@ pub fn run() -> ExitCode {
             usage();
             return ExitCode::SUCCESS;
         }
+        [command, args @ ..] if command == "threat-graph" => match threats::run(args) {
+            Ok(true) => Ok(ExitCode::SUCCESS),
+            Ok(false) => return usage(),
+            Err(error) => Err(error),
+        },
         [command, path] if command == "report" => {
             report::run(Path::new(path)).map(|()| ExitCode::SUCCESS)
         }
@@ -198,6 +204,9 @@ fn usage() -> ExitCode {
          homefield inspect <dir>\n       \
          homefield attach-signature <file|-> <signer-id> <signature-file>\n       \
          homefield <validate|canonicalize> <file|->\n       \
+         homefield threat-graph build <sources-directory> <graph.json>\n       \
+         homefield threat-graph exploited <graph.json> <product>\n       \
+         homefield threat-graph explain <graph.json> <cve>\n       \
          homefield report <history.json|->\n       \
          homefield ledger-export <a9|ocsf> <directory> <ledger-public-key>\n       \
          homefield ledger-verify <directory> <ledger-public-key> <initial-signers> <installer> [--head <hash> | --copy <directory>]"

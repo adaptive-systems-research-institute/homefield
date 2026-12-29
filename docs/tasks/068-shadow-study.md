@@ -54,4 +54,6 @@ Prepare Layer 3 and a separate pilot handoff with read-only safeguards, review c
 
 ## Notes
 
+The protocol, checklist and replay from this task were removed when the roadmap dropped the month of shadow mode.
+
 The engineering pilot uses OpenSymphony. The research pilot concerns a consenting estate owner and requires its own decision. Keep experimental evidence separate from core conformance and release claims.
