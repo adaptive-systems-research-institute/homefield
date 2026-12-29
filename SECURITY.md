@@ -1,6 +1,6 @@
 # Security
 
-Homefield has no release yet. A flaw in the code or the design matters all the same: a way to steer the gate, skip a lock, forge an evidence record or make the system act outside its grants.
+Fixes go to the latest version. Report a flaw in the code or the design: a way to steer the gate, skip a lock, forge an evidence record or make the system act outside its grants.
 
 ## Reporting a problem
 
