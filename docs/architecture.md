@@ -1,18 +1,18 @@
 # Homefield architecture for implementation
 
-The [design](implementation/architecture.md) specifies the binary and Cedar encoding. The [brief](implementation/implementation-brief.md) defines the implementation constraints and acceptance cases. This overview assigns their interfaces to the [planning wave](tasks/milestones.md). Paths in the task files name intended outputs.
+The [design](implementation/architecture.md) specifies the binary and Cedar encoding. The [brief](implementation/implementation-brief.md) defines the implementation constraints and acceptance cases. This overview follows one request through the parts and names the code that holds each part. [What works today](status.md) says which parts the installed program uses.
 
 ## One request
 
 A property check or reader reports a finding. For example, a registered rule observes repeated login failures. A planner asks to block the source. The gate resolves the address against the estate snapshot. In the pinned case it finds a partner gateway and a dependent billing service. That gives a reach of two and a highest criticality of two. The mechanical finding and moderate regret give A2. A protection for the partner caps the decision at A1. The owner has 30 minutes to respond. The same request in shadow mode records that decision and calls no adapter.
 
-| Boundary | Responsibility | First tasks |
+| Boundary | Responsibility | Code |
 |---|---|---|
-| Knowledge | Store dated assets, dependencies, identity and telemetry lineage. Keep signed policy revisions, findings, tasks and immutable evidence accessible by typed ID. | 014-017 |
-| Sensing | Collect with read credentials. Recompute derived facts, schedule scoped checks and verify effects independently. | 018-020 |
-| Reasoning | Separate readers of raw material from planners of typed actions. Route their tools through role-bound local MCP sessions. | 022-024 |
-| Authority | Validate signed inputs, compute facts, evaluate both passes and manage stops, limits, approvals and single-use claims. | 002-013, 071, 016, 036-042 |
-| Actuation | Bind a short-lived credential to one adapter call. Track the result, lease, undo window, stop behavior and verified state. | 040-047 |
+| Knowledge | Store dated assets, dependencies, identity and telemetry lineage. Keep signed policy revisions, findings, tasks and immutable evidence accessible by typed ID. | [`estate`](../src/estate/), [`ledger`](../src/ledger/), [`authority`](../src/authority/) |
+| Sensing | Collect with read credentials. Recompute derived facts, schedule scoped checks and verify effects independently. | [`sensing`](../src/sensing/), [`properties`](../src/properties/) |
+| Reasoning | Separate readers of raw material from planners of typed actions. Route their tools through role-bound local MCP sessions. | [`mcp`](../src/mcp/), [`agents`](../agents/) |
+| Authority | Validate signed inputs, compute facts, evaluate both passes and manage stops, limits, approvals and single-use claims. | [`gate`](../src/gate/), [`authority`](../src/authority/), [`catalog`](../src/catalog/), [`formats`](../src/formats/) |
+| Actuation | Bind a short-lived credential to one adapter call. Track the result, lease, undo window, stop behavior and verified state. | [`actuation`](../src/actuation/), [`harden`](../src/harden/) |
 
 ## Decision and execution
 
@@ -33,11 +33,3 @@ Shadow runs include evaluated proposals alongside effective policy in their dige
 [The wave decision](decisions/0001-core-and-additions.md) keeps installation and observation ahead of any change to an estate. The Rust conformance runner, translators, controlled range and scoring tools are development outputs. The deployment installs only `homefield` and its supporting data, prompts and skills. OpenSymphony orchestrates implementation work. Homefield uses existing MCP-capable harnesses at runtime.
 
 The [acceptance map](tasks/coverage.md) ties each requirement to tests. The [research questions](tasks/spec-questions.md) guide the studies in M24.
-
-<!-- BEGIN OPENSYMPHONY MANAGED MEMORY SYNC -->
-
-## Implementation history
-
-Private work item references include ADA-10, ADA-12, ADA-13, ADA-17, ADA-18, ADA-2, ADA-24, ADA-25, ADA-42, ADA-6, ADA-62, ADA-65, ADA-66, ADA-72. Related changes include PR #78, PR #73, PR #72, PR #67, PR #47.
-
-<!-- END OPENSYMPHONY MANAGED MEMORY SYNC -->
