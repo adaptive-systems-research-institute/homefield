@@ -62,7 +62,7 @@ struct Receipt {
 }
 
 #[derive(Clone, Debug)]
-struct LivePin {
+pub(crate) struct LivePin {
     link_id: u32,
     prog_id: u32,
 }
