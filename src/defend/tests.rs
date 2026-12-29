@@ -10,7 +10,7 @@ use super::{
     *,
 };
 use crate::cli::{
-    defend::{activate, open, up},
+    defend::{activate, open, ssh_client, up},
     install::install_with,
 };
 
@@ -361,19 +361,55 @@ fn asks_again_to_finish_an_interrupted_end() {
 }
 
 #[test]
-fn setup_continues_after_a_failed_signature() {
+fn a_failed_signature_changes_nothing_on_the_host() {
     let host = Host::unsigned();
     let key = host.dir.path().join("owner");
     let away = host.dir.path().join("away");
     fs::rename(&key, &away).unwrap();
     assert!(host.up().is_err());
     let decoy = host.dir.path().join("decoy.env");
-    let planted = fs::read_to_string(&decoy).unwrap();
+    assert!(!decoy.exists());
+    assert!(Defender::open(&host.root).is_err());
+
+    // Setup continues once the key is back.
     fs::rename(&away, &key).unwrap();
     host.up().unwrap();
-    assert_eq!(fs::read_to_string(&decoy).unwrap(), planted);
+    let planted = fs::read_to_string(&decoy).unwrap();
     let user = Settings::read(&host.root).unwrap().decoy.unwrap().user;
     assert!(planted.contains(&user));
+    assert!(Defender::open(&host.root).is_ok());
+}
+
+#[test]
+fn finds_the_ssh_client_behind_sudo() {
+    // Like sudo, the inner command starts without the variable.
+    let mut shell = Command::new("sh")
+        .args(["-c", "env -u SSH_CONNECTION sleep 60 & echo $!; wait"])
+        .env("SSH_CONNECTION", "::ffff:192.0.2.7 50000 192.0.2.1 22")
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    io::BufRead::read_line(
+        &mut io::BufReader::new(shell.stdout.take().unwrap()),
+        &mut line,
+    )
+    .unwrap();
+    let inner: u32 = line.trim().parse().unwrap();
+    let found = ssh_client(inner);
+    Command::new("kill").arg(line.trim()).status().unwrap();
+    shell.wait().unwrap();
+    assert_eq!(found, Some("192.0.2.7".parse().unwrap()));
+}
+
+#[test]
+fn setup_refuses_a_file_that_is_not_a_decoy_before_it_signs() {
+    let host = Host::unsigned();
+    let file = host.dir.path().join("decoy.env");
+    fs::write(&file, "KEY=value\n").unwrap();
+    assert!(host.up().is_err());
+    assert!(!host.root.exists());
+    assert_eq!(fs::read_to_string(&file).unwrap(), "KEY=value\n");
 }
 
 #[test]

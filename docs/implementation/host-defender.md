@@ -12,7 +12,7 @@ sudo homefield undo /var/lib/homefield CVE-2026-31431
 
 `up` shows what the defender will do, asks once, and signs the starting policy with your SSH key through `ssh-keygen`. Homefield never reads the private key. If you run it over SSH, it adds the address you connect from to the kept addresses. Add others with `--keep`, and name a log with `--log` if yours is not `/var/log/auth.log` or `/var/log/secure`.
 
-`up` also plants a decoy: an SSH user name and password in `/opt/backup.env`. Choose another file with `--decoy`, or leave it out with `--no-decoy`. The user does not exist, so the login opens nothing. Any account on the host can read the file. Running `up` again with `--no-decoy` stops watching for the login and leaves the file in place, and a later `up` uses the same file again.
+Once the policy is signed, `up` also plants a decoy: an SSH user name and password in `/opt/backup.env`. Choose another file with `--decoy`, or leave it out with `--no-decoy`. If signing fails or you decline, no decoy is written and the defender does not start. The user does not exist, so the login opens nothing. Any account on the host can read the file. Running `up` again with `--no-decoy` stops watching for the login and leaves the file in place, and a later `up` uses the same file again.
 
 `defend` runs in the foreground and prints one JSON line for each event.
 
