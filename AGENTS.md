@@ -4,7 +4,7 @@ Homefield keeps declared security properties true under authority an owner grant
 
 ## Current direction
 
-Build the vertical slices in [the roadmap](docs/roadmap.md#build-order), in order. Each connects a sensor, an agent, the gate and a real actuator, with an undo. Keep the gate deterministic and free of any model. Add no observation period, study or approval stage as a condition for a slice. The steps below describe the first wave, whose tasks are complete.
+The next two iterations are the vertical slices in [the roadmap](docs/roadmap.md#next-iterations), in order. Each connects a sensor, an agent, the gate and a real actuator, with an undo. The roadmap's phases and their exit conditions stay in place. Keep the gate deterministic and free of any model. A slice is done when its own end-to-end test passes. The steps below describe the first wave, whose tasks are complete.
 
 ## Start a task
 
