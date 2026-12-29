@@ -5,6 +5,8 @@
 - [What works today](status.md)
 - [First run with one owner](implementation/first-run.md)
 - [Command reference](cli.md)
+- [Defend a Linux host](implementation/host-defender.md)
+- [Look up exploited vulnerabilities](implementation/threat-graph.md)
 - [Optional features](features.md)
 - [Agents over MCP](implementation/mcp.md), and the [reader and planner prompts](../agents/README.md)
 - [Sign a document with OpenSSH](implementation/external-signing.md)

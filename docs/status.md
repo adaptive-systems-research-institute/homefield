@@ -8,15 +8,17 @@ This page describes the `develop` branch at version 0.1.0, which has not been re
 |---|---|---|
 | Estate map | Imports an inventory file and keeps each dated revision | You supply the file. Homefield does not discover assets or query any system |
 | Property checks | `check` evaluates ten sample properties, or the ones you sign, and reports each asset as passing, violated or unverified | Runs when you call it. No installed service repeats it |
-| Gate | `decide` grades a request and returns allow, ask for approval, advise or refuse. It uses no model and no network | An allow has nothing to execute it |
+| Gate | `decide` grades a request and returns allow, ask for approval, advise or refuse. It uses no model and no network | Only the host defender carries out what the gate allows |
 | Approvals | Shows a request for review, takes an answer signed with your key and evaluates the request again | Notices are read with a command. None are sent |
 | Policy changes | Activates signed defaults, action types, properties and grants. Pauses everything, and lifts a pause with a signed document | Signing is a separate OpenSSH step |
 | Ledger | Signs and chains every decision, verifies the chain offline and exports it as A.9 or OCSF records | An independent copy or saved head is needed to detect a missing end |
+| Host defender | `up`, `defend` and `undo` protect one Linux host. It reads the SSH log, blocks addresses that guess passwords for 10 minutes, and ends the sessions of an address that tries a decoy login. See [host defender](implementation/host-defender.md) | Linux only. Reads log files, not the systemd journal. Does not disable a stolen credential, and does not carry out a held action after an approval |
+| Threat graph | `threat-graph` links public vulnerability, weakness and technique data, and shows what is being exploited and where it is fixed. See [threat graph](implementation/threat-graph.md) | You supply the downloaded sources. It is a lookup, and the gate does not use it |
 | Agents | Serves reader and planner roles on a local MCP socket, with prompts for both in [`agents/`](../agents/README.md) | You run the agents in your own MCP harness |
 
-`homefield inspect` reports this directly: profile `Map`, default mode `shadow` and an empty `actuators` list.
+`homefield inspect` reports the profile `Map`, default mode `shadow` and an empty `actuators` list. It does not show the host defender yet.
 
-One optional feature is an exception. With [`l9`](features.md), `disposition-execute` closes, suppresses or allow-lists findings. It changes Homefield's own finding records and nothing on your systems.
+One optional feature also acts. With [`l9`](features.md), `disposition-execute` closes, suppresses or allow-lists findings. It changes Homefield's own finding records and nothing on your systems.
 
 ## Tested, but not connected to anything real
 
@@ -26,7 +28,6 @@ This code is in the library and has tests. No command in the installed program r
 |---|---|---|
 | Collect telemetry from exported files and detect a shared writable store | [`src/sensing`](../src/sensing/) | [`tests/fixtures/sensing`](../tests/fixtures/sensing/) |
 | Prepare a one-setting configuration repair and its undo | [`src/harden`](../src/harden/) | [`tests/range/harden`](../tests/range/harden/) |
-| Block and release an address | [`src/actuation/adapters/address.rs`](../src/actuation/adapters/address.rs) | [`tests/range/hold`](../tests/range/hold/) |
 | Isolate and release a host | [`src/actuation/host.rs`](../src/actuation/host.rs) | [`tests/range/hold`](../tests/range/hold/) |
 | Revoke a credential and check that it stays revoked | [`src/actuation/adapters/eviction.rs`](../src/actuation/adapters/eviction.rs) | [`tests/range/respond`](../tests/range/respond/) |
 | Rebuild a host from an image and roll it back | [`src/actuation/restore.rs`](../src/actuation/restore.rs) | [`tests/range/restore`](../tests/range/restore/) |
@@ -37,9 +38,9 @@ Some of these tests need the isolated range and are marked `#[ignore]`, so a nor
 
 ## Missing
 
-- Sensors that collect from a real network, host, identity provider or cloud account.
-- Actuators that change a real firewall, host, identity provider or cloud account.
-- A service that runs checks and agents continuously.
+- Sensors that collect from a real network, identity provider or cloud account, or from a host beyond its SSH log.
+- Actuators that change a network firewall, identity provider or cloud account, or a host beyond address blocks and SSH sessions.
+- A service that runs checks and agents continuously. The host defender runs in the foreground.
 - Packaged builds. Installing means compiling from source.
 
 ## Conformance
