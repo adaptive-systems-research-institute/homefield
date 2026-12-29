@@ -21,7 +21,7 @@ docs:
 areas:
   actuation:
     title: Actuation
-    docs_target: docs/actuation.md
+    docs_target: docs/build-history/actuation.md
     visibility: public
     status: stable
     confidence: 95
@@ -41,7 +41,7 @@ areas:
       - area:translation
   agents:
     title: Agents
-    docs_target: docs/agents.md
+    docs_target: docs/build-history/agents.md
     visibility: public
     status: stable
     confidence: 95
@@ -63,7 +63,7 @@ areas:
       - area:translation
   architecture:
     title: Homefield architecture for implementation
-    docs_target: docs/architecture.md
+    docs_target: docs/build-history/architecture.md
     visibility: public
     status: stable
     confidence: 85
@@ -75,7 +75,7 @@ areas:
       - docs/architecture.md
   authority:
     title: Authority
-    docs_target: docs/authority.md
+    docs_target: docs/build-history/authority.md
     visibility: public
     status: stable
     confidence: 95
@@ -95,7 +95,7 @@ areas:
       - area:translation
   catalog:
     title: Catalog
-    docs_target: docs/catalog.md
+    docs_target: docs/build-history/catalog.md
     visibility: public
     status: stable
     confidence: 95
@@ -119,7 +119,7 @@ areas:
       - area:translation
   conformance:
     title: Conformance
-    docs_target: docs/conformance.md
+    docs_target: docs/build-history/conformance.md
     visibility: public
     status: stable
     confidence: 95
@@ -144,7 +144,7 @@ areas:
       - area:translation
   estate:
     title: Estate
-    docs_target: docs/estate.md
+    docs_target: docs/build-history/estate.md
     visibility: public
     status: stable
     confidence: 95
@@ -160,7 +160,7 @@ areas:
       - area:translation
   findings:
     title: Findings
-    docs_target: docs/findings.md
+    docs_target: docs/build-history/findings.md
     visibility: public
     status: stable
     confidence: 95
@@ -174,7 +174,7 @@ areas:
       - area:translation
   formats:
     title: Formats
-    docs_target: docs/formats.md
+    docs_target: docs/build-history/formats.md
     visibility: public
     status: stable
     confidence: 95
@@ -199,7 +199,7 @@ areas:
       - area:translation
   gate:
     title: Gate
-    docs_target: docs/gate.md
+    docs_target: docs/build-history/gate.md
     visibility: public
     status: stable
     confidence: 95
@@ -222,7 +222,7 @@ areas:
       - area:translation
   install:
     title: Install
-    docs_target: docs/install.md
+    docs_target: docs/build-history/install.md
     visibility: public
     status: stable
     confidence: 95
@@ -244,7 +244,7 @@ areas:
       - area:translation
   ledger:
     title: Ledger
-    docs_target: docs/ledger.md
+    docs_target: docs/build-history/ledger.md
     visibility: public
     status: stable
     confidence: 95
@@ -267,7 +267,7 @@ areas:
       - area:translation
   measurement:
     title: Measurement
-    docs_target: docs/measurement.md
+    docs_target: docs/build-history/measurement.md
     visibility: public
     status: stable
     confidence: 95
@@ -290,7 +290,7 @@ areas:
       - area:translation
   range:
     title: Range
-    docs_target: docs/range.md
+    docs_target: docs/build-history/range.md
     visibility: public
     status: stable
     confidence: 95
@@ -313,7 +313,7 @@ areas:
       - area:translation
   research-program:
     title: ADF research program
-    docs_target: docs/research-program.md
+    docs_target: docs/build-history/research-program.md
     visibility: public
     status: stable
     confidence: 85
@@ -325,7 +325,7 @@ areas:
       - docs/research-program.md
   roadmap:
     title: Roadmap
-    docs_target: docs/roadmap.md
+    docs_target: docs/build-history/roadmap.md
     visibility: public
     status: stable
     confidence: 85
@@ -336,7 +336,7 @@ areas:
       - docs/roadmap.md
   sensing:
     title: Sensing
-    docs_target: docs/sensing.md
+    docs_target: docs/build-history/sensing.md
     visibility: public
     status: stable
     confidence: 95
@@ -359,7 +359,7 @@ areas:
       - area:translation
   translation:
     title: Translation
-    docs_target: docs/translation.md
+    docs_target: docs/build-history/translation.md
     visibility: public
     status: stable
     confidence: 95

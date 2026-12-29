@@ -106,8 +106,8 @@ Each item in the specification's Later part is a late milestone of its own. Each
 
 The measurement work in the research program builds on the core and on these. Two Cedar items also come late:
 
-- Proving locks with Cedar's symbolic analysis (`cedar-policy-symcc` 0.9, which needs the cvc5 solver): that a lock cannot be skipped and that no grant exceeds it. It has not been run.
-- Generating the schema for action requests from the MCP tool descriptions of actuator adapters, with the crates in `cedar-policy/cedar-for-agents`.
+- Proving locks with Cedar's symbolic analysis (`cedar-policy-symcc` 0.9, which needs the cvc5 solver): that a lock cannot be skipped and that no grant exceeds it. The [Cedar locks experiment](../../experiments/cedar-locks/) has since run it on two lock fixtures.
+- Generating the schema for action requests from the MCP tool descriptions of actuator adapters, with the crates in `cedar-policy/cedar-for-agents`. The [tool schema experiment](../../experiments/cedar-tool-schema/) tried it on one synthetic tool and recommends it for offline review only.
 
 ## Constraints
 

@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 740" width="1000" height="740" role="img" aria-labelledby="t d">
+  <title id="t">How the gate decides one request</title>
+  <desc id="d">The gate reads policy, validates the request, checks the pause switch, reads facts and checks preconditions. Any failure refuses, and a pause gives advice only. Cedar is then asked for levels A3, A2 and A1 in turn. A3 or A2 allows, A1 asks the owner, and none advises. A signed approval sends the request through the whole path again.</desc>
+  <style>
+    .bg{fill:#ffffff} text{font-family:Inter,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;fill:#1f2328;font-size:15px}
+    .s{font-size:13px;fill:#59636e} .h{font-weight:600} .big{font-size:18px;font-weight:600}
+    .box{fill:#f6f8fa;stroke:#8c959f;stroke-width:1.25} .zone{fill:none;stroke:#8c959f;stroke-width:1.25}
+    .gate{fill:#ddf4ff;stroke:#0969da;stroke-width:2} .gt{fill:#0550ae}
+    .todo{fill:#fff8e5;stroke:#9a6700;stroke-width:1.5;stroke-dasharray:6 4} .tt{fill:#7d4e00}
+    .no{fill:#ffebe9;stroke:#cf222e;stroke-width:1.25} .ok{fill:#dafbe1;stroke:#1a7f37;stroke-width:1.25}
+    .l{fill:none;stroke:#59636e;stroke-width:1.5} .la{fill:none;stroke:#0969da;stroke-width:2} .ld{fill:none;stroke:#9a6700;stroke-width:1.5;stroke-dasharray:6 4}
+    .m{fill:#59636e} .ma{fill:#0969da} .md{fill:#9a6700}
+    @media (prefers-color-scheme:dark){
+      .bg{fill:#0d1117} text{fill:#f0f6fc} .s{fill:#9198a1} .box{fill:#151b23;stroke:#656c76} .zone{stroke:#656c76}
+      .gate{fill:#10233d;stroke:#4493f8} .gt{fill:#79c0ff} .todo{fill:#231c0c;stroke:#d29922} .tt{fill:#e3b341}
+      .no{fill:#2d1316;stroke:#f85149} .ok{fill:#0f2417;stroke:#3fb950}
+      .l{stroke:#9198a1} .la{stroke:#4493f8} .ld{stroke:#d29922} .m{fill:#9198a1} .ma{fill:#4493f8} .md{fill:#d29922}
+    }
+  </style>
+  <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="m" d="M0 0L10 5L0 10z"/></marker><marker id="aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="ma" d="M0 0L10 5L0 10z"/></marker><marker id="ad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path class="md" d="M0 0L10 5L0 10z"/></marker></defs>
+  <rect class="bg" y="0" width="1000" height="740"/>
+  <rect class="box" x="120" y="24" width="400" height="58" rx="8"/>
+  <text x="320" y="48.5" class="h" text-anchor="middle">Read the signed policy</text>
+  <text x="320" y="67.5" class="s" text-anchor="middle">catalog, defaults and signer list</text>
+  <polyline class="l" points="520,53 790,53" marker-end="url(#a)"/>
+  <text x="655" y="45" class="s" text-anchor="middle">cannot be read</text>
+  <rect class="no" x="790" y="33" width="150" height="40" rx="8"/>
+  <text x="865" y="58" class="h" text-anchor="middle">Refuse</text>
+  <polyline class="l" points="320.0,82 320.0,108" marker-end="url(#a)"/>
+  <rect class="box" x="120" y="108" width="400" height="58" rx="8"/>
+  <text x="320" y="132.5" class="h" text-anchor="middle">Validate the request</text>
+  <text x="320" y="151.5" class="s" text-anchor="middle">known action, target and arguments</text>
+  <polyline class="l" points="520,137 790,137" marker-end="url(#a)"/>
+  <text x="655" y="129" class="s" text-anchor="middle">malformed or unknown</text>
+  <rect class="no" x="790" y="117" width="150" height="40" rx="8"/>
+  <text x="865" y="142" class="h" text-anchor="middle">Refuse</text>
+  <polyline class="l" points="320.0,166 320.0,192" marker-end="url(#a)"/>
+  <rect class="box" x="120" y="192" width="400" height="58" rx="8"/>
+  <text x="320" y="226" class="h" text-anchor="middle">Check the pause switch</text>
+  <polyline class="l" points="520,221 790,221" marker-end="url(#a)"/>
+  <text x="655" y="213" class="s" text-anchor="middle">paused or unreadable</text>
+  <rect class="box" x="790" y="201" width="150" height="40" rx="8"/>
+  <text x="865" y="226" class="h" text-anchor="middle">Advise only</text>
+  <polyline class="l" points="320.0,250 320.0,276" marker-end="url(#a)"/>
+  <rect class="box" x="120" y="276" width="400" height="58" rx="8"/>
+  <text x="320" y="300.5" class="h" text-anchor="middle">Read the facts and grade the request</text>
+  <text x="320" y="319.5" class="s" text-anchor="middle">finding strength, reach, regret band</text>
+  <polyline class="l" points="520,305 790,305" marker-end="url(#a)"/>
+  <text x="655" y="297" class="s" text-anchor="middle">facts do not fit the schema</text>
+  <rect class="no" x="790" y="285" width="150" height="40" rx="8"/>
+  <text x="865" y="310" class="h" text-anchor="middle">Refuse</text>
+  <polyline class="l" points="320.0,334 320.0,360" marker-end="url(#a)"/>
+  <rect class="box" x="120" y="360" width="400" height="58" rx="8"/>
+  <text x="320" y="384.5" class="h" text-anchor="middle">Check the preconditions</text>
+  <text x="320" y="403.5" class="s" text-anchor="middle">set by the action type</text>
+  <polyline class="l" points="520,389 790,389" marker-end="url(#a)"/>
+  <text x="655" y="381" class="s" text-anchor="middle">false or unreadable</text>
+  <rect class="no" x="790" y="369" width="150" height="40" rx="8"/>
+  <text x="865" y="394" class="h" text-anchor="middle">Refuse</text>
+  <polyline class="l" points="320.0,418 320.0,444" marker-end="url(#a)"/>
+  <rect class="gate" x="120" y="444" width="400" height="76" rx="8"/>
+  <text x="320" y="468" class="h gt" text-anchor="middle">Ask Cedar for A3, then A2, then A1</text>
+  <text x="320" y="487" class="s gt" text-anchor="middle">the first level that a permit gives</text>
+  <text x="320" y="506" class="s gt" text-anchor="middle">and no forbid blocks</text>
+  <polyline class="l" points="520,482 790,482" marker-end="url(#a)"/>
+  <text x="655" y="474" class="s" text-anchor="middle">no level (A0)</text>
+  <rect class="box" x="790" y="462" width="150" height="40" rx="8"/>
+  <text x="865" y="487" class="h" text-anchor="middle">Advise only</text>
+  <polyline class="la" points="210,520 210,580" marker-end="url(#aa)"/>
+  <text x="220" y="555" class="s">A3 or A2</text>
+  <polyline class="l" points="430,520 430,580" marker-end="url(#a)"/>
+  <text x="440" y="555" class="s">A1</text>
+  <rect class="ok" x="120" y="580" width="180" height="64" rx="8"/>
+  <text x="210" y="607.5" class="h" text-anchor="middle">Allow</text>
+  <text x="210" y="626.5" class="s" text-anchor="middle">with its lease, if any</text>
+  <rect class="box" x="340" y="580" width="180" height="64" rx="8"/>
+  <text x="430" y="607.5" class="h" text-anchor="middle">Ask the owner</text>
+  <text x="430" y="626.5" class="s" text-anchor="middle">until a deadline</text>
+  <polyline class="l" points="520,612 600,612" marker-end="url(#a)"/>
+  <rect class="box" x="600" y="580" width="210" height="64" rx="8"/>
+  <text x="705" y="607.5" class="h" text-anchor="middle">Signed approval</text>
+  <text x="705" y="626.5" class="s" text-anchor="middle">from your key</text>
+  <polyline class="la" points="705,644 705,676 50,676 50,53 120,53" marker-end="url(#aa)"/>
+  <text x="378" y="697" class="s" text-anchor="middle">decide again from the top, with current policy and facts. Allow at A1 if the level still permits it</text>
+  <text x="500" y="727" class="h" text-anchor="middle">Every outcome goes into the signed ledger before anything can run.</text>
+</svg>
