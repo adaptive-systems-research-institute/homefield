@@ -83,7 +83,10 @@ pub(super) fn first_run(
         .find(|asset| asset.id().starts_with("service:") && asset.is_fresh())
         .map_or("service:first-run", |asset| asset.id());
     properties::preview(policy.catalog(), schema, &snapshot, INVENTORY_SOURCE, now)?;
-    let initial = initial_proposals()?;
+    #[allow(unused_mut)]
+    let mut initial = initial_proposals()?;
+    #[cfg(unix)]
+    initial.extend(crate::defend::proposals()?);
     let mut observed_drafts = proposals
         .iter()
         .filter(|proposal| {

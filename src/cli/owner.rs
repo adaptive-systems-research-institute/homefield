@@ -746,7 +746,7 @@ fn attach_signature(draft: &Path, signer: &OsStr, signature: &Path) -> CliResult
     Ok(())
 }
 
-pub(super) fn now() -> DateTime<Utc> {
+pub(crate) fn now() -> DateTime<Utc> {
     let time: DateTime<Utc> = SystemTime::now().into();
     DateTime::from_timestamp(time.timestamp(), 0).expect("current time")
 }

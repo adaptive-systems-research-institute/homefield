@@ -1,0 +1,286 @@
+//! Set up and run the host defender, and undo what it did.
+
+use std::{
+    collections::BTreeMap,
+    env,
+    ffi::OsString,
+    fs,
+    io::{self, Write},
+    net::IpAddr,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    thread,
+    time::Duration,
+};
+
+use serde_json::json;
+
+use crate::{
+    authority::{candidate::WitnessSeed, canonical::canonical_document, store::AuthorityStore},
+    defend::{self, Defender, Settings},
+    formats::{Document, Kind, parse_document},
+    properties::first_estate,
+};
+
+use super::{
+    CliResult,
+    install::{self, Installation, OWNER},
+    invalid,
+    owner::{now, print_json},
+    shadow,
+};
+
+const LOGS: [&str; 2] = ["/var/log/auth.log", "/var/log/secure"];
+
+struct Options {
+    key: PathBuf,
+    settings: Settings,
+    yes: bool,
+}
+
+fn options(args: &[OsString]) -> CliResult<Options> {
+    let (mut key, mut log, mut keep, mut yes) = (None, None, Vec::new(), false);
+    let mut args = args.iter();
+    while let Some(flag) = args.next() {
+        if flag == "--yes" {
+            yes = true;
+            continue;
+        }
+        let value = args
+            .next()
+            .ok_or_else(|| invalid(format!("{} needs a value", flag.display())))?;
+        match flag.to_str() {
+            Some("--key") => key = Some(value.into()),
+            Some("--log") => log = Some(value.into()),
+            Some("--keep") => keep.push(address(value)?),
+            _ => return Err(invalid(format!("unknown option {}", flag.display())).into()),
+        }
+    }
+    // The person setting this up over SSH must not lose that connection.
+    if let Some(client) = env::var("SSH_CONNECTION")
+        .ok()
+        .and_then(|value| value.split(' ').next()?.parse::<IpAddr>().ok())
+    {
+        keep.push(client.to_canonical());
+    }
+    keep.sort_unstable();
+    keep.dedup();
+    let log = log
+        .or_else(|| LOGS.iter().map(PathBuf::from).find(|path| path.is_file()))
+        .ok_or_else(|| invalid("no SSH log found. Name it with --log"))?;
+    Ok(Options {
+        key: key.ok_or_else(|| invalid("name your SSH key with --key"))?,
+        settings: Settings {
+            log: fs::canonicalize(log)?,
+            failures: 5,
+            window_minutes: 10,
+            keep,
+        },
+        yes,
+    })
+}
+
+fn address(text: &OsString) -> CliResult<IpAddr> {
+    let address: IpAddr = text
+        .to_str()
+        .and_then(|text| text.parse().ok())
+        .ok_or_else(|| invalid("expected an IP address"))?;
+    Ok(address.to_canonical())
+}
+
+pub(crate) fn up(root: &Path, args: &[OsString]) -> CliResult<()> {
+    let Options { key, settings, yes } = options(args)?;
+    println!("Homefield will watch {}.", settings.log.display());
+    println!(
+        "After {} failed SSH logins from one address in {} minutes, it drops all traffic from that address for 10 minutes.",
+        settings.failures, settings.window_minutes
+    );
+    match settings.keep.as_slice() {
+        [] => println!("No address is protected. Add yours with --keep if you connect remotely."),
+        keep => println!(
+            "It never blocks these on its own: {}.",
+            keep.iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+    }
+    println!("After 30 blocks in an hour, it stops blocking on its own until the hour has passed.");
+    if !yes {
+        print!("Sign this policy with {} and start? [y/N] ", key.display());
+        io::stdout().flush()?;
+        let mut answer = String::new();
+        io::stdin().read_line(&mut answer)?;
+        if !answer.trim().eq_ignore_ascii_case("y") {
+            return Err(invalid("nothing was installed").into());
+        }
+    }
+    let inventory = tempfile::NamedTempFile::new()?;
+    fs::write(&inventory, settings.inventory(now()).to_string())?;
+    let policy = defend::proposals()?;
+    install::install_with(root, &public_key(&key)?, inventory.path(), &policy)?;
+    settings.write(root)?;
+    let signed = activate(root, &key)?;
+    println!(
+        "Signed {signed} policy documents. Run: homefield defend {}",
+        root.display()
+    );
+    Ok(())
+}
+
+fn public_key(key: &Path) -> CliResult<PathBuf> {
+    if key.extension().is_some_and(|extension| extension == "pub") {
+        return Ok(key.into());
+    }
+    let mut public = key.as_os_str().to_owned();
+    public.push(".pub");
+    Ok(public.into())
+}
+
+/// Activate the reviewed drafts, each signed through the owner's own
+/// `ssh-keygen`. A repeated call continues where an interrupted one stopped.
+fn activate(root: &Path, key: &Path) -> CliResult<usize> {
+    let installation = Installation::read(root)?;
+    let mut store = installation.open_store()?;
+    let schema = first_estate::fact_schema()?;
+    let mut signed = 0;
+    if store.version(Kind::Signers, "").is_none() {
+        let signers = sign(&installation.signer_draft()?, key)?;
+        store.bootstrap(&schema, &signers, now())?;
+        signed += 1;
+    }
+    shadow::first_run(&installation, &mut store, &schema, now())?;
+    let (_, estate) = installation
+        .estate()?
+        .snapshot_at(now())?
+        .ok_or_else(|| invalid("the host map is missing"))?;
+    // A rate limit takes effect only with a request that shows it can bind.
+    // The address is reserved for documentation, and nothing is carried out.
+    let example = "192.0.2.1".parse().expect("fixed address");
+    let requests = ["unblock_ip", "block_ip"].map(|action| {
+        Document::from_value(
+            defend::request(action, example, &[], now()),
+            Kind::ActionRequest,
+        )
+    });
+    let mut witnesses = Vec::new();
+    let rechecks = BTreeMap::new();
+    for request in &requests {
+        let request = request.as_ref().map_err(Clone::clone)?;
+        witnesses.push(WitnessSeed {
+            id: request.value()["action_type"]
+                .as_str()
+                .expect("fixed action"),
+            request,
+            estate: Some(&estate),
+            findings: &[],
+            rechecks: &rechecks,
+        });
+    }
+    for draft in ordered(installation.proposals(&store)?) {
+        let id = draft.value()["id"].as_str().unwrap_or_default();
+        if store.version(draft.kind(), id).is_some() {
+            continue;
+        }
+        let ready: Vec<_> = witnesses
+            .iter()
+            .filter(|witness| {
+                witness.id == id || store.version(Kind::ActionType, witness.id).is_some()
+            })
+            .cloned()
+            .collect();
+        let document = sign(&draft, key)?;
+        store.activate_version(&schema, &document, now(), &ready)?;
+        signed += 1;
+    }
+    Ok(signed)
+}
+
+/// Defaults come first, and an action follows the one that undoes it.
+fn ordered(mut drafts: Vec<Document>) -> Vec<Document> {
+    drafts.sort_by_key(|draft| match draft.kind() {
+        Kind::Defaults => 0,
+        Kind::FindingClass => 1,
+        Kind::ActionType if draft.value()["reversibility"]["undo"].is_null() => 2,
+        Kind::ActionType => 3,
+        _ => 4,
+    });
+    drafts
+}
+
+/// The private key stays with `ssh-keygen` or the agent it talks to.
+fn sign(draft: &Document, key: &Path) -> CliResult<Document> {
+    let mut child = Command::new("ssh-keygen")
+        .args(["-q", "-Y", "sign", "-n", "adf", "-f"])
+        .arg(key)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    child
+        .stdin
+        .take()
+        .expect("piped input")
+        .write_all(canonical_document(draft.value())?.as_bytes())?;
+    let output = child.wait_with_output()?;
+    if !output.status.success() {
+        return Err(invalid(format!(
+            "ssh-keygen could not sign: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ))
+        .into());
+    }
+    let mut value = draft.value().clone();
+    value["signatures"] = json!([{
+        "signer": OWNER, "signature": String::from_utf8(output.stdout)?
+    }]);
+    Ok(parse_document(&value.to_string())?)
+}
+
+pub(crate) fn open(root: &Path) -> io::Result<AuthorityStore> {
+    Installation::read(root)
+        .and_then(|installation| installation.open_store())
+        .map_err(|error| io::Error::other(error.to_string()))
+}
+
+pub(super) fn run(root: &Path) -> CliResult<()> {
+    Installation::read(root)?;
+    let mut defender = Defender::open(root)?;
+    eprintln!("homefield: defending this host");
+    loop {
+        match defender.tick(now, || open(root)) {
+            Ok(events) => {
+                for event in events {
+                    println!("{}", serde_json::to_string(&event)?);
+                }
+            }
+            // Another command may hold the ledger. The next pass retries.
+            Err(error) => eprintln!("homefield: {error}"),
+        }
+        thread::sleep(Duration::from_secs(1));
+    }
+}
+
+pub(super) fn undo(root: &Path, target: &OsString) -> CliResult<()> {
+    let address = address(target)?;
+    // The defender holds the ledger for a moment while it acts.
+    let mut tries = 0;
+    let mut store = loop {
+        match Installation::read(root)?.open_store() {
+            Err(error) if tries < 50 && busy(&*error) => {
+                tries += 1;
+                thread::sleep(Duration::from_millis(100));
+            }
+            store => break store?,
+        }
+    };
+    let record = defend::undo(root, &mut store, address, OWNER, now())?;
+    print_json(record.value());
+    Ok(())
+}
+
+fn busy(error: &(dyn std::error::Error + 'static)) -> bool {
+    error
+        .downcast_ref::<io::Error>()
+        .is_some_and(|error| error.kind() == io::ErrorKind::WouldBlock)
+}

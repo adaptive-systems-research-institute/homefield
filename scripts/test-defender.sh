@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# Run the host defender against a real sshd and the real firewall.
+# Needs root, nft, sshd and sshpass. Use a disposable host: this adds a user,
+# listens on 127.0.0.1:2222 and replaces the nftables table "homefield".
+set -euo pipefail
+homefield=$(realpath "${1:?usage: scripts/test-defender.sh <homefield-binary>}")
+[ "$(id -u)" = 0 ] || { echo "run this as root" >&2; exit 2; }
+if nft list table inet homefield >/dev/null 2>&1; then
+  echo "this host already has a homefield table" >&2
+  exit 2
+fi
+work=$(mktemp -d)
+user=homefield-test
+password=$(head -c 18 /dev/urandom | base64)
+pids=()
+finish() {
+  for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
+  pkill -u "$user" 2>/dev/null || true
+  nft delete table inet homefield 2>/dev/null || true
+  userdel -r "$user" 2>/dev/null || true
+  rm -rf "$work"
+}
+trap finish EXIT
+fail() { echo "FAIL: $1" >&2; cat "$work/events" "$work/errors" >&2; exit 1; }
+
+useradd -m -s /bin/sh "$user"
+echo "$user:$password" | chpasswd
+ssh-keygen -q -t ed25519 -N '' -f "$work/owner"
+ssh-keygen -q -t ed25519 -N '' -f "$work/host"
+printf '%s\n' "Port 2222" "ListenAddress 127.0.0.1" "HostKey $work/host" \
+  "PasswordAuthentication yes" "KbdInteractiveAuthentication no" "UsePAM no" \
+  "PidFile none" > "$work/sshd_config"
+mkdir -p /run/sshd
+: > "$work/auth.log"
+: > "$work/events"
+: > "$work/errors"
+# sshd writes bare messages to stderr. Add the prefix that syslog would.
+/usr/sbin/sshd -D -e -f "$work/sshd_config" 2> >(
+  while IFS= read -r message; do
+    printf '%s host sshd[1]: %s\n' "$(date '+%b %e %H:%M:%S')" "${message%$'\r'}"
+  done >> "$work/auth.log"
+) &
+pids+=($!)
+
+connect() { # address, user, password, command
+  timeout 5 sshpass -p "$3" ssh -b "$1" -p 2222 -o StrictHostKeyChecking=no \
+    -o UserKnownHostsFile=/dev/null -o PubkeyAuthentication=no -o ConnectTimeout=2 \
+    -o NumberOfPasswordPrompts=1 "$2@127.0.0.1" "$4" >/dev/null 2>&1 </dev/null
+}
+enters() { connect "$1" "$user" "$password" true; }
+guess() { for _ in 1 2 3 4 5; do connect "$1" root wrong true || true; done; }
+wait_for() { # pattern
+  for _ in $(seq 50); do
+    if grep -q "$1" "$work/events"; then return; fi
+    sleep 0.2
+  done
+  fail "no event matched $1"
+}
+
+attacker=127.0.0.5 second=127.0.0.6 kept=127.0.0.7 admin=127.0.0.9
+"$homefield" up "$work/homefield" --key "$work/owner" --log "$work/auth.log" --keep "$kept" --yes
+"$homefield" defend "$work/homefield" >> "$work/events" 2>> "$work/errors" &
+defender=$!
+pids+=("$defender")
+for _ in $(seq 50); do grep -q defending "$work/errors" && break; sleep 0.1; done
+
+enters "$attacker" || fail "the attacker could not log in before the test"
+# A session that is open before the block.
+timeout 40 sshpass -p "$password" ssh -b "$attacker" -p 2222 \
+  -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PubkeyAuthentication=no \
+  "$user@127.0.0.1" 'while :; do echo open; sleep 0.2; done' > "$work/session" 2>/dev/null </dev/null &
+pids+=($!)
+for _ in $(seq 50); do [ -s "$work/session" ] && break; sleep 0.1; done
+[ -s "$work/session" ] || fail "the attacker's session did not open"
+
+guess "$attacker"
+wait_for "\"blocked\",\"address\":\"$attacker\".*\"verified\":true"
+sleep 0.5
+before=$(wc -l < "$work/session")
+! enters "$attacker" || fail "a blocked address got in with the right password"
+[ "$(wc -l < "$work/session")" = "$before" ] || fail "the open session still works"
+echo "ok: the address is blocked and its open session is cut off"
+enters "$admin" || fail "another address was locked out"
+echo "ok: another address still gets in"
+
+guess "$kept"
+wait_for "\"held\",\"address\":\"$kept\",\"outcome\":\"require_approval\""
+enters "$kept" || fail "the kept address was blocked"
+echo "ok: the kept address is left alone"
+
+"$homefield" undo "$work/homefield" "$attacker" > /dev/null
+enters "$attacker" || fail "undo did not let the address back in"
+echo "ok: undo lifts the block while the defender runs"
+
+guess "$second"
+wait_for "\"blocked\",\"address\":\"$second\""
+kill -9 "$defender"
+! enters "$second" || fail "the block ended with the defender"
+"$homefield" defend "$work/homefield" >> "$work/events" 2>> "$work/errors" &
+pids+=($!)
+sleep 1
+! enters "$second" || fail "the block did not survive a restart"
+echo "ok: a block outlives a crash and a restart"

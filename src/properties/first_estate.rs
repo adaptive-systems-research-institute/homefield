@@ -13,6 +13,7 @@ pub fn fact_schema() -> Result<FactSchema, FactError> {
         (crate::later::l9::ACTIVE_FACT, FactType::Bool),
         ("access_delegates", FactType::StringSet),
         ("assigned_identity", FactType::String),
+        ("blocked", FactType::Bool),
         ("dependency_lag_days", FactType::Long),
         ("egress_destinations", FactType::StringSet),
         ("expires_epoch_seconds", FactType::Long),

@@ -28,7 +28,7 @@ impl Findings {
         }))
     }
 
-    pub(super) fn open(root: &Path, shadow: bool) -> io::Result<Self> {
+    pub(crate) fn open(root: &Path, shadow: bool) -> io::Result<Self> {
         let store = Self::view(root, shadow);
         if !store.0.exists() {
             fs::create_dir(&store.0)?;
@@ -36,7 +36,7 @@ impl Findings {
         Ok(store)
     }
 
-    pub(super) fn submit(&self, finding: &Document, producer: &str) -> io::Result<()> {
+    pub(crate) fn submit(&self, finding: &Document, producer: &str) -> io::Result<()> {
         let id = finding.value()["id"].as_str().expect("finding ID");
         let mut pending = tempfile::NamedTempFile::new_in(&self.0)?;
         serde_json::to_writer(

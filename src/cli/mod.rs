@@ -1,3 +1,5 @@
+#[cfg(unix)]
+pub(crate) mod defend;
 #[cfg(feature = "l9")]
 mod dispositions;
 pub(crate) mod install;
@@ -5,6 +7,8 @@ mod owner;
 mod report;
 mod shadow;
 mod threats;
+
+pub(crate) use owner::now;
 
 use std::{
     env,
@@ -36,6 +40,18 @@ pub fn run() -> ExitCode {
         [command] if command == "--help" || command == "-h" => {
             usage();
             return ExitCode::SUCCESS;
+        }
+        #[cfg(unix)]
+        [command, root, options @ ..] if command == "up" => {
+            defend::up(Path::new(root), options).map(|()| ExitCode::SUCCESS)
+        }
+        #[cfg(unix)]
+        [command, root] if command == "defend" => {
+            defend::run(Path::new(root)).map(|()| ExitCode::SUCCESS)
+        }
+        #[cfg(unix)]
+        [command, root, address] if command == "undo" => {
+            defend::undo(Path::new(root), address).map(|()| ExitCode::SUCCESS)
         }
         [command, args @ ..] if command == "threat-graph" => match threats::run(args) {
             Ok(true) => Ok(ExitCode::SUCCESS),
@@ -175,7 +191,10 @@ pub fn run() -> ExitCode {
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage: homefield install <dir> <owner-public-key> <inventory-export>\n       \
+        "usage: homefield up <dir> --key <ssh-key> [--log <file>] [--keep <address>]... [--yes]\n       \
+         homefield defend <dir>\n       \
+         homefield undo <dir> <address>\n       \
+         homefield install <dir> <owner-public-key> <inventory-export>\n       \
          homefield bootstrap <dir> <signed-first-list>\n       \
          homefield map <dir> [inventory-export]\n       \
          homefield check <dir> [--active]\n       \
