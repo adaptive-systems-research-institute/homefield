@@ -1,6 +1,6 @@
 # Host defender
 
-The host defender protects one Linux host from SSH password guessing. It is the first part of the first slice in the [roadmap](../roadmap.md). No model takes part.
+The host defender protects one Linux host from SSH password guessing. It is built on Linux only. It is the first part of the first slice in the [roadmap](../roadmap.md). No model takes part.
 
 ```sh
 sudo homefield up /var/lib/homefield --key ~/.ssh/id_ed25519

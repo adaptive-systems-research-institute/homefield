@@ -1,4 +1,4 @@
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 pub(crate) mod defend;
 #[cfg(feature = "l9")]
 mod dispositions;
@@ -8,6 +8,7 @@ mod report;
 mod shadow;
 mod threats;
 
+#[cfg(target_os = "linux")]
 pub(crate) use owner::now;
 
 use std::{
@@ -41,15 +42,15 @@ pub fn run() -> ExitCode {
             usage();
             return ExitCode::SUCCESS;
         }
-        #[cfg(unix)]
+        #[cfg(target_os = "linux")]
         [command, root, options @ ..] if command == "up" => {
             defend::up(Path::new(root), options).map(|()| ExitCode::SUCCESS)
         }
-        #[cfg(unix)]
+        #[cfg(target_os = "linux")]
         [command, root] if command == "defend" => {
             defend::run(Path::new(root)).map(|()| ExitCode::SUCCESS)
         }
-        #[cfg(unix)]
+        #[cfg(target_os = "linux")]
         [command, root, address] if command == "undo" => {
             defend::undo(Path::new(root), address).map(|()| ExitCode::SUCCESS)
         }

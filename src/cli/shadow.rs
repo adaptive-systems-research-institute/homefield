@@ -85,7 +85,7 @@ pub(super) fn first_run(
     properties::preview(policy.catalog(), schema, &snapshot, INVENTORY_SOURCE, now)?;
     #[allow(unused_mut)]
     let mut initial = initial_proposals()?;
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     initial.extend(crate::defend::proposals()?);
     let mut observed_drafts = proposals
         .iter()
