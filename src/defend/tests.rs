@@ -335,6 +335,11 @@ fn only_the_decoy_ends_sessions_without_a_person() {
         matches!(&event, Event::Held { outcome, .. } if *outcome == "require_approval"),
         "{event:?}"
     );
+    let event = ask(Signal::DecoyUsedInside);
+    assert!(
+        matches!(&event, Event::Held { outcome, .. } if *outcome == "require_approval"),
+        "{event:?}"
+    );
     let event = ask(Signal::DecoyUsed);
     assert!(matches!(event, Event::SessionsEnded { .. }), "{event:?}");
 }
@@ -442,6 +447,7 @@ fn setup_adds_what_an_earlier_version_left_out() {
         window_minutes: 10,
         keep: vec![KEPT.parse().unwrap()],
         decoy: None,
+        internal: Vec::new(),
     };
     // The first version knew only how to block an address.
     let earlier: Vec<Document> = proposals()

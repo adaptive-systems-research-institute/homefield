@@ -36,9 +36,11 @@ Once the policy is signed, `up` also plants a decoy: an SSH user name and passwo
 Nobody has a reason to use the decoy login. One attempt raises a `decoy.credential` finding, and the defender asks the gate for two actions:
 
 1. `block_ip`, as above, so that the address cannot come back.
-2. `end_sessions`, if the address has SSH sessions open. It stops every process of those sessions and then kills them. On a systemd host this includes processes that detached from the session. Elsewhere, a process that detached itself survives.
+2. `end_sessions`, if the address has SSH sessions open. The gate allows it for an outside address. It stops every process of those sessions and then kills them. On a systemd host this includes processes that detached from the session. Elsewhere, a process that detached itself survives.
 
-Ending a session cannot be undone, and unsaved work in it is lost. The signed policy says so, and names the decoy as the only finding on which the gate allows it without a person. If other people share the intruder's address, their sessions end too.
+Ending a session cannot be undone, and unsaved work in it is lost. The signed policy says so, and names the decoy tried from outside as the only finding on which the gate allows it without a person. If other people share that outside address, their sessions end too.
+
+An internal address is different. A bastion or another machine in your network can carry the sessions of many people and services, and an intruder there could use the decoy to throw them all out. The attempt then raises `decoy.internal`. The address is still blocked for 10 minutes, and its sessions are reported as `held` and left open. Internal are the private IPv4 and IPv6 ranges, link-local addresses and `100.64.0.0/10`. If your network uses public addresses, name them with `--internal`, as in `--internal 203.0.113.0/24`. The block still cuts off every connection from the machine, so protect a bastion with `--keep` if you want neither.
 
 ## Approval and recovery
 
@@ -83,6 +85,7 @@ sudo homefield shield /var/lib/homefield CVE-2026-31431
 - `undo` works during a pause, because you end the block yourself and no agent asks for it.
 - After an `undo`, the same address is blocked again if it fails five more times.
 - It does not disable a stolen credential. After the block ends, an intruder with a working password or key can log in again.
+- An intruder on an internal machine keeps the programs they started here until you end them.
 - Someone who tries the decoy from the host itself is reported and not removed, because the attempt comes from the host's own address. Reading the file raises nothing. Process events will cover both.
 - Someone who knows the decoy login can get an address they connect from blocked, and nobody else's.
 
