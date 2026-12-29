@@ -105,6 +105,49 @@ fn blocks_an_address_until_its_lease_ends() {
 }
 
 #[test]
+fn releases_an_address_that_the_map_names() {
+    let (host, mut defender) = Host::new();
+    assert!(host.tick(&mut defender, host.now).is_empty());
+    let now = host.now + Duration::seconds(1);
+    let mut inventory = defender.settings.inventory(now).unwrap();
+    let assets = inventory["assets"].as_array_mut().unwrap();
+    let mut known = assets
+        .iter()
+        .find(|asset| asset["type"] == "outside_address")
+        .unwrap()
+        .clone();
+    known["id"] = json!("outside_address:known");
+    known["address"] = json!("192.0.2.4");
+    known["criticality"] = json!(1);
+    assets.push(known);
+    EstateStore::open(host.root.join("estate"))
+        .unwrap()
+        .import(&inventory.to_string())
+        .unwrap();
+    host.fail_logins("192.0.2.4", 5);
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    let events = host.tick(&mut defender, crate::cli::now());
+    assert!(events.len() == 1 && is_block(&events[0]), "{events:?}");
+    let events = host.tick(&mut defender, host.now + Duration::minutes(11));
+    assert!(
+        matches!(&events[..], [Event::Released { result, .. }] if *result == "applied"),
+        "{events:?}"
+    );
+    assert!(!host.blocked("192.0.2.4"));
+}
+
+#[test]
+fn does_not_treat_a_backlog_as_one_burst() {
+    let (host, mut defender) = Host::new();
+    assert!(host.tick(&mut defender, host.now).is_empty());
+    host.fail_logins("192.0.2.4", 5);
+    defender.read = Some(host.now - Duration::minutes(20));
+    assert!(host.tick(&mut defender, host.now).is_empty());
+    host.fail_logins("192.0.2.4", 5);
+    assert!(is_block(&host.tick(&mut defender, host.now)[0]));
+}
+
+#[test]
 fn never_blocks_a_kept_address() {
     let (host, mut defender) = Host::new();
     host.fail_logins(KEPT, 5);

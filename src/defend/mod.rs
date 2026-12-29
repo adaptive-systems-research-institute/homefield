@@ -279,6 +279,7 @@ pub(crate) struct Defender {
     settings: Settings,
     log: Tail,
     failures: Failures,
+    read: Option<DateTime<Utc>>,
     mapped: Option<DateTime<Utc>>,
     /// A pass may have stopped between the firewall and the ledger.
     recover: bool,
@@ -305,6 +306,7 @@ impl Defender {
             ),
             settings,
             log,
+            read: None,
             mapped: None,
             recover: true,
             next_end: None,
@@ -320,8 +322,13 @@ impl Defender {
         open: impl FnOnce() -> io::Result<AuthorityStore>,
     ) -> io::Result<Vec<Event>> {
         let now = clock();
-        for line in self.log.lines()? {
-            if let Some((address, times)) = ssh_log::failed_login(&line) {
+        let lines = self.log.lines()?;
+        // Lines count from when they are read. After a long gap that says
+        // nothing about when they were written, so the count starts over.
+        let last = self.read.replace(now);
+        let late = last.is_some_and(|last| now - last > Duration::minutes(1));
+        for line in lines.iter().filter(|_| !late) {
+            if let Some((address, times)) = ssh_log::failed_login(line) {
                 self.failures.record(address, times, now);
             }
         }
@@ -363,8 +370,8 @@ impl Defender {
             self.failures.clear(address);
         }
         self.next_end = None;
-        for (decision, _) in in_force(&mut store)? {
-            let end = store.lease_status(&decision)?.lease_until;
+        for block in in_force(&mut store)? {
+            let end = store.lease_status(&block.decision)?.lease_until;
             self.next_end = [self.next_end, end].into_iter().flatten().min();
         }
         Ok(events)
@@ -438,7 +445,7 @@ impl Defender {
     fn release(&self, store: &mut AuthorityStore, now: DateTime<Utc>) -> io::Result<Vec<Event>> {
         let bindings = in_force(store)?
             .into_iter()
-            .map(|(_, address)| (address, None))
+            .map(|block| (block.address, block.resolved))
             .collect();
         let mut target = AddressEstate::new(SERVICE.into(), bindings, firewall(&self.root)?);
         let ends = store
@@ -548,7 +555,8 @@ impl Defender {
     }
 }
 
-/// End a block before its lease, on the word of the person at this host.
+/// End a block before its lease, on the word of the person at this host. The
+/// person ends it, so no decision is involved and a pause does not stop them.
 pub(crate) fn undo(
     root: &Path,
     store: &mut AuthorityStore,
@@ -557,9 +565,9 @@ pub(crate) fn undo(
     now: DateTime<Utc>,
 ) -> io::Result<Document> {
     let address = address.to_canonical();
-    let (decision, _) = in_force(store)?
+    let InForce { decision, .. } = in_force(store)?
         .into_iter()
-        .find(|(_, blocked)| *blocked == address)
+        .find(|block| block.address == address)
         .ok_or_else(|| invalid(format!("Homefield has no block in force on {address}")))?;
     let mut firewall = firewall(root)?;
     if let RuleUpdate::Mismatch(current) = firewall.release(address, &decision)? {
@@ -593,8 +601,15 @@ fn attribution(settings_digest: &str) -> Attribution<'_> {
     }
 }
 
+struct InForce {
+    decision: String,
+    address: IpAddr,
+    /// The mapped asset that the gate found behind the address.
+    resolved: Option<String>,
+}
+
 /// Blocks carried out and not yet ended, with the decision behind each.
-fn in_force(store: &mut AuthorityStore) -> io::Result<Vec<(String, IpAddr)>> {
+fn in_force(store: &mut AuthorityStore) -> io::Result<Vec<InForce>> {
     let carried_out: Vec<String> = store
         .records()
         .iter()
@@ -614,7 +629,12 @@ fn in_force(store: &mut AuthorityStore) -> io::Result<Vec<(String, IpAddr)>> {
         if document["action_type"] == BLOCK
             && let Ok(address) = address_text(&document["target"]).parse()
         {
-            blocks.push((decision, address));
+            let resolved = document["computed"]["target"].as_str().map(Into::into);
+            blocks.push(InForce {
+                decision,
+                address,
+                resolved,
+            });
         }
     }
     Ok(blocks)

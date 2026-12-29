@@ -29,6 +29,8 @@ If the defender stops, its blocks stay in the kernel. When it starts again it re
 - It reads log files. A host that keeps SSH logs only in the systemd journal is not supported yet.
 - A local user who can write to the system log can forge failures and have an address blocked. Kept addresses are safe from this.
 - It counts addresses, so guessing spread over many addresses stays below the threshold.
+- If the defender is suspended for more than a minute, it skips the log lines written in between.
+- `undo` works during a pause, because you end the block yourself and no agent asks for it.
 - After an `undo`, the same address is blocked again if it fails five more times.
 - It does not end a session on the host or disable a stolen credential. The block stops the attacker from using the session from that address.
 
