@@ -1,4 +1,4 @@
-//! Set up and run the host defender, and undo what it did.
+//! Set up and run the host defender, load kernel shields, and undo actions.
 
 use std::{
     collections::BTreeMap,
@@ -16,8 +16,9 @@ use std::{
 use serde_json::json;
 
 use crate::{
+    actuation::adapters::shield::{CATALOG, select_for_target},
     authority::{candidate::WitnessSeed, canonical::canonical_document, store::AuthorityStore},
-    defend::{self, Decoy, Defender, Settings},
+    defend::{self, Decoy, Defender, Settings, shield::KernelShields},
     formats::{Document, Kind, parse_document},
     properties::first_estate,
 };
@@ -127,6 +128,9 @@ pub(crate) fn up(root: &Path, args: &[OsString]) -> CliResult<()> {
         ),
     }
     println!("After 30 blocks in an hour, it stops blocking on its own until the hour has passed.");
+    println!(
+        "It may also load reviewed kernel exploit shields on this host for 24 hours at a time, up to 10 in an hour."
+    );
     if !yes {
         print!("Sign this policy with {} and start? [y/N] ", key.display());
         io::stdout().flush()?;
@@ -185,12 +189,28 @@ fn activate(root: &Path, key: &Path) -> CliResult<usize> {
     // A rate limit takes effect only with a request that shows it can bind.
     // The address is reserved for documentation, and nothing is carried out.
     let example = "192.0.2.1".parse().expect("fixed address");
-    let requests = ["unblock_ip", "block_ip", "end_sessions"].map(|action| {
+    let requests = [
         Document::from_value(
-            defend::request(action, example, &[], now()),
+            defend::request("unblock_ip", example, &[], now()),
             Kind::ActionRequest,
-        )
-    });
+        ),
+        Document::from_value(
+            defend::request("block_ip", example, &[], now()),
+            Kind::ActionRequest,
+        ),
+        Document::from_value(
+            defend::request("end_sessions", example, &[], now()),
+            Kind::ActionRequest,
+        ),
+        Document::from_value(
+            defend::shield_request("remove_shield", "shield:copy-fail-splice", &[], now()),
+            Kind::ActionRequest,
+        ),
+        Document::from_value(
+            defend::shield_request("load_shield", "shield:copy-fail-splice", &[], now()),
+            Kind::ActionRequest,
+        ),
+    ];
     let mut witnesses = Vec::new();
     let rechecks = BTreeMap::new();
     for request in &requests {
@@ -271,6 +291,20 @@ pub(crate) fn open(root: &Path) -> io::Result<AuthorityStore> {
         .map_err(|error| io::Error::other(error.to_string()))
 }
 
+fn open_with_retry(root: &Path) -> CliResult<AuthorityStore> {
+    // The defender holds the ledger for a moment while it acts.
+    let mut tries = 0;
+    loop {
+        match Installation::read(root)?.open_store() {
+            Err(error) if tries < 50 && busy(&*error) => {
+                tries += 1;
+                thread::sleep(Duration::from_millis(100));
+            }
+            store => return store,
+        }
+    }
+}
+
 pub(super) fn run(root: &Path) -> CliResult<()> {
     Installation::read(root)?;
     let mut defender = Defender::open(root)?;
@@ -289,20 +323,73 @@ pub(super) fn run(root: &Path) -> CliResult<()> {
     }
 }
 
-pub(super) fn undo(root: &Path, target: &OsString) -> CliResult<()> {
-    let address = address(target)?;
-    // The defender holds the ledger for a moment while it acts.
-    let mut tries = 0;
-    let mut store = loop {
-        match Installation::read(root)?.open_store() {
-            Err(error) if tries < 50 && busy(&*error) => {
-                tries += 1;
-                thread::sleep(Duration::from_millis(100));
-            }
-            store => break store?,
+pub(super) fn shield(root: &Path, args: &[OsString]) -> CliResult<()> {
+    match args {
+        [flag] if flag == "--list" => {
+            let attachment = KernelShields::attachment();
+            let kernel = KernelShields::kernel_release().ok();
+            let items: Vec<_> = CATALOG
+                .iter()
+                .map(|entry| {
+                    json!({
+                        "id": entry.id,
+                        "name": entry.name,
+                        "cve": entry.cve,
+                        "min_kernel": entry.min_kernel.map(|(maj, min)| format!("{maj}.{min}")),
+                        "turns_off": entry.turns_off,
+                    })
+                })
+                .collect();
+            print_json(&json!({
+                "kernel": kernel,
+                "attachment": attachment,
+                "advice": attachment.advice(),
+                "shields": items,
+            }));
+            Ok(())
         }
+        [flag, target] if flag == "--probe" => {
+            let selector = target
+                .to_str()
+                .ok_or_else(|| invalid("expected a shield or CVE name"))?;
+            let entry = select_for_target(selector, KernelShields::kernel_version())
+                .ok_or_else(|| invalid(format!("no reviewed shield matches {selector}")))?;
+            let attachment = KernelShields::attachment();
+            let probe = KernelShields::probe(entry);
+            print_json(&json!({
+                "shield": entry.name,
+                "cve": entry.cve,
+                "attachment": attachment,
+                "probe": probe,
+            }));
+            Ok(())
+        }
+        [target] => {
+            let selector = target
+                .to_str()
+                .ok_or_else(|| invalid("expected a shield or CVE name"))?;
+            let mut store = open_with_retry(root)?;
+            let event = defend::apply_shield(root, &mut store, selector, now)?;
+            println!("{}", serde_json::to_string(&event)?);
+            Ok(())
+        }
+        _ => Err(invalid(
+            "usage: homefield shield <dir> <cve|shield> | --list | --probe <cve|shield>",
+        )
+        .into()),
+    }
+}
+
+pub(super) fn undo(root: &Path, target: &OsString) -> CliResult<()> {
+    let mut store = open_with_retry(root)?;
+    let record = if let Ok(address) = address(target) {
+        defend::undo(root, &mut store, address, OWNER, now())?
+    } else {
+        let selector = target
+            .to_str()
+            .ok_or_else(|| invalid("expected an IP address, shield name or CVE"))?;
+        defend::undo_shield(root, &mut store, selector, OWNER, now())?
     };
-    let record = defend::undo(root, &mut store, address, OWNER, now())?;
     print_json(record.value());
     Ok(())
 }

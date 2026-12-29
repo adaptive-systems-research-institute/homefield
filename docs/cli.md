@@ -34,13 +34,16 @@
 
 ## Defend a Linux host
 
-Linux only. These need root, because they read the SSH log and change the firewall. See [host defender](implementation/host-defender.md).
+Linux only. These need root, because they read the SSH log and change the firewall and the kernel. See [host defender](implementation/host-defender.md).
 
 | Command | What it does |
 |---|---|
 | `up <dir> --key <ssh-key> [--log <file>] [--keep <address>]... [--decoy <file> \| --no-decoy] [--yes]` | Installs the defender, plants the decoy and signs the starting policy with your key |
 | `defend <dir>` | Runs the defender in the foreground and prints one JSON line for each event |
-| `undo <dir> <address>` | Ends a block early |
+| `shield <dir> <cve\|shield>` | Loads a reviewed kernel shield for 24 hours, if the gate allows it |
+| `shield <dir> --list` | Lists the shields and how this kernel would attach them |
+| `shield <dir> --probe <cve\|shield>` | Tests whether the kernel refuses the operation, and loads nothing |
+| `undo <dir> <address\|cve\|shield>` | Ends a block or removes a shield early |
 
 ## Look up vulnerabilities
 

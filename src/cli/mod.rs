@@ -51,8 +51,12 @@ pub fn run() -> ExitCode {
             defend::run(Path::new(root)).map(|()| ExitCode::SUCCESS)
         }
         #[cfg(target_os = "linux")]
-        [command, root, address] if command == "undo" => {
-            defend::undo(Path::new(root), address).map(|()| ExitCode::SUCCESS)
+        [command, root, options @ ..] if command == "shield" => {
+            defend::shield(Path::new(root), options).map(|()| ExitCode::SUCCESS)
+        }
+        #[cfg(target_os = "linux")]
+        [command, root, target] if command == "undo" => {
+            defend::undo(Path::new(root), target).map(|()| ExitCode::SUCCESS)
         }
         [command, args @ ..] if command == "threat-graph" => match threats::run(args) {
             Ok(true) => Ok(ExitCode::SUCCESS),
@@ -194,7 +198,8 @@ fn usage() -> ExitCode {
     eprintln!(
         "usage: homefield up <dir> --key <ssh-key> [--log <file>] [--keep <address>]... [--decoy <file> | --no-decoy] [--yes]\n       \
          homefield defend <dir>\n       \
-         homefield undo <dir> <address>\n       \
+         homefield shield <dir> <cve|shield> | --list | --probe <cve|shield>\n       \
+         homefield undo <dir> <address|shield|cve>\n       \
          homefield install <dir> <owner-public-key> <inventory-export>\n       \
          homefield bootstrap <dir> <signed-first-list>\n       \
          homefield map <dir> [inventory-export]\n       \

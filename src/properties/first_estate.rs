@@ -22,6 +22,7 @@ pub fn fact_schema() -> Result<FactSchema, FactError> {
         ("oldest_unmitigated_exploited_days", FactType::Long),
         ("privileges", FactType::StringSet),
         ("sessions_open", FactType::Bool),
+        ("shielded", FactType::Bool),
         ("write_monitoring", FactType::Bool),
     ])
 }

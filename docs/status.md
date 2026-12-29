@@ -12,7 +12,7 @@ This page describes the `develop` branch at version 0.1.0, which has not been re
 | Approvals | Shows a request for review, takes an answer signed with your key and evaluates the request again | Notices are read with a command. None are sent |
 | Policy changes | Activates signed defaults, action types, properties and grants. Pauses everything, and lifts a pause with a signed document | Signing is a separate OpenSSH step |
 | Ledger | Signs and chains every decision, verifies the chain offline and exports it as A.9 or OCSF records | An independent copy or saved head is needed to detect a missing end |
-| Host defender | `up`, `defend` and `undo` protect one Linux host. It reads the SSH log, blocks addresses that guess passwords for 10 minutes, and ends the sessions of an address that tries a decoy login. See [host defender](implementation/host-defender.md) | Linux only. Reads log files, not the systemd journal. Does not disable a stolen credential, and does not carry out a held action after an approval |
+| Host defender | `up`, `defend`, `shield` and `undo` protect one Linux host. It reads the SSH log, blocks addresses that guess passwords for 10 minutes, and ends the sessions of an address that tries a decoy login. On request, `shield` loads a reviewed eBPF program against Copy Fail (CVE-2026-31431) for 24 hours. See [host defender](implementation/host-defender.md) | Linux only. Reads log files, not the systemd journal. Does not disable a stolen credential, and does not carry out a held action after an approval |
 | Threat graph | `threat-graph` links public vulnerability, weakness and technique data, and shows what is being exploited and where it is fixed. See [threat graph](implementation/threat-graph.md) | You supply the downloaded sources. It is a lookup, and the gate does not use it |
 | Agents | Serves reader and planner roles on a local MCP socket, with prompts for both in [`agents/`](../agents/README.md) | You run the agents in your own MCP harness |
 
@@ -39,7 +39,7 @@ Some of these tests need the isolated range and are marked `#[ignore]`, so a nor
 ## Missing
 
 - Sensors that collect from a real network, identity provider or cloud account, or from a host beyond its SSH log.
-- Actuators that change a network firewall, identity provider or cloud account, or a host beyond address blocks and SSH sessions.
+- Actuators that change a network firewall, identity provider or cloud account, or a host beyond address blocks, SSH sessions and kernel shields.
 - A service that runs checks and agents continuously. The host defender runs in the foreground.
 - Packaged builds. Installing means compiling from source.
 
