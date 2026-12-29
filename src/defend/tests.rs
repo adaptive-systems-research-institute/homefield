@@ -142,6 +142,14 @@ fn releases_an_address_that_the_map_names() {
         "{events:?}"
     );
     assert!(!host.blocked("192.0.2.4"));
+    let store = open(&host.root).unwrap();
+    let ended = store
+        .records()
+        .iter()
+        .map(Document::value)
+        .find(|record| record["event"] == "ended")
+        .expect("expiry record");
+    assert_eq!(ended["verified"], true);
 }
 
 #[test]
@@ -400,6 +408,31 @@ fn recovers_a_shield_that_was_not_recorded() {
 
     let mut defender = Defender::open(&host.root).unwrap();
     assert!(host.tick(&mut defender, host.now).is_empty());
+    let events = host.tick(&mut defender, host.now + Duration::hours(25));
+    assert!(
+        matches!(&events[..], [Event::ShieldRemoved { shield, result }]
+            if shield == "copy-fail-splice" && *result == "applied"),
+        "{events:?}"
+    );
+    assert!(!host.shielded("copy-fail-splice"));
+}
+
+#[test]
+fn running_defender_reconciles_crashed_shield_command() {
+    let (host, mut defender) = Host::new();
+    // Complete startup recovery so `defender` is already running with recover=false.
+    assert!(host.tick(&mut defender, host.now).is_empty());
+
+    // Simulate `homefield shield` crashing after pinning but before recording carried_out.
+    mock::with(|kernel| kernel.fail_after_pin = true);
+    let mut store = open(&host.root).unwrap();
+    assert!(apply_shield(&host.root, &mut store, "CVE-2026-31431", crate::cli::now).is_err());
+    drop(store);
+    assert!(host.shielded("copy-fail-splice"));
+
+    // Without restarting, the running defender notices the receipt change,
+    // reconciles the unfinished shield, and schedules its lease expiry.
+    assert!(host.tick(&mut defender, crate::cli::now()).is_empty());
     let events = host.tick(&mut defender, host.now + Duration::hours(25));
     assert!(
         matches!(&events[..], [Event::ShieldRemoved { shield, result }]

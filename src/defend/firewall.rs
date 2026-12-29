@@ -88,6 +88,32 @@ impl Firewall {
         Ok(None)
     }
 
+    /// Read the ruleset back from the kernel under the asset ID that lease or
+    /// undo verification expects (`outside_address:observed` for an unmapped
+    /// address, or the resolved asset ID when the address is in the inventory).
+    pub(crate) fn observe_as(
+        &mut self,
+        id: Option<&str>,
+        address: IpAddr,
+        now: DateTime<Utc>,
+    ) -> io::Result<Snapshot> {
+        let now = timestamp(now);
+        let observed = json!({
+            "kind": "asset", "spec": "adf/0.1",
+            "id": id.unwrap_or("outside_address:observed"),
+            "type": "outside_address", "owner": "person:owner", "address": address,
+            "criticality": 0, "depends_on": [], "dependents": [], "reachable_by": [],
+            "tags": [], "shared_writable": false, "source": "source:kernel-ruleset",
+            "confirmed": now, "fresh_for": "1m",
+            "facts": [{
+                "name": "blocked", "value": self.enforced(address)?,
+                "source": "source:kernel-ruleset", "confirmed": now, "fresh_for": "1m"
+            }]
+        });
+        let observed = Document::from_value(observed, Kind::Asset).map_err(io::Error::other)?;
+        Snapshot::new([observed]).map_err(io::Error::other)
+    }
+
     /// Whether the kernel holds both the address and the rule that drops it.
     fn enforced(&self, address: IpAddr) -> io::Result<bool> {
         let chain = json_output(&["-j", "list", "chain", "inet", TABLE, "input"])?;
@@ -167,20 +193,16 @@ impl AddressRules for Firewall {
     /// packet from someone else's address, so this is the closest check to
     /// the effect that it can make alone.
     fn observe(&mut self, address: IpAddr, now: DateTime<Utc>) -> io::Result<Snapshot> {
-        let now = timestamp(now);
-        let observed = json!({
-            "kind": "asset", "spec": "adf/0.1", "id": "outside_address:observed",
-            "type": "outside_address", "owner": "person:owner", "address": address,
-            "criticality": 0, "depends_on": [], "dependents": [], "reachable_by": [],
-            "tags": [], "shared_writable": false, "source": "source:kernel-ruleset",
-            "confirmed": now, "fresh_for": "1m",
-            "facts": [{
-                "name": "blocked", "value": self.enforced(address)?,
-                "source": "source:kernel-ruleset", "confirmed": now, "fresh_for": "1m"
-            }]
-        });
-        let observed = Document::from_value(observed, Kind::Asset).map_err(io::Error::other)?;
-        Snapshot::new([observed]).map_err(io::Error::other)
+        self.observe_as(None, address, now)
+    }
+
+    fn observe_target(
+        &mut self,
+        resolved: Option<&str>,
+        address: IpAddr,
+        now: DateTime<Utc>,
+    ) -> io::Result<Snapshot> {
+        self.observe_as(resolved, address, now)
     }
 }
 

@@ -39,9 +39,12 @@ char _license[] SEC("license") = "Dual BSD/GPL";
 SEC("lsm/socket_sendmsg")
 int copy_fail_splice(unsigned long long *ctx)
 {
+	int ret = (int)ctx[3];
 	struct socket *sock = (void *)ctx[0];
 	struct msghdr *msg = (void *)ctx[1];
 
+	if (ret != 0)
+		return ret;
 	if (sock->sk->__sk_common.skc_family != AF_ALG)
 		return 0;
 	return msg->msg_flags & MSG_SPLICE_PAGES ? -EACCES : 0;

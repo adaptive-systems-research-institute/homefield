@@ -782,21 +782,18 @@ mod tests {
                 let prepared = object.prepare(&kernel_btf).unwrap();
                 assert!(prepared.attach_btf_id > 0);
                 if entry.name == "copy-fail-splice" {
-                    // Instruction 1 loads socket->sk (offset 24).
-                    assert_eq!(
-                        i16::from_le_bytes(prepared.insns[1][2..4].try_into().unwrap()),
-                        24
-                    );
-                    // Instruction 3 loads sock->__sk_common.skc_family (8 + 16 = 24).
-                    assert_eq!(
-                        i16::from_le_bytes(prepared.insns[3][2..4].try_into().unwrap()),
-                        24
-                    );
-                    // Instruction 6 loads msghdr->msg_flags (offset 72).
-                    assert_eq!(
-                        i16::from_le_bytes(prepared.insns[6][2..4].try_into().unwrap()),
-                        72
-                    );
+                    assert_eq!(object.core_relos.len(), 3);
+                    let patched: Vec<i16> = object
+                        .core_relos
+                        .iter()
+                        .map(|relo| {
+                            let idx = (relo.insn_off / 8) as usize;
+                            i16::from_le_bytes(prepared.insns[idx][2..4].try_into().unwrap())
+                        })
+                        .collect();
+                    // socket->sk (24), sock->__sk_common.skc_family (8 + 16 = 24),
+                    // msghdr->msg_flags (72).
+                    assert_eq!(patched, vec![24, 24, 72]);
                 }
             }
         }
