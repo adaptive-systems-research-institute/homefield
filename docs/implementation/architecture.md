@@ -4,7 +4,7 @@ Version 0.1, 12 December 2026
 
 Homefield is an implementation, in development, of the [Agentic Defensive Framework specification](https://github.com/adaptive-systems-research-institute/agentic-defensive-framework). The specification says what an ADF must do and names no language or engine. This document says how Homefield does it. The [implementation brief](implementation-brief.md) holds the decisions, the constraints, the order of work and the acceptance cases.
 
-Nothing described here is built yet. One experiment has run, the [Cedar probe](../../experiments/cedar-probe/).
+The binary, the gate, the ledger, the estate map, the property verifier and the MCP server described here are built. The actuator layer runs only against test fixtures. [What works today](../status.md) separates the two.
 
 ## The specification Homefield implements
 
@@ -92,9 +92,9 @@ The specification's signed YAML documents are the canonical form of policy, and 
 
 The [Cedar probe](../../experiments/cedar-probe/) encodes the shipped defaults, two protected targets, a rate limit, the rule for an action with nothing to end at expiry, a grant that says `highest_band: high`, the same grant without it, and one lock. All twelve of its decisions matched the specification, and the policy set passed Cedar's strict validation against the schema. It did not test signatures, approvals or leases at expiry.
 
-### Planned and not run
+### What the symbolic check showed
 
-Cedar's symbolic analysis (`cedar-policy-symcc` 0.9, which needs the cvc5 solver) can prove for every possible request what the specification's lock checks only sample: that a lock cannot be skipped and that no grant exceeds it.
+The [Cedar locks experiment](../../experiments/cedar-locks/) used Cedar's symbolic analysis (`cedar-policy-symcc` 0.9.1 with the cvc5 solver) on one lock in the defaults and one in an active restriction. For the fixed action, asset and facts it projects, the solver found no request that gets past either lock, and it found one as soon as the lock was removed. The result does not cover other action types, missing or stale facts, or the optional features.
 
 ## Work considered for the actuator layer
 

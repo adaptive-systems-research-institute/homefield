@@ -76,11 +76,3 @@ Section 16 of the specification's core states each of these in full.
 - **Cost.** The cheapest mix of scripts, rules and agents for each function.
 
 Two questions belong to the range: which attack framework runs first, and what hardware the range runs on.
-
-<!-- BEGIN OPENSYMPHONY MANAGED MEMORY SYNC -->
-
-## Implementation history
-
-Private work item references include ADA-26, ADA-27, ADA-37, ADA-40, ADA-45, ADA-69, ADA-70, ADA-71, ADA-72. Related changes include PR #78, PR #77, PR #76, PR #75, PR #50.
-
-<!-- END OPENSYMPHONY MANAGED MEMORY SYNC -->

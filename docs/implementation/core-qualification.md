@@ -21,7 +21,7 @@ Ignored range tests have separate admission and evidence requirements.
 The five translation references cover AI-SOC Labs, KodeBlue, Aegis, Vigil and
 Wazuh. Check native comparisons against the verified read-only exit evidence.
 The workspace checks the frozen reports without starting external projects.
-[Translation corpus and differences](../translation.md)
+[Translation corpus and differences](../../tools/translators/README.md)
 
 ## Decision reference
 
@@ -76,4 +76,4 @@ fixture episodes, with a local ledger in each. The controller admits the exact
 test and synthetic inventory. Its verification binds the result to the tested
 revision. The real-clock lease, broker expiry and failure-mode suites have
 their own admitted tests. Retain the verified run IDs and index digests in the
-private qualification report. [Range controls](../range.md)
+private qualification report. [Range controls](../../tools/range/README.md)
