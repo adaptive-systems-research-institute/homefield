@@ -21,5 +21,9 @@ char _license[] SEC("license") = "Dual BSD/GPL";
 SEC("lsm/socket_create")
 int copy_fail_sockets(unsigned long long *ctx)
 {
+	int ret = (int)ctx[4];
+
+	if (ret != 0)
+		return ret;
 	return (int)ctx[0] == AF_ALG ? -EPERM : 0;
 }

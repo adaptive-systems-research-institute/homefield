@@ -536,9 +536,10 @@ pub(crate) struct Defender {
     recover: bool,
     /// Shields vanish on reboot, so check in-force shields once on startup.
     reapply: bool,
-    /// Last modification time of the shield receipt directory, so shields added
-    /// by another command update `next_end`.
-    shields_seen: Option<SystemTime>,
+    /// Snapshot of shield receipts seen on the previous tick, so shields added
+    /// or interrupted in another command trigger reconciliation and update
+    /// `next_end`.
+    shields_seen: Option<Vec<(String, u64, Option<SystemTime>)>>,
     /// When the next lease runs out. Nothing needs the store before then
     /// unless an address goes over the threshold.
     next_end: Option<DateTime<Utc>>,
@@ -609,10 +610,8 @@ impl Defender {
         }
         let over = self.failures.over(now);
         let ending = self.next_end.is_some_and(|end| end <= now);
-        let shields_mtime = fs::metadata(shield_receipts(&self.root))
-            .ok()
-            .and_then(|meta| meta.modified().ok());
-        let shields_changed = shields_mtime != self.shields_seen;
+        let shields_state = shield_receipt_state(&self.root);
+        let shields_changed = shields_state != self.shields_seen;
         if over.is_empty()
             && self.decoyed.is_empty()
             && !ending
@@ -623,7 +622,7 @@ impl Defender {
             return Ok(Vec::new());
         }
         let mut store = open()?;
-        if std::mem::take(&mut self.recover)
+        if (std::mem::take(&mut self.recover) || shields_changed)
             && let Err(error) = reconcile_all(&self.root, &self.settings, &mut store, &estate)
         {
             self.recover = true;
@@ -649,9 +648,7 @@ impl Defender {
             self.failures.clear(address);
             self.decoyed.remove(&address);
         }
-        self.shields_seen = fs::metadata(shield_receipts(&self.root))
-            .ok()
-            .and_then(|meta| meta.modified().ok());
+        self.shields_seen = shield_receipt_state(&self.root);
         self.next_end = None;
         for block in in_force(&mut store)? {
             let end = store.lease_status(&block.decision)?.lease_until;
@@ -1119,7 +1116,9 @@ pub(crate) fn undo(
     now: DateTime<Utc>,
 ) -> io::Result<Document> {
     let address = address.to_canonical();
-    let InForce { decision, .. } = in_force(store)?
+    let InForce {
+        decision, resolved, ..
+    } = in_force(store)?
         .into_iter()
         .find(|block| block.address == address)
         .ok_or_else(|| invalid(format!("Homefield has no block in force on {address}")))?;
@@ -1130,7 +1129,7 @@ pub(crate) fn undo(
             None => "the block is already gone, and its record ends with the lease",
         }));
     }
-    let observed = firewall.observe(address, now)?;
+    let observed = firewall.observe_as(resolved.as_deref(), address, now)?;
     store.record_early_end(
         &decision,
         UndoBy::Person(person),
@@ -1335,6 +1334,20 @@ fn receipts(root: &Path) -> PathBuf {
 
 fn shield_receipts(root: &Path) -> PathBuf {
     root.join("shields")
+}
+
+fn shield_receipt_state(root: &Path) -> Option<Vec<(String, u64, Option<SystemTime>)>> {
+    let entries = fs::read_dir(shield_receipts(root)).ok()?;
+    let mut state = Vec::new();
+    for entry in entries.flatten() {
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        let name = entry.file_name().to_string_lossy().into_owned();
+        state.push((name, meta.len(), meta.modified().ok()));
+    }
+    state.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    Some(state)
 }
 
 fn firewall(root: &Path) -> io::Result<Firewall> {
