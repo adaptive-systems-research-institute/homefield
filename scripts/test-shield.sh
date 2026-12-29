@@ -21,7 +21,7 @@ ssh-keygen -q -t ed25519 -N '' -f "$work/owner"
 : > "$work/out"
 : > "$work/err"
 
-"$homefield" up "$work/homefield" --key "$work/owner" --log "$work/auth.log" --yes
+"$homefield" up "$work/homefield" --key "$work/owner" --log "$work/auth.log" --no-decoy --yes
 "$homefield" shield "$work/homefield" --list > "$work/list"
 grep -q "copy-fail-splice" "$work/list" || fail "catalog missing copy-fail-splice"
 grep -q "copy-fail-sockets" "$work/list" || fail "catalog missing copy-fail-sockets"

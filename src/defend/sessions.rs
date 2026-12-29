@@ -1,0 +1,491 @@
+//! End the SSH sessions that an address has open on this host.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs, io,
+    net::{IpAddr, Ipv4Addr, Ipv6Addr},
+    os::unix::fs::MetadataExt,
+    path::{Path, PathBuf},
+};
+
+use rustix::process::{Pid, Signal, kill_process};
+use serde_json::{Map, Value};
+
+use crate::{
+    actuation::{
+        ActuationError, Adapter, Capability, Operation,
+        dispatch::{Attempt, Effect},
+    },
+    authority::broker::LocalEstate,
+    ledger::ResultKind,
+};
+
+use super::receipt::Receipts;
+
+pub(super) const END: &str = "end_sessions";
+pub(super) const OPEN: &str = "sessions_open";
+const ESTABLISHED: &str = "01";
+const LISTEN: &str = "0A";
+const STOPPING: &str = "stopping";
+
+pub(super) struct End;
+
+impl Adapter for End {
+    const ID: &'static str = "session-control";
+    const ACTION_TYPE: &'static str = END;
+
+    fn execute(
+        &mut self,
+        operation: Operation<'_>,
+        capability: &mut Capability<'_>,
+    ) -> Result<(), ActuationError> {
+        capability.apply(operation)
+    }
+}
+
+/// The sessions of one address on one service.
+pub(super) struct Sessions {
+    pub(super) service: &'static str,
+    pub(super) address: IpAddr,
+    /// The asset that the gate found behind the address, or none.
+    pub(super) resolved: Option<String>,
+    pub(super) receipts: PathBuf,
+}
+
+impl Sessions {
+    fn effect(at: chrono::DateTime<chrono::Utc>) -> Effect {
+        let state = |open: bool| Map::from_iter([(OPEN.to_owned(), Value::Bool(open))]);
+        Effect {
+            at,
+            result: ResultKind::Applied,
+            before: state(true),
+            after: state(false),
+        }
+    }
+}
+
+impl LocalEstate for Sessions {
+    fn accepts(&self, operation: Operation<'_>) -> bool {
+        let requested = format!("ip_address:{}", self.address);
+        operation.adapter == End::ID
+            && operation.action_type == END
+            && operation.verb == "stop"
+            && operation.requested_target == requested
+            && operation.target == self.resolved.as_deref().unwrap_or(&requested)
+            && operation.arguments == &serde_json::json!({"where": self.service})
+    }
+
+    fn apply(&mut self, attempt: Attempt<'_>) -> io::Result<Effect> {
+        if attempt.undo_of.is_some() || !self.accepts(attempt.operation) {
+            return Err(io::Error::other("operation outside session scope"));
+        }
+        let receipts = Receipts::open(self.receipts.clone())?;
+        receipts.write(self.address, attempt.decision, attempt.at, false)?;
+        end(&self.receipts, self.address)?;
+        receipts.write(self.address, attempt.decision, attempt.at, true)?;
+        Ok(Self::effect(attempt.at))
+    }
+
+    fn recover(&mut self, attempt: Attempt<'_>) -> io::Result<Option<Effect>> {
+        let receipt =
+            Receipts::open(self.receipts.clone())?.read(self.address, attempt.decision)?;
+        Ok(match receipt {
+            Some(receipt) if receipt.applied || !open_from(&self.receipts, self.address)? => {
+                Some(Self::effect(receipt.at))
+            }
+            _ => None,
+        })
+    }
+}
+
+/// Whether an SSH server process still serves a connection from the address, or
+/// an interrupted end left some of its processes behind.
+pub(super) fn open_from(receipts: &Path, address: IpAddr) -> io::Result<bool> {
+    let processes = processes()?;
+    Ok(!servers(address, &processes)?.is_empty()
+        || !Stopping::of(receipts, address).left(&processes)?.is_empty())
+}
+
+/// The addresses whose processes an interrupted end left behind.
+pub(super) fn left_behind(receipts: &Path) -> io::Result<Vec<IpAddr>> {
+    let entries = match fs::read_dir(receipts.join(STOPPING)) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error),
+    };
+    let processes = processes()?;
+    let mut found = Vec::new();
+    for entry in entries {
+        let name = entry?.file_name();
+        if let Some(address) = name.to_str().and_then(|name| name.parse().ok())
+            && !Stopping::of(receipts, address).left(&processes)?.is_empty()
+        {
+            found.push(address);
+        }
+    }
+    Ok(found)
+}
+
+/// The processes that an end of sessions stops, written before it stops them.
+/// A crash in between cannot lose them, even once their connection is gone.
+struct Stopping(PathBuf);
+
+impl Stopping {
+    fn of(receipts: &Path, address: IpAddr) -> Self {
+        Self(receipts.join(STOPPING).join(address.to_string()))
+    }
+
+    /// Those that still run. The start time tells a process from a later one
+    /// that has the same ID.
+    fn left(&self, processes: &BTreeMap<u32, Process>) -> io::Result<BTreeSet<u32>> {
+        let recorded: BTreeMap<u32, u64> = match fs::read(&self.0) {
+            Ok(bytes) => serde_json::from_slice(&bytes)?,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => BTreeMap::new(),
+            Err(error) => return Err(error),
+        };
+        Ok(recorded
+            .into_iter()
+            .filter(|(id, started)| {
+                processes
+                    .get(id)
+                    .is_some_and(|process| process.started == *started && !process.ended)
+            })
+            .map(|(id, _)| id)
+            .collect())
+    }
+
+    fn write(&self, members: &BTreeSet<u32>, processes: &BTreeMap<u32, Process>) -> io::Result<()> {
+        let recorded: BTreeMap<u32, u64> = members
+            .iter()
+            .filter_map(|id| Some((*id, processes.get(id)?.started)))
+            .collect();
+        let directory = self.0.parent().expect("a file in a directory");
+        fs::create_dir_all(directory)?;
+        let mut pending = tempfile::NamedTempFile::new_in(directory)?;
+        serde_json::to_writer(&mut pending, &recorded)?;
+        pending.as_file().sync_all()?;
+        pending.persist(&self.0)?;
+        fs::File::open(directory)?.sync_all()
+    }
+
+    fn clear(&self) -> io::Result<()> {
+        match fs::remove_file(&self.0) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// Stop every process of the sessions before killing any, so that none can
+/// start another one that is missed.
+fn end(receipts: &Path, address: IpAddr) -> io::Result<()> {
+    let own = std::process::id();
+    let stopping = Stopping::of(receipts, address);
+    let mut stopped = BTreeSet::new();
+    loop {
+        let processes = processes()?;
+        let mut members = servers(address, &processes)?;
+        members.extend(stopping.left(&processes)?);
+        members.extend(stopped.iter().copied());
+        let members = with_members(members, &processes);
+        if members.contains(&own) || members.contains(&1) {
+            for process in &stopped {
+                signal(*process, Signal::CONT)?;
+            }
+            stopping.clear()?;
+            return Err(io::Error::other("Homefield runs in one of these sessions"));
+        }
+        let new: Vec<u32> = members.difference(&stopped).copied().collect();
+        if new.is_empty() {
+            break;
+        }
+        stopping.write(&members, &processes)?;
+        for process in new {
+            signal(process, Signal::STOP)?;
+            stopped.insert(process);
+        }
+    }
+    for process in stopped {
+        signal(process, Signal::KILL)?;
+    }
+    // The kernel closes the sockets as it takes the processes down.
+    for _ in 0..50 {
+        if !open_from(receipts, address)? {
+            return stopping.clear();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    Ok(())
+}
+
+fn signal(process: u32, signal: Signal) -> io::Result<()> {
+    let Some(pid) = i32::try_from(process).ok().and_then(Pid::from_raw) else {
+        return Ok(());
+    };
+    match kill_process(pid, signal) {
+        // It ended by itself.
+        Err(rustix::io::Errno::SRCH) => Ok(()),
+        result => Ok(result?),
+    }
+}
+
+struct Process {
+    parent: u32,
+    /// In clock ticks since the host started.
+    started: u64,
+    /// Only its entry is left, until its parent collects it.
+    ended: bool,
+    name: String,
+    root: bool,
+    /// The systemd scope of the login that started the process.
+    scope: Option<String>,
+}
+
+fn processes() -> io::Result<BTreeMap<u32, Process>> {
+    let mut found = BTreeMap::new();
+    for entry in fs::read_dir("/proc")? {
+        let entry = entry?;
+        let Some(id) = entry
+            .file_name()
+            .to_str()
+            .and_then(|name| name.parse().ok())
+        else {
+            continue;
+        };
+        // A process can end while it is being read.
+        let path = entry.path();
+        let (Ok(stat), Ok(metadata)) = (fs::read_to_string(path.join("stat")), entry.metadata())
+        else {
+            continue;
+        };
+        let cgroup = fs::read_to_string(path.join("cgroup")).unwrap_or_default();
+        if let Some(stat) = parse_stat(&stat) {
+            found.insert(
+                id,
+                Process {
+                    parent: stat.parent,
+                    started: stat.started,
+                    ended: stat.state == "Z",
+                    name: stat.name.into(),
+                    root: metadata.uid() == 0,
+                    scope: login_scope(&cgroup).map(Into::into),
+                },
+            );
+        }
+    }
+    Ok(found)
+}
+
+struct Stat<'a> {
+    name: &'a str,
+    state: &'a str,
+    parent: u32,
+    started: u64,
+}
+
+/// A process chooses its own name, which can hold spaces and parentheses.
+fn parse_stat(stat: &str) -> Option<Stat<'_>> {
+    let (start, end) = (stat.find('(')?, stat.rfind(')')?);
+    let mut fields = stat.get(end + 1..)?.split_whitespace();
+    Some(Stat {
+        name: stat.get(start + 1..end)?,
+        state: fields.next()?,
+        parent: fields.next()?.parse().ok()?,
+        started: fields.nth(17)?.parse().ok()?,
+    })
+}
+
+fn login_scope(cgroup: &str) -> Option<&str> {
+    cgroup
+        .lines()
+        .flat_map(|line| line.split('/'))
+        .find(|part| part.starts_with("session-") && part.ends_with(".scope"))
+}
+
+/// The root processes of the SSH server that hold a connection from the
+/// address. Another user cannot pass for one, and the listener is not one.
+fn servers(address: IpAddr, processes: &BTreeMap<u32, Process>) -> io::Result<BTreeSet<u32>> {
+    let (mut connected, mut listening) = (BTreeSet::new(), BTreeSet::new());
+    for table in ["/proc/net/tcp", "/proc/net/tcp6"] {
+        let listed = match fs::read_to_string(table) {
+            Ok(listed) => listed,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error),
+        };
+        for socket in listed.lines().skip(1).filter_map(parse_socket) {
+            if socket.state == LISTEN {
+                listening.insert(socket.name);
+            } else if socket.state == ESTABLISHED && socket.remote == address {
+                connected.insert(socket.name);
+            }
+        }
+    }
+    let mut found = BTreeSet::new();
+    if connected.is_empty() {
+        return Ok(found);
+    }
+    for (id, process) in processes {
+        if !process.root || !process.name.starts_with("sshd") {
+            continue;
+        }
+        let Ok(files) = fs::read_dir(format!("/proc/{id}/fd")) else {
+            continue;
+        };
+        let open: BTreeSet<String> = files
+            .flatten()
+            .filter_map(|file| fs::read_link(file.path()).ok()?.to_str().map(Into::into))
+            .collect();
+        if !open.is_disjoint(&connected) && open.is_disjoint(&listening) {
+            found.insert(*id);
+        }
+    }
+    Ok(found)
+}
+
+struct Socket<'a> {
+    remote: IpAddr,
+    state: &'a str,
+    /// As a link in `/proc/<pid>/fd` names it.
+    name: String,
+}
+
+fn parse_socket(line: &str) -> Option<Socket<'_>> {
+    let mut fields = line.split_whitespace().skip(2);
+    let (remote, _) = fields.next()?.split_once(':')?;
+    let state = fields.next()?;
+    let inode = fields.nth(5)?;
+    // The kernel prints each 32-bit word of an address in host order.
+    let mut bytes = Vec::new();
+    for word in remote.as_bytes().chunks(8) {
+        let word = u32::from_str_radix(std::str::from_utf8(word).ok()?, 16).ok()?;
+        bytes.extend(word.to_ne_bytes());
+    }
+    let remote = match bytes.len() {
+        4 => IpAddr::from(Ipv4Addr::from(<[u8; 4]>::try_from(bytes).ok()?)),
+        _ => IpAddr::from(Ipv6Addr::from(<[u8; 16]>::try_from(bytes).ok()?)),
+    };
+    Some(Socket {
+        remote: remote.to_canonical(),
+        state,
+        name: format!("socket:[{inode}]"),
+    })
+}
+
+/// Add every process below these and every process of the same logins. The
+/// login's scope may first appear on a process below the connection's own.
+fn with_members(mut members: BTreeSet<u32>, processes: &BTreeMap<u32, Process>) -> BTreeSet<u32> {
+    loop {
+        let scopes: BTreeSet<&str> = members
+            .iter()
+            .filter_map(|id| processes.get(id)?.scope.as_deref())
+            .collect();
+        let found: Vec<u32> = processes
+            .iter()
+            .filter(|(id, process)| {
+                !members.contains(id)
+                    && (members.contains(&process.parent)
+                        || process
+                            .scope
+                            .as_deref()
+                            .is_some_and(|scope| scopes.contains(scope)))
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        if found.is_empty() {
+            return members;
+        }
+        members.extend(found);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_a_socket_line() {
+        let line = "   1: 0100007F:08AE 050200C0:D431 01 00000000:00000000 02:000A 00000000     0        0 4242 4 0000";
+        let socket = parse_socket(line).unwrap();
+        if cfg!(target_endian = "little") {
+            assert_eq!(socket.remote, "192.0.2.5".parse::<IpAddr>().unwrap());
+        }
+        assert_eq!((socket.state, &*socket.name), ("01", "socket:[4242]"));
+        let mapped = line.replace(" 050200C0:", " 0000000000000000FFFF0000050200C0:");
+        assert_eq!(parse_socket(&mapped).unwrap().remote, socket.remote);
+    }
+
+    #[test]
+    fn reads_a_process_that_names_itself() {
+        let stat = "7 (a) S 1 (b) T 42 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 2200 23";
+        let stat = parse_stat(stat).unwrap();
+        assert_eq!(
+            (stat.name, stat.state, stat.parent, stat.started),
+            ("a) S 1 (b", "T", 42, 2200)
+        );
+        assert_eq!(
+            login_scope("0::/user.slice/user-0.slice/session-5.scope/x\n"),
+            Some("session-5.scope")
+        );
+        assert_eq!(login_scope("0::/system.slice/ssh.service\n"), None);
+    }
+
+    #[test]
+    fn a_session_is_its_processes_and_its_login() {
+        let process = |parent, scope: Option<&str>| Process {
+            parent,
+            started: 1,
+            ended: false,
+            name: "x".into(),
+            root: false,
+            scope: scope.map(Into::into),
+        };
+        let processes = BTreeMap::from([
+            (1, process(0, None)),
+            (10, process(1, None)),
+            (20, process(10, Some("session-5.scope"))),
+            (21, process(20, Some("session-5.scope"))),
+            (22, process(21, None)),
+            // Detached from its parent, and still in the login's scope.
+            (23, process(1, Some("session-5.scope"))),
+            (30, process(10, Some("session-6.scope"))),
+            (31, process(30, Some("session-6.scope"))),
+        ]);
+        assert_eq!(
+            with_members(BTreeSet::from([20]), &processes),
+            BTreeSet::from([20, 21, 22, 23])
+        );
+        // The connection's own process is outside the scopes it leads to.
+        assert_eq!(
+            with_members(BTreeSet::from([10]), &processes),
+            BTreeSet::from([10, 20, 21, 22, 23, 30, 31])
+        );
+        assert!(with_members(BTreeSet::new(), &processes).is_empty());
+    }
+    #[test]
+    fn finishes_an_end_that_a_crash_interrupted() {
+        let dir = tempfile::tempdir().unwrap();
+        let address = "192.0.2.4".parse().unwrap();
+        let mut child = std::process::Command::new("sleep")
+            .arg("60")
+            .spawn()
+            .unwrap();
+        let running = processes().unwrap();
+        let stopping = Stopping::of(dir.path(), address);
+        stopping
+            .write(&BTreeSet::from([child.id()]), &running)
+            .unwrap();
+        signal(child.id(), Signal::STOP).unwrap();
+        // The connection is gone, and one process of the session is not.
+        assert!(open_from(dir.path(), address).unwrap());
+        assert_eq!(left_behind(dir.path()).unwrap(), [address]);
+
+        end(dir.path(), address).unwrap();
+        assert!(!child.wait().unwrap().success());
+        assert!(!open_from(dir.path(), address).unwrap());
+        assert!(left_behind(dir.path()).unwrap().is_empty());
+
+        // A later process with the same ID is left alone.
+        fs::write(&stopping.0, format!("{{\"{}\":0}}", std::process::id())).unwrap();
+        assert!(!open_from(dir.path(), address).unwrap());
+    }
+}

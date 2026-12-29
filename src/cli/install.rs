@@ -1,7 +1,7 @@
 use std::{
     fs::{self, File},
     io::{self, Read, Write},
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 use chrono::{DateTime, Utc};
@@ -37,7 +37,7 @@ pub(super) fn install(root: &Path, public_key: &Path, snapshot: &Path) -> CliRes
 }
 
 /// Install with further policy drafts beside the usual first set.
-pub(super) fn install_with(
+pub(crate) fn install_with(
     root: &Path,
     public_key: &Path,
     snapshot: &Path,
@@ -51,6 +51,7 @@ pub(super) fn install_with(
                 return Err(invalid("the public key differs from the installed trust root").into());
             }
             existing.open_store()?;
+            existing.add_drafts(policy)?;
             return Ok(false);
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
@@ -113,6 +114,7 @@ pub(super) fn install_with(
                 return Err(error.into());
             }
             existing.open_store()?;
+            existing.add_drafts(policy)?;
             Ok(false)
         }
         Err(error) => Err(error.into()),
@@ -189,6 +191,18 @@ impl<'a> Installation<'a> {
         Ok(EstateStore::open(self.root.join("estate"))?)
     }
 
+    /// Add the drafts that an earlier version did not write. A draft that is
+    /// already there stays as the owner left it.
+    fn add_drafts(&self, policy: &[Document]) -> CliResult<()> {
+        let drafts = self.root.join(DRAFTS);
+        for document in policy {
+            if !draft_path(&drafts, document)?.try_exists()? {
+                write_draft(&drafts, document)?;
+            }
+        }
+        Ok(File::open(&drafts)?.sync_all()?)
+    }
+
     pub(super) fn import(&self, snapshot: &Path) -> CliResult<DateTime<Utc>> {
         let mut contents = String::new();
         read_snapshot_file(snapshot)?.read_to_string(&mut contents)?;
@@ -242,12 +256,15 @@ fn read_snapshot_file(path: &Path) -> io::Result<File> {
     File::open(path)
 }
 
-fn write_draft(drafts: &Path, document: &Document) -> CliResult<()> {
+fn draft_path(drafts: &Path, document: &Document) -> CliResult<PathBuf> {
     let id = document.value()["id"]
         .as_str()
         .ok_or_else(|| invalid("expected a proposal ID"))?;
-    let path = drafts.join(format!("{}-{id}.json", document.kind()));
-    write_json(&path, document)
+    Ok(drafts.join(format!("{}-{id}.json", document.kind())))
+}
+
+fn write_draft(drafts: &Path, document: &Document) -> CliResult<()> {
+    write_json(&draft_path(drafts, document)?, document)
 }
 
 fn write_json(path: &Path, document: &Document) -> CliResult<()> {

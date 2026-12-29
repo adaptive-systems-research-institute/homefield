@@ -196,7 +196,7 @@ pub fn run() -> ExitCode {
 
 fn usage() -> ExitCode {
     eprintln!(
-        "usage: homefield up <dir> --key <ssh-key> [--log <file>] [--keep <address>]... [--yes]\n       \
+        "usage: homefield up <dir> --key <ssh-key> [--log <file>] [--keep <address>]... [--decoy <file> | --no-decoy] [--yes]\n       \
          homefield defend <dir>\n       \
          homefield shield <dir> <cve|shield> | --list | --probe <cve|shield>\n       \
          homefield undo <dir> <address|shield|cve>\n       \

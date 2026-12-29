@@ -4,7 +4,6 @@
 //! the installation keeps the time of each block after the element is gone.
 
 use std::{
-    fs::{self, File},
     io::{self, Write},
     net::IpAddr,
     path::PathBuf,
@@ -12,7 +11,6 @@ use std::{
 };
 
 use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::{
@@ -21,6 +19,8 @@ use crate::{
     formats::{Document, Kind},
     ledger::timestamp,
 };
+
+use super::{receipt::Receipts, sessions};
 
 const TABLE: &str = "homefield";
 // A drop in any base chain is final, so a rule elsewhere that accepts open
@@ -35,40 +35,22 @@ add rule inet homefield input ip saddr @blocked4 drop
 add rule inet homefield input ip6 saddr @blocked6 drop
 ";
 
-#[derive(Deserialize, Serialize)]
-struct Receipt {
-    at: DateTime<Utc>,
-    applied: bool,
-}
-
 pub(crate) struct Firewall {
-    receipts: PathBuf,
+    receipts: Receipts,
+    sessions: PathBuf,
 }
 
 impl Firewall {
-    pub(crate) fn open(receipts: PathBuf) -> io::Result<Self> {
-        fs::create_dir_all(&receipts)?;
-        Ok(Self { receipts })
+    pub(crate) fn open(receipts: PathBuf, sessions: PathBuf) -> io::Result<Self> {
+        Ok(Self {
+            receipts: Receipts::open(receipts)?,
+            sessions,
+        })
     }
 
     /// Create the table and its rules. Addresses already blocked stay blocked.
     pub(crate) fn prepare(&self) -> io::Result<()> {
         nft(&["-f", "-"], RULES).map(drop)
-    }
-
-    fn receipt(&self, address: IpAddr, decision: &str) -> PathBuf {
-        let decision = decision.trim_start_matches("sha256:");
-        let address = address.to_string().replace(':', "_");
-        self.receipts.join(format!("{address}-{decision}.json"))
-    }
-
-    fn write(&self, address: IpAddr, decision: &str, receipt: &Receipt) -> io::Result<()> {
-        let mut pending = tempfile::NamedTempFile::new_in(&self.receipts)?;
-        serde_json::to_writer(&mut pending, receipt)?;
-        pending.flush()?;
-        pending.as_file().sync_all()?;
-        pending.persist(self.receipt(address, decision))?;
-        File::open(&self.receipts)?.sync_all()
     }
 
     fn element(&self, address: IpAddr) -> io::Result<Option<String>> {
@@ -108,6 +90,9 @@ impl Firewall {
             "facts": [{
                 "name": "blocked", "value": self.enforced(address)?,
                 "source": "source:kernel-ruleset", "confirmed": now, "fresh_for": "1m"
+            }, {
+                "name": sessions::OPEN, "value": sessions::open_from(&self.sessions, address)?,
+                "source": "source:kernel-ruleset", "confirmed": now, "fresh_for": "1m"
             }]
         });
         let observed = Document::from_value(observed, Kind::Asset).map_err(io::Error::other)?;
@@ -145,8 +130,7 @@ impl AddressRules for Firewall {
         }
         // Written first, so that recovery can tell a block that reached the
         // kernel from one that did not by reading the live element.
-        let mut receipt = Receipt { at, applied: false };
-        self.write(address, decision, &receipt)?;
+        self.receipts.write(address, decision, at, false)?;
         nft(
             &["-f", "-"],
             &format!(
@@ -154,8 +138,7 @@ impl AddressRules for Firewall {
                 set(address)
             ),
         )?;
-        receipt.applied = true;
-        self.write(address, decision, &receipt)
+        self.receipts.write(address, decision, at, true)
     }
 
     fn installed_at(
@@ -163,10 +146,8 @@ impl AddressRules for Firewall {
         address: IpAddr,
         decision: &str,
     ) -> io::Result<Option<DateTime<Utc>>> {
-        let receipt: Receipt = match fs::read(self.receipt(address, decision)) {
-            Ok(bytes) => serde_json::from_slice(&bytes)?,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error),
+        let Some(receipt) = self.receipts.read(address, decision)? else {
+            return Ok(None);
         };
         let reached = receipt.applied || self.element(address)?.as_deref() == Some(decision);
         Ok(reached.then_some(receipt.at))

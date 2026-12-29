@@ -1,6 +1,6 @@
 # Host defender
 
-The host defender protects one Linux host from SSH password guessing and known kernel exploits. It is built on Linux only. It is part of the first two slices in the [roadmap](../roadmap.md). No model takes part.
+The host defender protects one Linux host from SSH password guessing and known kernel exploits, and removes an intruder who tries a decoy login. It is built on Linux only. It is part of the first two slices in the [roadmap](../roadmap.md). No model takes part.
 
 ```sh
 sudo homefield up /var/lib/homefield --key ~/.ssh/id_ed25519
@@ -11,6 +11,8 @@ sudo homefield undo /var/lib/homefield CVE-2026-31431
 ```
 
 `up` shows what the defender will do, asks once, and signs the starting policy with your SSH key through `ssh-keygen`. Homefield never reads the private key. If you run it over SSH, it adds the address you connect from to the kept addresses. Add others with `--keep`, and name a log with `--log` if yours is not `/var/log/auth.log` or `/var/log/secure`.
+
+`up` also plants a decoy: an SSH user name and password in `/opt/backup.env`. Choose another file with `--decoy`, or leave it out with `--no-decoy`. The user does not exist, so the login opens nothing. Any account on the host can read the file. Running `up` again with `--no-decoy` stops watching for the login and leaves the file in place, and a later `up` uses the same file again.
 
 `defend` runs in the foreground and prints one JSON line for each event.
 
@@ -24,9 +26,20 @@ sudo homefield undo /var/lib/homefield CVE-2026-31431
 4. The defender reads the rule back from the kernel and records the result in the ledger.
 5. The block ends after 10 minutes, or earlier with `undo`.
 
-The host's own addresses, loopback included, are always kept. A block on a kept address needs approval, and so does every block after the 30th in an hour. The defender reports these as `held` and does nothing. It does not yet carry out a held block after an approval.
+## The decoy
 
-If the defender stops, its blocks stay in the kernel. When it starts again it records any block that it had not recorded yet, and ends those whose time is up. While it is stopped, nothing ends a block.
+Nobody has a reason to use the decoy login. One attempt raises a `decoy.credential` finding, and the defender asks the gate for two actions:
+
+1. `block_ip`, as above, so that the address cannot come back.
+2. `end_sessions`, if the address has SSH sessions open. It stops every process of those sessions and then kills them. On a systemd host this includes processes that detached from the session. Elsewhere, a process that detached itself survives.
+
+Ending a session cannot be undone, and unsaved work in it is lost. The signed policy says so, and names the decoy as the only finding on which the gate allows it without a person. If other people share the intruder's address, their sessions end too.
+
+## Approval and recovery
+
+The host's own addresses, loopback included, are always kept. Any action against a kept address needs approval. So does every block or ended session after the 30th of its kind in an hour, and every shield after the 10th. The defender reports these as `held` and does nothing. It does not yet carry out a held action after an approval.
+
+If the defender stops, its blocks stay in the kernel. When it starts again it records any block that it had not recorded yet, and ends those whose time is up. While it is stopped, nothing ends a block. If it stops while it is ending a session, it asks the gate again when it starts and ends what is left of that session.
 
 ## Kernel exploit shields
 
@@ -64,7 +77,9 @@ sudo homefield shield /var/lib/homefield CVE-2026-31431
 - If the defender is suspended for more than a minute, it skips the log lines written in between.
 - `undo` works during a pause, because you end the block yourself and no agent asks for it.
 - After an `undo`, the same address is blocked again if it fails five more times.
-- It does not end a session on the host or disable a stolen credential. The block stops the attacker from using the session from that address.
+- It does not disable a stolen credential. After the block ends, an intruder with a working password or key can log in again.
+- Someone who tries the decoy from the host itself is reported and not removed, because the attempt comes from the host's own address. Reading the file raises nothing. Process events will cover both.
+- Someone who knows the decoy login can get an address they connect from blocked, and nobody else's.
 
 ### Kernel shields
 - An attacker who is already root can remove a shield. Intruder removal covers that case.

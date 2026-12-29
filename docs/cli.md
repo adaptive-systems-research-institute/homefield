@@ -32,6 +32,29 @@
 | `pause <dir> <restriction-id>` | Stops every action until a signed lift |
 | `lift <dir> <signed-lift> [--witnesses <request-list>]` | Ends a pause or another restriction |
 
+## Defend a Linux host
+
+Linux only. These need root, because they read the SSH log and change the firewall and the kernel. See [host defender](implementation/host-defender.md).
+
+| Command | What it does |
+|---|---|
+| `up <dir> --key <ssh-key> [--log <file>] [--keep <address>]... [--decoy <file> \| --no-decoy] [--yes]` | Installs the defender, plants the decoy and signs the starting policy with your key |
+| `defend <dir>` | Runs the defender in the foreground and prints one JSON line for each event |
+| `shield <dir> <cve\|shield>` | Loads a reviewed kernel shield for 24 hours, if the gate allows it |
+| `shield <dir> --list` | Lists the shields and how this kernel would attach them |
+| `shield <dir> --probe <cve\|shield>` | Tests whether the kernel refuses the operation, and loads nothing |
+| `undo <dir> <address\|cve\|shield>` | Ends a block or removes a shield early |
+
+## Look up vulnerabilities
+
+See [threat graph](implementation/threat-graph.md).
+
+| Command | What it does |
+|---|---|
+| `threat-graph build <sources-directory> <graph.json>` | Builds the graph from downloaded public sources |
+| `threat-graph exploited <graph.json> <product>` | Lists known exploited vulnerabilities in a product |
+| `threat-graph explain <graph.json> <cve>` | Shows what one vulnerability is linked to |
+
 ## Approve
 
 | Command | What it does |

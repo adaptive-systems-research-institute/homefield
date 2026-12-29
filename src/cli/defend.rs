@@ -18,7 +18,7 @@ use serde_json::json;
 use crate::{
     actuation::adapters::shield::{CATALOG, select_for_target},
     authority::{candidate::WitnessSeed, canonical::canonical_document, store::AuthorityStore},
-    defend::{self, Defender, Settings, shield::KernelShields},
+    defend::{self, Decoy, Defender, Settings, shield::KernelShields},
     formats::{Document, Kind, parse_document},
     properties::first_estate,
 };
@@ -31,20 +31,27 @@ use super::{
     shadow,
 };
 
+const DECOY: &str = "/opt/backup.env";
 const LOGS: [&str; 2] = ["/var/log/auth.log", "/var/log/secure"];
 
 struct Options {
     key: PathBuf,
     settings: Settings,
+    decoy: Option<PathBuf>,
     yes: bool,
 }
 
 fn options(args: &[OsString]) -> CliResult<Options> {
     let (mut key, mut log, mut keep, mut yes) = (None, None, Vec::new(), false);
+    let (mut decoy, mut plant) = (None, true);
     let mut args = args.iter();
     while let Some(flag) = args.next() {
         if flag == "--yes" {
             yes = true;
+            continue;
+        }
+        if flag == "--no-decoy" {
+            plant = false;
             continue;
         }
         let value = args
@@ -53,6 +60,7 @@ fn options(args: &[OsString]) -> CliResult<Options> {
         match flag.to_str() {
             Some("--key") => key = Some(value.into()),
             Some("--log") => log = Some(value.into()),
+            Some("--decoy") => decoy = Some(std::path::absolute(value)?),
             Some("--keep") => keep.push(address(value)?),
             _ => return Err(invalid(format!("unknown option {}", flag.display())).into()),
         }
@@ -76,7 +84,9 @@ fn options(args: &[OsString]) -> CliResult<Options> {
             failures: 5,
             window_minutes: 10,
             keep,
+            decoy: None,
         },
+        decoy: plant.then(|| decoy.unwrap_or_else(|| DECOY.into())),
         yes,
     })
 }
@@ -90,16 +100,27 @@ fn address(text: &OsString) -> CliResult<IpAddr> {
 }
 
 pub(crate) fn up(root: &Path, args: &[OsString]) -> CliResult<()> {
-    let Options { key, settings, yes } = options(args)?;
+    let Options {
+        key,
+        mut settings,
+        decoy,
+        yes,
+    } = options(args)?;
     println!("Homefield will watch {}.", settings.log.display());
     println!(
         "After {} failed SSH logins from one address in {} minutes, it drops all traffic from that address for 10 minutes.",
         settings.failures, settings.window_minutes
     );
+    if let Some(path) = &decoy {
+        println!(
+            "It plants a decoy SSH login in {}. The login opens nothing. An address that tries it is blocked at once, and its SSH sessions are ended.",
+            path.display()
+        );
+    }
     match settings.keep.as_slice() {
         [] => println!("No address is protected. Add yours with --keep if you connect remotely."),
         keep => println!(
-            "It never blocks these on its own: {}.",
+            "It never acts against these on its own: {}.",
             keep.iter()
                 .map(ToString::to_string)
                 .collect::<Vec<_>>()
@@ -122,7 +143,17 @@ pub(crate) fn up(root: &Path, args: &[OsString]) -> CliResult<()> {
     let inventory = tempfile::NamedTempFile::new()?;
     fs::write(&inventory, settings.inventory(now())?.to_string())?;
     let policy = defend::proposals()?;
-    install::install_with(root, &public_key(&key)?, inventory.path(), &policy)?;
+    if !install::install_with(root, &public_key(&key)?, inventory.path(), &policy)? {
+        // The policy may name assets that an earlier version did not record.
+        settings.refresh_inventory(&Installation::read(root)?.estate()?, now())?;
+    }
+    settings.decoy = match decoy {
+        Some(path) => Some(match Decoy::planted(root, &path)? {
+            Some(planted) => planted,
+            None => Decoy::plant(path)?,
+        }),
+        None => None,
+    };
     settings.write(root)?;
     let signed = activate(root, &key)?;
     println!(
@@ -143,7 +174,7 @@ fn public_key(key: &Path) -> CliResult<PathBuf> {
 
 /// Activate the reviewed drafts, each signed through the owner's own
 /// `ssh-keygen`. A repeated call continues where an interrupted one stopped.
-fn activate(root: &Path, key: &Path) -> CliResult<usize> {
+pub(crate) fn activate(root: &Path, key: &Path) -> CliResult<usize> {
     let installation = Installation::read(root)?;
     let mut store = installation.open_store()?;
     let schema = first_estate::fact_schema()?;
@@ -168,6 +199,10 @@ fn activate(root: &Path, key: &Path) -> CliResult<usize> {
         ),
         Document::from_value(
             defend::request("block_ip", example, &[], now()),
+            Kind::ActionRequest,
+        ),
+        Document::from_value(
+            defend::request("end_sessions", example, &[], now()),
             Kind::ActionRequest,
         ),
         Document::from_value(

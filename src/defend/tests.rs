@@ -1,5 +1,6 @@
 use std::{
-    fs::OpenOptions, io::Write, os::unix::fs::PermissionsExt, path::PathBuf, process::Command,
+    ffi::OsString, fs::OpenOptions, io::Write, os::unix::fs::PermissionsExt, path::PathBuf,
+    process::Command,
 };
 
 use tempfile::TempDir;
@@ -8,7 +9,10 @@ use super::{
     shield::mock::{self, MockKernel, ProbeBehavior},
     *,
 };
-use crate::cli::defend::{open, up};
+use crate::cli::{
+    defend::{activate, open, up},
+    install::install_with,
+};
 
 const KEPT: &str = "192.0.2.200";
 
@@ -20,6 +24,33 @@ struct Host {
 
 impl Host {
     fn new() -> (Self, Defender) {
+        let host = Self::unsigned();
+        host.up().unwrap();
+        let defender = Defender::open(&host.root).unwrap();
+        let now = crate::cli::now();
+        (Self { now, ..host }, defender)
+    }
+
+    fn up(&self) -> Result<(), Box<dyn std::error::Error>> {
+        self.up_with(&["--decoy".into(), self.dir.path().join("decoy.env").into()])
+    }
+
+    fn up_with(&self, decoy: &[OsString]) -> Result<(), Box<dyn std::error::Error>> {
+        let path = |name: &str| self.dir.path().join(name).into();
+        let mut args = vec![
+            "--key".into(),
+            path("owner"),
+            "--log".into(),
+            path("auth.log"),
+            "--keep".into(),
+            KEPT.into(),
+            "--yes".into(),
+        ];
+        args.extend_from_slice(decoy);
+        up(&self.root, &args)
+    }
+
+    fn unsigned() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let nft = dir.path().join("nft");
         fs::write(&nft, include_str!("nft-stand-in.py")).unwrap();
@@ -36,19 +67,8 @@ impl Host {
         let log = dir.path().join("auth.log");
         fs::write(&log, "").unwrap();
         let root = dir.path().join("homefield");
-        let args = [
-            "--key".into(),
-            key.into(),
-            "--log".into(),
-            log.into(),
-            "--keep".into(),
-            KEPT.into(),
-            "--yes".into(),
-        ];
-        up(&root, &args).unwrap();
-        let defender = Defender::open(&root).unwrap();
         let now = crate::cli::now();
-        (Self { dir, root, now }, defender)
+        Self { dir, root, now }
     }
 
     fn fail_logins(&self, address: &str, times: usize) {
@@ -253,6 +273,170 @@ fn stops_at_the_hourly_limit() {
     let events = defender.tick(crate::cli::now, || open(&host.root)).unwrap();
     assert_eq!(events.iter().filter(|event| is_block(event)).count(), 30);
     assert!(matches!(events.last(), Some(Event::Held { .. })));
+}
+
+#[test]
+fn one_use_of_the_decoy_is_enough() {
+    let (host, mut defender) = Host::new();
+    let planted = fs::read_to_string(host.dir.path().join("decoy.env")).unwrap();
+    let user = planted
+        .lines()
+        .find_map(|line| line.strip_prefix("BACKUP_SSH_USER="))
+        .unwrap();
+    let attempt = |address: &str| {
+        let mut log = OpenOptions::new()
+            .append(true)
+            .open(host.dir.path().join("auth.log"))
+            .unwrap();
+        writeln!(
+            log,
+            "Dec 29 04:30:00 host sshd[1]: Invalid user {user} from {address} port 22"
+        )
+        .unwrap();
+    };
+    attempt("192.0.2.4");
+    // Unlike failed logins, an attempt read late still counts.
+    defender.read = Some(host.now - Duration::minutes(20));
+    let events = host.tick(&mut defender, host.now);
+    assert!(events.len() == 1 && is_block(&events[0]), "{events:?}");
+    assert!(host.blocked("192.0.2.4"));
+    attempt(KEPT);
+    let events = defender.tick(crate::cli::now, || open(&host.root)).unwrap();
+    assert!(matches!(&events[..], [Event::Held { .. }]), "{events:?}");
+    assert!(!host.blocked(KEPT));
+}
+
+#[test]
+fn only_the_decoy_ends_sessions_without_a_person() {
+    let (host, mut defender) = Host::new();
+    let address: IpAddr = "192.0.2.4".parse().unwrap();
+    assert!(host.tick(&mut defender, host.now).is_empty());
+    for _ in 0..5 {
+        defender.failures.record(address, 1, crate::cli::now());
+    }
+    defender.decoyed.insert(address);
+    let mut store = open(&host.root).unwrap();
+    let estate = EstateStore::open(host.root.join("estate")).unwrap();
+    let mut ask = |signal| {
+        let raised = defender.raise(address, signal, crate::cli::now()).unwrap();
+        defender
+            .act(
+                &mut store,
+                &estate,
+                address,
+                END,
+                &raised,
+                crate::cli::now(),
+            )
+            .unwrap()
+    };
+    let event = ask(Signal::FailedLogins);
+    assert!(
+        matches!(&event, Event::Held { outcome, .. } if *outcome == "require_approval"),
+        "{event:?}"
+    );
+    let event = ask(Signal::DecoyUsed);
+    assert!(matches!(event, Event::SessionsEnded { .. }), "{event:?}");
+}
+
+#[test]
+fn asks_again_to_finish_an_interrupted_end() {
+    let (host, mut defender) = Host::new();
+    let mut child = Command::new("sleep").arg("60").spawn().unwrap();
+    let stat = fs::read_to_string(format!("/proc/{}/stat", child.id())).unwrap();
+    let started: u64 = stat.split(' ').nth(21).unwrap().parse().unwrap();
+    let stopping = host.root.join("sessions/stopping");
+    fs::create_dir_all(&stopping).unwrap();
+    let left = json!({child.id().to_string(): started});
+    fs::write(stopping.join("192.0.2.4"), left.to_string()).unwrap();
+    let events = defender.tick(crate::cli::now, || open(&host.root)).unwrap();
+    assert!(
+        matches!(&events[..], [block, Event::SessionsEnded { verified, .. }]
+            if is_block(block) && *verified == true),
+        "{events:?}"
+    );
+    assert!(!child.wait().unwrap().success());
+    assert!(host.tick(&mut defender, crate::cli::now()).is_empty());
+}
+
+#[test]
+fn setup_continues_after_a_failed_signature() {
+    let host = Host::unsigned();
+    let key = host.dir.path().join("owner");
+    let away = host.dir.path().join("away");
+    fs::rename(&key, &away).unwrap();
+    assert!(host.up().is_err());
+    let decoy = host.dir.path().join("decoy.env");
+    let planted = fs::read_to_string(&decoy).unwrap();
+    fs::rename(&away, &key).unwrap();
+    host.up().unwrap();
+    assert_eq!(fs::read_to_string(&decoy).unwrap(), planted);
+    let user = Settings::read(&host.root).unwrap().decoy.unwrap().user;
+    assert!(planted.contains(&user));
+}
+
+#[test]
+fn a_decoy_can_be_left_out_and_used_again() {
+    let (host, _) = Host::new();
+    let decoy = host.dir.path().join("decoy.env");
+    let planted = fs::read_to_string(&decoy).unwrap();
+    let user = Settings::read(&host.root).unwrap().decoy.unwrap().user;
+    host.up_with(&["--no-decoy".into()]).unwrap();
+    assert!(Settings::read(&host.root).unwrap().decoy.is_none());
+    host.up().unwrap();
+    assert_eq!(fs::read_to_string(&decoy).unwrap(), planted);
+    assert_eq!(
+        Settings::read(&host.root).unwrap().decoy.unwrap().user,
+        user
+    );
+
+    // A file that setup did not write is never taken for a decoy.
+    host.up_with(&["--no-decoy".into()]).unwrap();
+    fs::write(&decoy, "BACKUP_SSH_USER=root\nBACKUP_SSH_PASSWORD=real\n").unwrap();
+    assert!(host.up().is_err());
+}
+
+#[test]
+fn setup_adds_what_an_earlier_version_left_out() {
+    let host = Host::unsigned();
+    let mut settings = Settings {
+        log: host.dir.path().join("auth.log"),
+        failures: 5,
+        window_minutes: 10,
+        keep: vec![KEPT.parse().unwrap()],
+        decoy: None,
+    };
+    // The first version knew only how to block an address.
+    let earlier: Vec<Document> = proposals()
+        .unwrap()
+        .into_iter()
+        .filter(|draft| {
+            ["auth.bruteforce", "block_ip", "unblock_ip"]
+                .contains(&draft.value()["id"].as_str().unwrap())
+        })
+        .collect();
+    let mut inventory = settings.inventory(host.now - Duration::minutes(1)).unwrap();
+    inventory["assets"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|asset| !asset["id"].as_str().unwrap().contains("shield"));
+    let snapshot = host.dir.path().join("inventory.json");
+    fs::write(&snapshot, inventory.to_string()).unwrap();
+    let key = host.dir.path().join("owner");
+    assert!(install_with(&host.root, &key.with_extension("pub"), &snapshot, &earlier).unwrap());
+    settings.write(&host.root).unwrap();
+    activate(&host.root, &key).unwrap();
+    let active = |kind, id| open(&host.root).unwrap().version(kind, id).is_some();
+    assert!(active(Kind::ActionType, "block_ip"));
+    assert!(!active(Kind::ActionType, END));
+
+    host.up().unwrap();
+    assert!(active(Kind::ActionType, END));
+    assert!(active(Kind::ActionType, "load_shield"));
+    assert!(active(Kind::FindingClass, "decoy.credential"));
+    settings = Settings::read(&host.root).unwrap();
+    assert!(settings.decoy.is_some());
+    host.up().unwrap();
 }
 
 #[test]

@@ -6,7 +6,7 @@ The name comes from the thesis behind the specification. Attack frameworks give 
 
 ## Status
 
-There is no release yet. The installed program reads and decides. It does not change your systems.
+There is no release yet. The installed program reads and decides. On Linux, the [host defender](docs/implementation/host-defender.md) also acts: it blocks addresses that guess SSH passwords, removes an intruder who tries a decoy login, and can load a kernel shield against a known exploit. Nothing else changes your systems, and the picture below leaves the defender out.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/overview-dark.png">
@@ -15,9 +15,9 @@ There is no release yet. The installed program reads and decides. It does not ch
 
 | | Today |
 |---|---|
-| Works in the installed program | Import an inventory file, check properties against it, decide requests in a deterministic gate, collect signed approvals, pause, keep a signed ledger, serve agents over a local MCP socket |
-| Built and tested only against test fixtures and the isolated range | Configuration repair, address blocking, host isolation, credential revocation, host rebuild, decoys |
-| Not built | Connectors that collect from real systems, connectors that act on real systems |
+| Works in the installed program | Import an inventory file, check properties against it, decide requests in a deterministic gate, collect signed approvals, pause, keep a signed ledger, serve agents over a local MCP socket, defend one Linux host against SSH intruders, look up exploited vulnerabilities in a threat graph |
+| Built and tested only against test fixtures and the isolated range | Configuration repair, host isolation, credential revocation, host rebuild, decoys placed on other systems |
+| Not built | Connectors for real systems beyond that one host |
 
 [What works today](docs/status.md) has the detail and the evidence for each row.
 

@@ -7,6 +7,14 @@
     - {id: 'rule:ssh-failed-logins', deterministic: true}
   replaces: null
   signatures: []
+- kind: finding_class
+  spec: adf/0.1
+  id: decoy.credential
+  subject: [ip_address]
+  producers:
+    - {id: 'rule:ssh-decoy-login', deterministic: true}
+  replaces: null
+  signatures: []
 - kind: action_type
   spec: adf/0.1
   id: unblock_ip
@@ -70,6 +78,42 @@
   verification: resource.blocked
   unverifiable: null
   lease: 10m
+  rate_limit: 30
+  fallback: null
+  on_adf_failure: hold
+  replaces: null
+  signatures: []
+- kind: action_type
+  spec: adf/0.1
+  id: end_sessions
+  verb: stop
+  target: ip_address
+  arguments: {where: asset}
+  function: evict
+  technique: Process Termination
+  preconditions: []
+  effect: Every SSH session from the address ends, with the processes it started.
+  changes_state: true
+  reversibility:
+    restore: none
+    persistence: ends_by_itself
+    undo: null
+    undo_effort: procedure
+    undo_window: none
+    tested_on: []
+  preparation: []
+  disruption: outside
+  destroys_value: true
+  # Nobody has a reason to use the decoy, so its evidence alone is enough.
+  # On any other finding the gate asks a person first.
+  no_value_for: [decoy.credential]
+  loss_while_in_force: Unsaved work in the sessions is lost.
+  residue: [warning]
+  reach: dependents
+  reach_count: null
+  verification: '!resource.sessions_open'
+  unverifiable: null
+  lease: none
   rate_limit: 30
   fallback: null
   on_adf_failure: hold
