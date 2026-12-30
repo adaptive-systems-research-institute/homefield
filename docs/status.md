@@ -1,6 +1,6 @@
 # What works today
 
-This page describes the `develop` branch at version 0.1.0, which has not been released. It separates what the installed program does from what exists only as library code under test.
+This page describes version 0.1.0. It separates what the installed program does from what exists only as library code under test.
 
 ## In the installed program
 
@@ -13,7 +13,7 @@ This page describes the `develop` branch at version 0.1.0, which has not been re
 | Policy changes | Activates signed defaults, action types, properties and grants. Pauses everything, and lifts a pause with a signed document | Signing is a separate OpenSSH step |
 | Execution | Rechecks an allow, spends it once, verifies the result, and undoes the action when its lease ends | Only the host defender uses it on a real system |
 | Ledger | Signs and chains every decision, verifies the chain offline and exports it as A.9 or OCSF records | An independent copy or saved head is needed to detect a missing end |
-| Host defender | `up`, `defend`, `shield` and `undo` protect one Linux host. It reads the SSH log, blocks addresses that guess passwords for 10 minutes, and ends the sessions of an address that tries a decoy login. On request, `shield` loads a reviewed eBPF program against Copy Fail (CVE-2026-31431) for 24 hours. See [host defender](implementation/host-defender.md) | Linux only. Reads log files, not the systemd journal. Does not disable a stolen credential, and does not carry out a held action after an approval |
+| Host defender | `up`, `defend`, `shield` and `undo` protect one Linux host. It reads the SSH log, blocks addresses that guess passwords for 10 minutes, and ends the sessions of an outside address that tries a decoy login. On request, `shield` loads a reviewed eBPF program against Copy Fail (CVE-2026-31431) for 24 hours. See [host defender](implementation/host-defender.md) | Linux only. Reads log files, not the systemd journal. Does not disable a stolen credential, and does not carry out a held action after an approval |
 | Threat graph | `threat-graph` links public vulnerability, weakness and technique data, and shows what is being exploited and where it is fixed. See [threat graph](implementation/threat-graph.md) | You supply the downloaded sources. It is a lookup, and the gate does not use it |
 | Agents | Serves reader and planner roles on a local MCP socket, with prompts for both in [`agents/`](../agents/README.md) | You run the agents in your own MCP harness |
 

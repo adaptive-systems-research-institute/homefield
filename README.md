@@ -6,7 +6,7 @@ The name comes from the thesis behind the specification. Attack frameworks give 
 
 ## Status
 
-There is no release yet. The installed program reads and decides. On Linux, the [host defender](docs/implementation/host-defender.md) also acts: it blocks addresses that guess SSH passwords, removes an intruder who tries a decoy login, and can load a kernel shield against a known exploit. Nothing else changes your systems.
+Version 0.1.0 is the first release. It is early, so read [its limits](docs/implementation/host-defender.md#limits) before you run the defender on a host you depend on. The installed program reads and decides. On Linux, the [host defender](docs/implementation/host-defender.md) also acts: it blocks addresses that guess SSH passwords, removes an intruder who tries a decoy login, and can load a kernel shield against a known exploit. Nothing else changes your systems.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/overview-dark.png">
@@ -32,9 +32,10 @@ homefield --help
 
 Then follow the [first run](docs/implementation/first-run.md). From a checkout of this repository, it installs Homefield on a sample inventory with a throwaway key, finds a management service exposed to the internet, records a decision and verifies the ledger. It needs OpenSSH, and `jq` for the approval step.
 
-To defend a Linux host, run these as root. The first command shows the starting policy, asks once and signs it with your SSH key. The second follows the SSH log and acts.
+To defend a Linux host, run these as root. `up` shows the starting policy, asks once and signs it with your SSH key. `defend` follows the SSH log and acts. The copy puts `homefield` where `sudo` finds it.
 
 ```sh
+sudo install ~/.cargo/bin/homefield /usr/local/bin/
 sudo homefield up /var/lib/homefield --key ~/.ssh/id_ed25519
 sudo homefield defend /var/lib/homefield
 ```
@@ -52,7 +53,7 @@ sudo homefield defend /var/lib/homefield
 | [Agents over MCP](docs/implementation/mcp.md) | The local socket, reader and planner roles, and the tools each gets |
 | [Architecture overview](docs/architecture.md) | One request from finding to ledger, and the code that holds each part |
 
-The [documentation index](docs/README.md) lists the rest, including the design, the roadmap and the build history.
+The [changelog](CHANGELOG.md) lists what each version contains. The [documentation index](docs/README.md) lists the rest, including the design, the roadmap and the build history.
 
 ## Work on it
 
