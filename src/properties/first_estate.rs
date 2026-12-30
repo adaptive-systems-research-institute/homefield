@@ -14,6 +14,7 @@ pub fn fact_schema() -> Result<FactSchema, FactError> {
         ("access_delegates", FactType::StringSet),
         ("assigned_identity", FactType::String),
         ("blocked", FactType::Bool),
+        ("decoy_session_open", FactType::Bool),
         ("dependency_lag_days", FactType::Long),
         ("egress_destinations", FactType::StringSet),
         ("expires_epoch_seconds", FactType::Long),

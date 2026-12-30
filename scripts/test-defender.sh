@@ -10,6 +10,7 @@ if nft list table inet homefield >/dev/null 2>&1; then
   exit 2
 fi
 work=$(mktemp -d)
+chmod 711 "$work" # The test user reads the decoy in it.
 user=homefield-test
 password=$(head -c 18 /dev/urandom | base64)
 pids=()
@@ -57,8 +58,8 @@ wait_for() { # pattern
   fail "no event matched $1"
 }
 
-attacker=127.0.0.5 second=127.0.0.6 kept=127.0.0.7 intruder=127.0.0.8 admin=127.0.0.9 bastion=127.0.0.10
-"$homefield" up "$work/homefield" --key "$work/owner" --log "$work/auth.log" --keep "$kept" --internal "$bastion/32" --decoy "$work/backup.env" --yes
+attacker=127.0.0.5 second=127.0.0.6 kept=127.0.0.7 intruder=127.0.0.8 admin=127.0.0.9 bastion=127.0.0.10 jump=127.0.0.11
+"$homefield" up "$work/homefield" --key "$work/owner" --log "$work/auth.log" --keep "$kept" --internal "$bastion/32" --internal "$jump" --decoy "$work/backup.env" --yes
 "$homefield" defend "$work/homefield" >> "$work/events" 2>> "$work/errors" &
 defender=$!
 pids+=("$defender")
@@ -116,7 +117,7 @@ open_session "$intruder" "$work/intruder"
 start=$(date +%s%N)
 connect "$intruder" "$BACKUP_SSH_USER" "$BACKUP_SSH_PASSWORD" true || true
 wait_for "\"blocked\",\"address\":\"$intruder\""
-wait_for "\"sessions_ended\",\"address\":\"$intruder\",\"verified\":true"
+wait_for "\"sessions_ended\",\"address\":\"$intruder\",\"action\":\"end_sessions\",\"verified\":true"
 echo "ok: one use of the decoy is answered in $((($(date +%s%N) - start) / 1000000)) ms"
 ! tool "$intruder" || fail "the intruder's background process survived"
 tool "$admin" || fail "the administrator's background process was killed"
@@ -136,3 +137,20 @@ before=$(wc -l < "$work/bastion")
 sleep 3
 [ "$(wc -l < "$work/bastion")" -gt "$before" ] || fail "the internal session did not resume after undo"
 echo "ok: an internal address is blocked, and its sessions survive"
+
+# Two people come from the same machine. One of them reads the decoy first.
+open_session "$jump" "$work/colleague"
+cp "$(command -v sleep)" "/home/$user/tool-reader"
+timeout 60 sshpass -p "$password" ssh -b "$jump" -p 2222 \
+  -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o PubkeyAuthentication=no \
+  "$user@127.0.0.1" "cat $work/backup.env; exec /home/$user/tool-reader 50" > "$work/reader" 2>/dev/null </dev/null &
+pids+=($!)
+for _ in $(seq 50); do grep -q PASSWORD "$work/reader" && break; sleep 0.1; done
+grep -q PASSWORD "$work/reader" || fail "the decoy could not be read while it is watched"
+tool reader || fail "the reader's session is not open"
+connect "$jump" "$BACKUP_SSH_USER" "$BACKUP_SSH_PASSWORD" true || true
+wait_for "\"sessions_ended\",\"address\":\"$jump\",\"action\":\"end_decoy_session\",\"verified\":true"
+wait_for "\"held\",\"address\":\"$jump\",\"action\":\"end_sessions\""
+! tool reader || fail "the reader's session survived"
+tool "$jump" || fail "a colleague's session from the same address was ended"
+echo "ok: only the session that read the decoy is ended"

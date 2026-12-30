@@ -145,7 +145,7 @@ pub(crate) fn up(root: &Path, args: &[OsString]) -> CliResult<()> {
             "If the address is outside your network, every SSH session open from it is ended too. That includes sessions of other people behind the address, and unsaved work in them is lost."
         );
         println!(
-            "Sessions from an internal address are reported and left open. Internal are the private ranges{}. Add networks with --internal.",
+            "From an internal address, only a session that opened the decoy file is ended. The others are reported and left open. Internal are the private ranges{}. Add networks with --internal.",
             settings
                 .internal
                 .iter()
@@ -255,6 +255,10 @@ pub(crate) fn activate(root: &Path, key: &Path) -> CliResult<usize> {
         ),
         Document::from_value(
             defend::request("end_sessions", example, &[], now()),
+            Kind::ActionRequest,
+        ),
+        Document::from_value(
+            defend::request("end_decoy_session", example, &[], now()),
             Kind::ActionRequest,
         ),
         Document::from_value(
