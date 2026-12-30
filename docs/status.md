@@ -45,7 +45,11 @@ Some of these tests need the isolated range and are marked `#[ignore]`, so a nor
 
 ## Conformance
 
-Homefield implements ADF 0.1.1. CI runs these on every pull request and on `develop`:
+Homefield implements ADF 0.2.0. It meets the specification's Map profile. On one Linux host it can also carry out these action types: `block_ip`, `end_sessions` and `load_shield`, with `unblock_ip` and `remove_shield` as undo. It cannot carry out an approved action there yet, and ending sessions cannot be undone.
+
+The specification lists cases that have no published vector. For the host defender, `src/defend/tests.rs` covers a failed signature, a direct undo during a pause and an effect that a restart removed.
+
+CI runs these on every pull request and on `develop`:
 
 - all 49 published decision vectors and the 11 core known answers, with every optional feature off;
 - the same decisions again in 26 feature configurations: none, each feature alone, all twelve, and all but each one;

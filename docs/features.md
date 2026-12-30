@@ -1,6 +1,6 @@
 # Optional features
 
-ADF 0.1.1 defines a core and twelve additions. Homefield builds each addition as a Cargo feature. All are off by default, and turning one on does not change any published core decision.
+ADF 0.2.0 defines a core and twelve additions. Homefield builds each addition as a Cargo feature. All are off by default, and turning one on does not change any published core decision.
 
 ```sh
 cargo install --path . --locked --features l4,l12

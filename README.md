@@ -66,7 +66,7 @@ cargo clippy --offline --workspace --all-targets --locked --no-default-features 
 cargo test --offline --workspace --locked --no-default-features
 ```
 
-Homefield implements ADF 0.1.1. [`adf-spec.toml`](adf-spec.toml) pins the version and commit, and `scripts/fetch-spec.sh` puts that copy in `.adf-spec/`, which git ignores. The tests read its conformance vectors, so fetch it first and never edit it. [Core qualification](docs/implementation/core-qualification.md) explains what the tests cover. [AGENTS.md](AGENTS.md) holds the working rules for coding agents.
+Homefield implements ADF 0.2.0. [`adf-spec.toml`](adf-spec.toml) pins the version and commit, and `scripts/fetch-spec.sh` puts that copy in `.adf-spec/`, which git ignores. The tests read its conformance vectors, so fetch it first and never edit it. [Core qualification](docs/implementation/core-qualification.md) explains what the tests cover. [AGENTS.md](AGENTS.md) holds the working rules for coding agents.
 
 ## Contact
 

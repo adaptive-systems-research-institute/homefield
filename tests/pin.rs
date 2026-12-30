@@ -221,7 +221,7 @@ fn pinned_corpus_is_available() {
 #[test]
 fn empty_cache_has_recovery_instruction() {
     let cache = tempfile::tempdir().expect("create empty cache");
-    let error = check_cache(cache.path(), "0.1.1").expect_err("empty cache passed");
+    let error = check_cache(cache.path(), "0.2.0").expect_err("empty cache passed");
     assert!(error.contains("VERSION"), "{error}");
     assert!(error.contains(RECOVERY), "{error}");
 }
@@ -230,8 +230,8 @@ fn empty_cache_has_recovery_instruction() {
 fn mismatched_version_has_recovery_instruction() {
     let cache = tempfile::tempdir().expect("create trial cache");
     fs::write(cache.path().join("VERSION"), "0.1.0\n").expect("write trial VERSION");
-    let error = check_cache(cache.path(), "0.1.1").expect_err("trial cache passed");
-    assert!(error.contains("expected VERSION 0.1.1"), "{error}");
+    let error = check_cache(cache.path(), "0.2.0").expect_err("trial cache passed");
+    assert!(error.contains("expected VERSION 0.2.0"), "{error}");
     assert!(error.contains(RECOVERY), "{error}");
 }
 
@@ -277,7 +277,7 @@ fn truncated_core_vector_has_recovery_instruction() {
         for ending in [String::new(), heading.clone(), format!("{heading} {{}}")] {
             fs::write(&path, format!("{truncated}{ending}\n"))
                 .expect("truncate only the copied vector");
-            let error = check_cache(cache.path(), "0.1.1").expect_err("truncated vector passed");
+            let error = check_cache(cache.path(), "0.2.0").expect_err("truncated vector passed");
             assert!(error.contains(name), "{error}");
             assert!(error.contains(section), "{error}");
             assert!(error.contains(RECOVERY), "{error}");
@@ -297,14 +297,14 @@ fn known_answer_requires_input() {
     assert!(grant.remove("input").is_some(), "grant input exists");
     fs::write(&path, serde_yaml_ng::to_string(&fixture).unwrap()).expect("write missing input");
 
-    let error = check_cache(cache.path(), "0.1.1").expect_err("missing input passed");
+    let error = check_cache(cache.path(), "0.2.0").expect_err("missing input passed");
     assert!(error.contains("hashes.yaml"), "{error}");
     assert!(error.contains("input"), "{error}");
     assert!(error.contains(RECOVERY), "{error}");
 
     fixture["answers"][0]["input"] = Value::Null;
     fs::write(&path, serde_yaml_ng::to_string(&fixture).unwrap()).expect("write null input");
-    let error = check_cache(cache.path(), "0.1.1").expect_err("null input passed");
+    let error = check_cache(cache.path(), "0.2.0").expect_err("null input passed");
     assert!(error.contains("input"), "{error}");
 }
 
@@ -326,7 +326,7 @@ fn known_answer_rejects_mixed_case_digest() {
     *hash = Value::String(mixed_case);
     fs::write(&path, serde_yaml_ng::to_string(&fixture).unwrap()).expect("write mixed-case hash");
 
-    let error = check_cache(cache.path(), "0.1.1").expect_err("mixed-case hash passed");
+    let error = check_cache(cache.path(), "0.2.0").expect_err("mixed-case hash passed");
     assert!(error.contains("hashes.yaml"), "{error}");
     assert!(error.contains("grant"), "{error}");
     assert!(error.contains("lowercase hexadecimal"), "{error}");
