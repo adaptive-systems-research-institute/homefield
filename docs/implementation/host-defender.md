@@ -40,7 +40,9 @@ Nobody has a reason to use the decoy login. One attempt raises a `decoy.credenti
 
 Ending a session cannot be undone, and unsaved work in it is lost. The signed policy says so, and names the decoy tried from outside as the only finding on which the gate allows it without a person. If other people share that outside address, their sessions end too.
 
-An internal address is different. A bastion or another machine in your network can carry the sessions of many people and services, and an intruder there could use the decoy to throw them all out. The attempt then raises `decoy.internal`. The address is still blocked for 10 minutes, and its sessions are reported as `held` and left open. Internal are the private IPv4 and IPv6 ranges, link-local addresses and `100.64.0.0/10`. If your network uses public addresses, name them with `--internal`, as in `--internal 203.0.113.0/24`. The block still cuts off every connection from the machine, so protect a bastion with `--keep` if you want neither.
+An internal address is different. A bastion or another machine in your network can carry the sessions of many people and services, and an intruder there could use the decoy to throw them all out. The attempt then raises `decoy.internal`. The address is still blocked for 10 minutes. Of its sessions, only one in which someone opened the decoy file is ended, with a request of its own, `end_decoy_session`. The others are reported as `held` and left open. Internal are the private IPv4 and IPv6 ranges, link-local addresses and `100.64.0.0/10`. If your network uses public addresses, name them with `--internal`, as in `--internal 203.0.113.0/24`. The block still cuts off every connection from the machine, so protect a bastion with `--keep` if you want neither.
+
+To know who opened the file, the defender asks the kernel (`fanotify`) to hold each opening until it has noted the session, which takes a moment, and then lets it through. Opening the file alone leads to nothing, so a backup or a search that reads it does no harm unless someone at the same address also tries the login.
 
 ## Approval and recovery
 
@@ -85,8 +87,8 @@ sudo homefield shield /var/lib/homefield CVE-2026-31431
 - `undo` works during a pause, because you end the block yourself and no agent asks for it.
 - After an `undo`, the same address is blocked again if it fails five more times.
 - It does not disable a stolen credential. After the block ends, an intruder with a working password or key can log in again.
-- An intruder on an internal machine keeps the programs they started here until you end them.
-- Someone who tries the decoy from the host itself is reported and not removed, because the attempt comes from the host's own address. Reading the file raises nothing. Process events will cover both.
+- An intruder on an internal machine who learned the decoy login in another way, or before the defender started, keeps their session here. So does one whose process had left the session before it opened the file, on a host without systemd.
+- Someone who tries the decoy from the host itself is reported and not removed, because the attempt comes from the host's own address. Process events will cover it.
 - Someone who knows the decoy login can get an address they connect from blocked, and nobody else's.
 
 ### Kernel shields

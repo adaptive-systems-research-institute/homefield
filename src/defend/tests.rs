@@ -317,31 +317,40 @@ fn only_the_decoy_ends_sessions_without_a_person() {
     defender.decoyed.insert(address);
     let mut store = open(&host.root).unwrap();
     let estate = EstateStore::open(host.root.join("estate")).unwrap();
-    let mut ask = |signal| {
+    let mut ask = |action, signal| {
         let raised = defender.raise(address, signal, crate::cli::now()).unwrap();
         defender
             .act(
                 &mut store,
                 &estate,
                 address,
-                END,
+                action,
                 &raised,
                 crate::cli::now(),
             )
             .unwrap()
     };
-    let event = ask(Signal::FailedLogins);
+    let event = ask(END, Signal::FailedLogins);
     assert!(
         matches!(&event, Event::Held { outcome, .. } if *outcome == "require_approval"),
         "{event:?}"
     );
-    let event = ask(Signal::DecoyUsedInside);
+    let event = ask(END, Signal::DecoyUsedInside);
     assert!(
         matches!(&event, Event::Held { outcome, .. } if *outcome == "require_approval"),
         "{event:?}"
     );
-    let event = ask(Signal::DecoyUsed);
+    let event = ask(END, Signal::DecoyUsed);
     assert!(matches!(event, Event::SessionsEnded { .. }), "{event:?}");
+
+    // The session that read the decoy may end only for an internal address.
+    let event = ask(END_READER, Signal::DecoyUsed);
+    assert!(matches!(event, Event::Held { .. }), "{event:?}");
+    let event = ask(END_READER, Signal::DecoyUsedInside);
+    assert!(
+        matches!(&event, Event::SessionsEnded { action, .. } if *action == END_READER),
+        "{event:?}"
+    );
 }
 
 #[test]

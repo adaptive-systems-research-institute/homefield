@@ -129,6 +129,42 @@
   on_adf_failure: hold
   replaces: null
   signatures: []
+- kind: action_type
+  spec: adf/0.1
+  id: end_decoy_session
+  verb: stop
+  target: ip_address
+  arguments: {where: asset}
+  function: evict
+  technique: Process Termination
+  preconditions: []
+  effect: Each SSH session from the address in which someone opened the decoy file ends, with the processes it started.
+  changes_state: true
+  reversibility:
+    restore: none
+    persistence: ends_by_itself
+    undo: null
+    undo_effort: procedure
+    undo_window: none
+    tested_on: []
+  preparation: []
+  disruption: outside
+  destroys_value: true
+  # Someone in this session opened the decoy file, and the login was then tried
+  # from the same address. The owner accepts that this ends the session.
+  no_value_for: [decoy.internal]
+  loss_while_in_force: Unsaved work in those sessions is lost.
+  residue: [warning]
+  reach: dependents
+  reach_count: null
+  verification: '!resource.decoy_session_open'
+  unverifiable: null
+  lease: none
+  rate_limit: 30
+  fallback: null
+  on_adf_failure: hold
+  replaces: null
+  signatures: []
 - kind: finding_class
   spec: adf/0.1
   id: kernel.vulnerability

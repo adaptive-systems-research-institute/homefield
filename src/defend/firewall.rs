@@ -20,7 +20,10 @@ use crate::{
     ledger::timestamp,
 };
 
-use super::{receipt::Receipts, sessions};
+use super::{
+    receipt::Receipts,
+    sessions::{self, Which},
+};
 
 const TABLE: &str = "homefield";
 // A drop in any base chain is final, so a rule elsewhere that accepts open
@@ -91,7 +94,12 @@ impl Firewall {
                 "name": "blocked", "value": self.enforced(address)?,
                 "source": "source:kernel-ruleset", "confirmed": now, "fresh_for": "1m"
             }, {
-                "name": sessions::OPEN, "value": sessions::open_from(&self.sessions, address)?,
+                "name": sessions::OPEN,
+                "value": sessions::open_from(&self.sessions, address, Which::All)?,
+                "source": "source:kernel-ruleset", "confirmed": now, "fresh_for": "1m"
+            }, {
+                "name": sessions::DECOY_OPEN,
+                "value": sessions::open_from(&self.sessions, address, Which::ReadDecoy)?,
                 "source": "source:kernel-ruleset", "confirmed": now, "fresh_for": "1m"
             }]
         });

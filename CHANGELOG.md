@@ -5,6 +5,8 @@ Homefield uses [semantic versioning](https://semver.org/). Before 1.0, a minor v
 ## Unreleased
 
 - Homefield implements version 0.2.0 of the ADF specification. Decisions do not change.
+- When a decoy login is tried from an internal address, `homefield defend` ends the session that opened the decoy file and leaves the others open. Run `homefield up` again on an existing installation to review and sign the new policy.
+- `sessions_ended` events name their action.
 
 ## 0.1.0
 

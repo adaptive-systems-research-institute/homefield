@@ -24,9 +24,36 @@ use super::receipt::Receipts;
 
 pub(super) const END: &str = "end_sessions";
 pub(super) const OPEN: &str = "sessions_open";
+pub(super) const END_READER: &str = "end_decoy_session";
+pub(super) const DECOY_OPEN: &str = "decoy_session_open";
 const ESTABLISHED: &str = "01";
 const LISTEN: &str = "0A";
 const STOPPING: &str = "stopping";
+const READERS: &str = "readers";
+
+/// Which sessions of an address an action is about.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Which {
+    All,
+    /// Only those in which someone opened the decoy file.
+    ReadDecoy,
+}
+
+impl Which {
+    fn action(self) -> &'static str {
+        match self {
+            Self::All => END,
+            Self::ReadDecoy => END_READER,
+        }
+    }
+
+    fn fact(self) -> &'static str {
+        match self {
+            Self::All => OPEN,
+            Self::ReadDecoy => DECOY_OPEN,
+        }
+    }
+}
 
 pub(super) struct End;
 
@@ -43,18 +70,35 @@ impl Adapter for End {
     }
 }
 
+pub(super) struct EndReader;
+
+impl Adapter for EndReader {
+    const ID: &'static str = End::ID;
+    const ACTION_TYPE: &'static str = END_READER;
+
+    fn execute(
+        &mut self,
+        operation: Operation<'_>,
+        capability: &mut Capability<'_>,
+    ) -> Result<(), ActuationError> {
+        capability.apply(operation)
+    }
+}
+
 /// The sessions of one address on one service.
 pub(super) struct Sessions {
     pub(super) service: &'static str,
     pub(super) address: IpAddr,
+    pub(super) which: Which,
     /// The asset that the gate found behind the address, or none.
     pub(super) resolved: Option<String>,
     pub(super) receipts: PathBuf,
 }
 
 impl Sessions {
-    fn effect(at: chrono::DateTime<chrono::Utc>) -> Effect {
-        let state = |open: bool| Map::from_iter([(OPEN.to_owned(), Value::Bool(open))]);
+    fn effect(&self, at: chrono::DateTime<chrono::Utc>) -> Effect {
+        let fact = self.which.fact();
+        let state = |open: bool| Map::from_iter([(fact.to_owned(), Value::Bool(open))]);
         Effect {
             at,
             result: ResultKind::Applied,
@@ -68,7 +112,7 @@ impl LocalEstate for Sessions {
     fn accepts(&self, operation: Operation<'_>) -> bool {
         let requested = format!("ip_address:{}", self.address);
         operation.adapter == End::ID
-            && operation.action_type == END
+            && operation.action_type == self.which.action()
             && operation.verb == "stop"
             && operation.requested_target == requested
             && operation.target == self.resolved.as_deref().unwrap_or(&requested)
@@ -81,17 +125,19 @@ impl LocalEstate for Sessions {
         }
         let receipts = Receipts::open(self.receipts.clone())?;
         receipts.write(self.address, attempt.decision, attempt.at, false)?;
-        end(&self.receipts, self.address)?;
+        end(&self.receipts, self.address, self.which)?;
         receipts.write(self.address, attempt.decision, attempt.at, true)?;
-        Ok(Self::effect(attempt.at))
+        Ok(self.effect(attempt.at))
     }
 
     fn recover(&mut self, attempt: Attempt<'_>) -> io::Result<Option<Effect>> {
         let receipt =
             Receipts::open(self.receipts.clone())?.read(self.address, attempt.decision)?;
         Ok(match receipt {
-            Some(receipt) if receipt.applied || !open_from(&self.receipts, self.address)? => {
-                Some(Self::effect(receipt.at))
+            Some(receipt)
+                if receipt.applied || !open_from(&self.receipts, self.address, self.which)? =>
+            {
+                Some(self.effect(receipt.at))
             }
             _ => None,
         })
@@ -100,10 +146,43 @@ impl LocalEstate for Sessions {
 
 /// Whether an SSH server process still serves a connection from the address, or
 /// an interrupted end left some of its processes behind.
-pub(super) fn open_from(receipts: &Path, address: IpAddr) -> io::Result<bool> {
+pub(super) fn open_from(receipts: &Path, address: IpAddr, which: Which) -> io::Result<bool> {
     let processes = processes()?;
-    Ok(!servers(address, &processes)?.is_empty()
-        || !Stopping::of(receipts, address).left(&processes)?.is_empty())
+    Ok(!chosen(receipts, address, which, &processes)?.is_empty()
+        || !Recorded::stopping(receipts, address)
+            .left(&processes)?
+            .is_empty())
+}
+
+/// The server processes of the sessions that an action is about.
+fn chosen(
+    receipts: &Path,
+    address: IpAddr,
+    which: Which,
+    processes: &BTreeMap<u32, Process>,
+) -> io::Result<BTreeSet<u32>> {
+    let mut found = servers(Some(address), processes)?;
+    if which == Which::ReadDecoy {
+        let readers = Recorded(receipts.join(READERS)).left(processes)?;
+        found.retain(|server| readers.contains(server));
+    }
+    Ok(found)
+}
+
+/// Remember the session that this process belongs to, if it is in one.
+pub(super) fn record_reader(receipts: &Path, process: u32) -> io::Result<()> {
+    let processes = processes()?;
+    let session: Vec<u32> = servers(None, &processes)?
+        .into_iter()
+        .filter(|server| with_members(BTreeSet::from([*server]), &processes).contains(&process))
+        .collect();
+    if session.is_empty() {
+        return Ok(());
+    }
+    let record = Recorded(receipts.join(READERS));
+    let mut readers = record.left(&processes)?;
+    readers.extend(session);
+    record.write(&readers, &processes)
 }
 
 /// The addresses whose processes an interrupted end left behind.
@@ -118,7 +197,9 @@ pub(super) fn left_behind(receipts: &Path) -> io::Result<Vec<IpAddr>> {
     for entry in entries {
         let name = entry?.file_name();
         if let Some(address) = name.to_str().and_then(|name| name.parse().ok())
-            && !Stopping::of(receipts, address).left(&processes)?.is_empty()
+            && !Recorded::stopping(receipts, address)
+                .left(&processes)?
+                .is_empty()
         {
             found.push(address);
         }
@@ -126,12 +207,14 @@ pub(super) fn left_behind(receipts: &Path) -> io::Result<Vec<IpAddr>> {
     Ok(found)
 }
 
-/// The processes that an end of sessions stops, written before it stops them.
-/// A crash in between cannot lose them, even once their connection is gone.
-struct Stopping(PathBuf);
+/// Processes written to a file, to be found again later.
+struct Recorded(PathBuf);
 
-impl Stopping {
-    fn of(receipts: &Path, address: IpAddr) -> Self {
+impl Recorded {
+    /// The processes that an end of sessions stops, written before it stops
+    /// them. A crash in between cannot lose them, even once their connection
+    /// is gone.
+    fn stopping(receipts: &Path, address: IpAddr) -> Self {
         Self(receipts.join(STOPPING).join(address.to_string()))
     }
 
@@ -192,13 +275,13 @@ fn boot_id() -> io::Result<String> {
 
 /// Stop every process of the sessions before killing any, so that none can
 /// start another one that is missed.
-fn end(receipts: &Path, address: IpAddr) -> io::Result<()> {
+fn end(receipts: &Path, address: IpAddr, which: Which) -> io::Result<()> {
     let own = std::process::id();
-    let stopping = Stopping::of(receipts, address);
+    let stopping = Recorded::stopping(receipts, address);
     let mut stopped = BTreeSet::new();
     loop {
         let processes = processes()?;
-        let mut members = servers(address, &processes)?;
+        let mut members = chosen(receipts, address, which, &processes)?;
         members.extend(stopping.left(&processes)?);
         members.extend(stopped.iter().copied());
         let members = with_members(members, &processes);
@@ -224,7 +307,7 @@ fn end(receipts: &Path, address: IpAddr) -> io::Result<()> {
     }
     // The kernel closes the sockets as it takes the processes down.
     for _ in 0..50 {
-        if !open_from(receipts, address)? {
+        if !open_from(receipts, address, which)? {
             return stopping.clear();
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
@@ -317,8 +400,11 @@ fn login_scope(cgroup: &str) -> Option<&str> {
 }
 
 /// The root processes of the SSH server that hold a connection from the
-/// address. Another user cannot pass for one, and the listener is not one.
-fn servers(address: IpAddr, processes: &BTreeMap<u32, Process>) -> io::Result<BTreeSet<u32>> {
+/// address, or from any address. Another user cannot pass for one, and the listener is not one.
+fn servers(
+    address: Option<IpAddr>,
+    processes: &BTreeMap<u32, Process>,
+) -> io::Result<BTreeSet<u32>> {
     let (mut connected, mut listening) = (BTreeSet::new(), BTreeSet::new());
     for table in ["/proc/net/tcp", "/proc/net/tcp6"] {
         let listed = match fs::read_to_string(table) {
@@ -329,7 +415,9 @@ fn servers(address: IpAddr, processes: &BTreeMap<u32, Process>) -> io::Result<BT
         for socket in listed.lines().skip(1).filter_map(parse_socket) {
             if socket.state == LISTEN {
                 listening.insert(socket.name);
-            } else if socket.state == ESTABLISHED && socket.remote == address {
+            } else if socket.state == ESTABLISHED
+                && address.is_none_or(|address| socket.remote == address)
+            {
                 connected.insert(socket.name);
             }
         }
@@ -484,18 +572,18 @@ mod tests {
             .spawn()
             .unwrap();
         let running = processes().unwrap();
-        let stopping = Stopping::of(dir.path(), address);
+        let stopping = Recorded::stopping(dir.path(), address);
         stopping
             .write(&BTreeSet::from([child.id()]), &running)
             .unwrap();
         signal(child.id(), Signal::STOP).unwrap();
         // The connection is gone, and one process of the session is not.
-        assert!(open_from(dir.path(), address).unwrap());
+        assert!(open_from(dir.path(), address, Which::All).unwrap());
         assert_eq!(left_behind(dir.path()).unwrap(), [address]);
 
-        end(dir.path(), address).unwrap();
+        end(dir.path(), address, Which::All).unwrap();
         assert!(!child.wait().unwrap().success());
-        assert!(!open_from(dir.path(), address).unwrap());
+        assert!(!open_from(dir.path(), address, Which::All).unwrap());
         assert!(left_behind(dir.path()).unwrap().is_empty());
 
         // A later process with the same ID is left alone, as is one that
@@ -509,11 +597,11 @@ mod tests {
         ] {
             let record = (boot, BTreeMap::from([(own, started)]));
             fs::write(&stopping.0, serde_json::to_vec(&record).unwrap()).unwrap();
-            assert_eq!(open_from(dir.path(), address).unwrap(), found);
+            assert_eq!(open_from(dir.path(), address, Which::All).unwrap(), found);
         }
         // The record of an earlier version does not stop recovery.
         fs::write(&stopping.0, format!("{{\"{own}\":{started}}}")).unwrap();
-        assert!(!open_from(dir.path(), address).unwrap());
+        assert!(!open_from(dir.path(), address, Which::All).unwrap());
         assert!(left_behind(dir.path()).unwrap().is_empty());
     }
 }

@@ -4,6 +4,7 @@
 //!
 //! No model takes part in this path.
 
+mod decoy_watch;
 mod firewall;
 mod internal;
 mod local;
@@ -56,7 +57,7 @@ use crate::{
 
 use firewall::Firewall;
 pub(crate) use internal::Range;
-use sessions::{END, End, Sessions};
+use sessions::{END, END_READER, End, EndReader, Sessions, Which};
 use shield::KernelShields;
 use ssh_log::Failures;
 
@@ -512,6 +513,7 @@ pub(crate) enum Event {
     },
     SessionsEnded {
         address: IpAddr,
+        action: &'static str,
         verified: Value,
     },
     Held {
@@ -592,6 +594,12 @@ impl Defender {
         })?;
         firewall(root)?.prepare()?;
         shields(root)?;
+        if let Some(decoy) = &settings.decoy
+            && let Err(error) = decoy_watch::start(&decoy.path, session_receipts(root))
+        {
+            // The decoy itself still works, so carry on without this.
+            eprintln!("homefield: cannot tell which session reads the decoy: {error}");
+        }
         Ok(Self {
             root: root.into(),
             failures: Failures::new(
@@ -804,7 +812,8 @@ impl Defender {
     /// Block the address first, so that it cannot come back while its
     /// sessions end. Only the decoy shows that whoever holds them is an
     /// intruder. Failed logins can come from someone else behind the address.
-    /// For an internal address the policy leaves the sessions to a person.
+    /// From an internal address only the session that read the decoy is known
+    /// to be theirs, and the policy leaves the others to a person.
     fn respond(
         &self,
         store: &mut AuthorityStore,
@@ -815,8 +824,9 @@ impl Defender {
         events: &mut Vec<Event>,
     ) -> io::Result<()> {
         let blocked = firewall(&self.root)?.read(address)?.is_some();
-        let sessions = signal != Signal::FailedLogins
-            && sessions::open_from(&session_receipts(&self.root), address)?;
+        let receipts = session_receipts(&self.root);
+        let open = |which| sessions::open_from(&receipts, address, which);
+        let sessions = signal != Signal::FailedLogins && open(Which::All)?;
         if blocked && !sessions {
             return Ok(());
         }
@@ -828,7 +838,10 @@ impl Defender {
             self.act(store, estate, address, BLOCK, &raised, clock())
                 .map(|event| events.push(event))
         };
-        if sessions {
+        if sessions && signal == Signal::DecoyUsedInside && open(Which::ReadDecoy)? {
+            events.push(self.act(store, estate, address, END_READER, &raised, clock())?);
+        }
+        if sessions && open(Which::All)? {
             events.push(self.act(store, estate, address, END, &raised, clock())?);
         }
         block
@@ -940,12 +953,20 @@ impl Defender {
                 verified: done.value()["verified"].clone(),
             })
         } else {
-            let issuer = session_issuer(&self.root, store, address, resolved);
-            let done = dispatch
-                .execute(store, &issuer, request, &mut End)
-                .map_err(io::Error::other)?;
+            let which = if action == END_READER {
+                Which::ReadDecoy
+            } else {
+                Which::All
+            };
+            let issuer = session_issuer(&self.root, store, address, which, resolved);
+            let done = match which {
+                Which::All => dispatch.execute(store, &issuer, request, &mut End),
+                Which::ReadDecoy => dispatch.execute(store, &issuer, request, &mut EndReader),
+            }
+            .map_err(io::Error::other)?;
             Ok(Event::SessionsEnded {
                 address,
+                action,
                 verified: done.value()["verified"].clone(),
             })
         }
@@ -969,6 +990,7 @@ fn reconcile_all(
         .collect();
     let mut unfinished_blocks = Vec::new();
     let mut unfinished_sessions = Vec::new();
+    let mut unfinished_readers = Vec::new();
     let mut unfinished_shields = Vec::new();
     for record in store.records() {
         let decision = &record.value()["document"];
@@ -985,6 +1007,7 @@ fn reconcile_all(
         if let Some(unfinished) = match decision["action_type"].as_str() {
             Some(BLOCK) => Some(&mut unfinished_blocks),
             Some(END) => Some(&mut unfinished_sessions),
+            Some(END_READER) => Some(&mut unfinished_readers),
             _ => None,
         } {
             if let Ok(address) = address_text(&decision["target"]).parse() {
@@ -1020,7 +1043,7 @@ fn reconcile_all(
         .map_err(io::Error::other)?;
     }
     for (allow, address, resolved) in unfinished_sessions {
-        let issuer = session_issuer(root, store, address, resolved);
+        let issuer = session_issuer(root, store, address, Which::All, resolved);
         Dispatch {
             profile: Profile::Respond,
             schema: &schema,
@@ -1028,6 +1051,17 @@ fn reconcile_all(
             attribution: &attribution(&settings_digest),
         }
         .reconcile::<_, End>(store, &issuer, &allow)
+        .map_err(io::Error::other)?;
+    }
+    for (allow, address, resolved) in unfinished_readers {
+        let issuer = session_issuer(root, store, address, Which::ReadDecoy, resolved);
+        Dispatch {
+            profile: Profile::Respond,
+            schema: &schema,
+            facts: &facts,
+            attribution: &attribution(&settings_digest),
+        }
+        .reconcile::<_, EndReader>(store, &issuer, &allow)
         .map_err(io::Error::other)?;
     }
     for allow in unfinished_shields {
@@ -1261,6 +1295,7 @@ fn session_issuer(
     root: &Path,
     store: &AuthorityStore,
     address: IpAddr,
+    which: Which,
     resolved: Option<String>,
 ) -> LocalIssuer<Sessions> {
     LocalIssuer::new(
@@ -1268,6 +1303,7 @@ fn session_issuer(
         Sessions {
             service: SERVICE,
             address,
+            which,
             resolved,
             receipts: session_receipts(root),
         },
