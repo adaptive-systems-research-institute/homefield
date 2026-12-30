@@ -2,6 +2,10 @@
 
 Homefield uses [semantic versioning](https://semver.org/). Before 1.0, a minor version can change commands, formats and stored data.
 
+## Unreleased
+
+- Homefield implements version 0.2.0 of the ADF specification. Decisions do not change.
+
 ## 0.1.0
 
 The first release. It implements version 0.1.1 of the [Agentic Defensive Framework (ADF) specification](https://github.com/adaptive-systems-research-institute/agentic-defensive-framework).
