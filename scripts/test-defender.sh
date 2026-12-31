@@ -5,6 +5,11 @@
 set -euo pipefail
 homefield=$(realpath "${1:?usage: scripts/test-defender.sh <homefield-binary>}")
 [ "$(id -u)" = 0 ] || { echo "run this as root" >&2; exit 2; }
+# Homefield never ends a session that it runs in, and the test sessions would
+# share the login that started this script.
+if [ -d /run/systemd/system ] && grep -q 'session-.*\.scope' /proc/self/cgroup; then
+  exec systemd-run --quiet --pipe --wait --collect bash "$(realpath "$0")" "$homefield"
+fi
 if nft list table inet homefield >/dev/null 2>&1; then
   echo "this host already has a homefield table" >&2
   exit 2
