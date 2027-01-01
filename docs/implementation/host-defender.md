@@ -36,7 +36,7 @@ Once the policy is signed, `up` also plants a decoy: an SSH user name and passwo
 Nobody has a reason to use the decoy login. One attempt raises a `decoy.credential` finding, and the defender asks the gate for two actions:
 
 1. `block_ip`, as above, so that the address cannot come back.
-2. `end_sessions`, if the address has SSH sessions open. The gate allows it for an outside address. It stops every process of those sessions and then kills them. On a systemd host this includes processes that detached from the session. Elsewhere, a process that detached itself survives.
+2. `end_sessions`, if the address has SSH sessions open. The gate allows it for an outside address. It stops every process of those sessions and then kills them. On a systemd host this includes processes that detached from the session, and those it started through `systemd-run --user` if the user has no other login open. Elsewhere, a process that detached itself survives.
 
 Ending a session cannot be undone, and unsaved work in it is lost. The signed policy says so, and names the decoy tried from outside as the only finding on which the gate allows it without a person. If other people share that outside address, their sessions end too.
 
@@ -88,6 +88,8 @@ sudo homefield shield /var/lib/homefield CVE-2026-31431
 - After an `undo`, the same address is blocked again if it fails five more times.
 - It does not disable a stolen credential. After the block ends, an intruder with a working password or key can log in again.
 - An intruder on an internal machine who learned the decoy login in another way, or before the defender started, keeps their session here. So does one whose process had left the session before it opened the file, on a host without systemd.
+- On a systemd host, all logins of one user share the manager behind `systemd-run --user`. While that user has a login open from another address, what the manager started is left running, because it may belong to the other login. A service that ran before the intruder logged in is also left alone. Ending the manager itself makes `systemctl` list `user@<uid>.service` as failed until that user logs in again.
+- An ended session can leave work behind that starts later: a cron job, a user service that restarts itself, or a program from an earlier login.
 - Someone who tries the decoy from the host itself is reported and not removed, because the attempt comes from the host's own address. Process events will cover it.
 - Someone who knows the decoy login can get an address they connect from blocked, and nobody else's.
 
