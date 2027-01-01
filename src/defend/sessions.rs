@@ -338,8 +338,17 @@ struct Process {
     scope: Option<String>,
     /// The systemd slice of the user it runs for.
     slice: Option<String>,
-    /// Started by the user's own systemd manager, outside every login.
-    managed: bool,
+    /// The unit of the user's own systemd manager that it belongs to, outside
+    /// every login.
+    managed: Option<String>,
+}
+
+impl Process {
+    /// Its user's slice and the unit in it. Two users can have units of the
+    /// same name.
+    fn user_unit(&self) -> Option<(&str, &str)> {
+        Some((self.slice.as_deref()?, self.managed.as_deref()?))
+    }
 }
 
 fn processes() -> io::Result<BTreeMap<u32, Process>> {
@@ -371,7 +380,7 @@ fn processes() -> io::Result<BTreeMap<u32, Process>> {
                     root: metadata.uid() == 0,
                     scope: login_scope(&cgroup).map(Into::into),
                     slice: unit(&cgroup, "user-", ".slice").map(Into::into),
-                    managed: unit(&cgroup, "user@", ".service").is_some(),
+                    managed: user_unit(&cgroup).map(Into::into),
                 },
             );
         }
@@ -407,6 +416,16 @@ fn unit<'a>(cgroup: &'a str, start: &str, end: &str) -> Option<&'a str> {
         .lines()
         .flat_map(|line| line.split('/'))
         .find(|part| part.starts_with(start) && part.ends_with(end))
+}
+
+/// The manager is in a unit of its own, `init.scope`.
+fn user_unit(cgroup: &str) -> Option<&str> {
+    let (_, below) = cgroup.split_once("/user@")?;
+    let below = below.lines().next()?;
+    below
+        .split('/')
+        .skip(1)
+        .find(|part| part.ends_with(".service") || part.ends_with(".scope"))
 }
 
 /// The root processes of the SSH server that hold a connection from the
@@ -492,18 +511,15 @@ fn with_members(mut members: BTreeSet<u32>, processes: &BTreeMap<u32, Process>) 
             .iter()
             .filter_map(|id| processes.get(id)?.scope.as_deref())
             .collect();
-        let since = managers(&members, &scopes, processes);
+        let units = started_units(&members, &scopes, processes);
         let found: Vec<u32> = processes
             .iter()
             .filter(|(id, process)| {
                 !members.contains(id)
                     && (members.contains(&process.parent)
-                        || process.managed
-                            && process
-                                .slice
-                                .as_deref()
-                                .and_then(|slice| since.get(slice))
-                                .is_some_and(|since| process.started >= *since)
+                        || process
+                            .user_unit()
+                            .is_some_and(|unit| units.contains(&unit))
                         || process
                             .scope
                             .as_deref()
@@ -518,15 +534,15 @@ fn with_members(mut members: BTreeSet<u32>, processes: &BTreeMap<u32, Process>) 
     }
 }
 
-/// The users whose only logins are these, with the start of the first one. All
+/// The units that the users' systemd managers started since these logins. All
 /// logins of a user share one manager, and it does not say which of them asked
-/// for a process. So what it runs counts only if no other login is open, and
-/// only if it started after these.
-fn managers<'a>(
+/// for a unit. So a unit counts only if the user has no other login open, and
+/// only if nothing in it ran before the first of these.
+fn started_units<'a>(
     members: &BTreeSet<u32>,
     scopes: &BTreeSet<&str>,
     processes: &'a BTreeMap<u32, Process>,
-) -> BTreeMap<&'a str, u64> {
+) -> BTreeSet<(&'a str, &'a str)> {
     let mut since = BTreeMap::new();
     for process in members.iter().filter_map(|id| processes.get(id)) {
         if let (Some(slice), Some(_)) = (process.slice.as_deref(), &process.scope) {
@@ -545,7 +561,19 @@ fn managers<'a>(
             since.remove(slice);
         }
     }
-    since
+    let (mut new, mut old) = (BTreeSet::new(), BTreeSet::new());
+    for process in processes.values() {
+        if let Some(unit) = process.user_unit()
+            && let Some(since) = since.get(unit.0)
+        {
+            if process.started >= *since {
+                new.insert(unit);
+            } else {
+                old.insert(unit);
+            }
+        }
+    }
+    &new - &old
 }
 
 #[cfg(test)]
@@ -589,7 +617,7 @@ mod tests {
             root: false,
             scope: scope.map(Into::into),
             slice: None,
-            managed: false,
+            managed: None,
         };
         let processes = BTreeMap::from([
             (1, process(0, None)),
@@ -626,16 +654,22 @@ mod tests {
                 root,
                 scope: login_scope(&cgroup).map(Into::into),
                 slice: super::unit(&cgroup, "user-", ".slice").map(Into::into),
-                managed: super::unit(&cgroup, "user@", ".service").is_some(),
+                managed: user_unit(&cgroup).map(Into::into),
             }
         };
         let mut processes = BTreeMap::from([
             (10, process(50, true, "session-5.scope")),
             (11, process(51, false, "session-5.scope")),
-            // A service that ran before the login.
+            // A lingering manager and a service, both from before the login.
+            // The service has since started a worker.
+            (19, process(39, false, "user@1001.service/init.scope")),
             (
                 20,
                 process(40, false, "user@1001.service/app.slice/old.service"),
+            ),
+            (
+                22,
+                process(61, false, "user@1001.service/app.slice/old.service"),
             ),
             (
                 21,
