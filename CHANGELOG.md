@@ -8,6 +8,7 @@ Homefield uses [semantic versioning](https://semver.org/). Before 1.0, a minor v
 - When a decoy login is tried from an internal address, `homefield defend` ends the session that opened the decoy file and leaves the others open. Run `homefield up` again on an existing installation to review and sign the new policy.
 - `sessions_ended` events name their action.
 - Ending a session on a systemd host also ends what it started through `systemd-run --user`, unless the user has another login open.
+- The `copy-fail-splice` shield loads on kernel 7.0 with BPF LSM enabled. The kernel refused it before, and `homefield shield` reported the failure.
 
 ## 0.1.0
 

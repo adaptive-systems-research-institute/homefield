@@ -42,10 +42,13 @@ int copy_fail_splice_fmod_ret(unsigned long long *ctx)
 	int ret = (int)ctx[3];
 	struct socket *sock = (void *)ctx[0];
 	struct msghdr *msg = (void *)ctx[1];
+	struct sock *sk;
 
 	if (ret != 0)
 		return ret;
-	if (sock->sk->__sk_common.skc_family != AF_ALG)
+	/* Newer kernels refuse to load a read through a pointer that may be null. */
+	sk = sock->sk;
+	if (!sk || sk->__sk_common.skc_family != AF_ALG)
 		return 0;
 	return msg->msg_flags & MSG_SPLICE_PAGES ? -EACCES : 0;
 }
